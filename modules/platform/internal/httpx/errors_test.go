@@ -25,6 +25,7 @@ func TestErrorResponses(t *testing.T) {
 		{"forbidden", apperr.Forbidden("not yours"), http.StatusForbidden, "not yours"},
 		{"not found", apperr.NotFound("client not found"), http.StatusNotFound, "client not found"},
 		{"conflict", apperr.Conflict("already exists"), http.StatusConflict, "already exists"},
+		{"locked", apperr.Locked("earlier message"), http.StatusLocked, "earlier message"},
 		{"not implemented", apperr.NotImplemented(), http.StatusNotImplemented, internalError},
 		{"wrapped apperr", errorsJoin(apperr.NotFound("gone")), http.StatusNotFound, "gone"},
 		{"echo error", echo.NewHTTPError(http.StatusMethodNotAllowed, "nope"), http.StatusMethodNotAllowed, "nope"},

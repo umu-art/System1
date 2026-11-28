@@ -11,6 +11,7 @@ const (
 	KindForbidden
 	KindNotFound
 	KindConflict
+	KindLocked
 	KindNotImplemented
 )
 
@@ -55,6 +56,10 @@ func NotFound(message string) error {
 
 func Conflict(message string) error {
 	return &Error{Kind: KindConflict, Message: message}
+}
+
+func Locked(message string) error {
+	return &Error{Kind: KindLocked, Message: message}
 }
 
 func NotImplemented() error {

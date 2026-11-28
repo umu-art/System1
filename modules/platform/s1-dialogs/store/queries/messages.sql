@@ -32,3 +32,40 @@ update dialogs.dialogs
 set last_message_at = now(),
     updated         = now()
 where id = @id;
+
+-- name: LockInboundMessage :one
+select m.*
+from dialogs.messages m
+where m.id = @id
+  and m.direction = 'inbound'
+  and exists (select 1 from dialogs.dialogs d where d.id = m.dialog_id and not d.removed)
+    for update of m;
+
+-- name: GetSenderStatus :one
+select sc.blocked, sc.restricted, d.status as dialog_status
+from dialogs.dialogs d
+         join dialogs.service_clients sc on sc.service_id = d.service_id and sc.client_id = @client_id
+where d.id = @dialog_id;
+
+-- name: HasEarlierUnprocessedMessage :one
+select exists (select 1
+               from dialogs.messages m
+                        join dialogs.messages e on e.dialog_id = m.dialog_id and e.client_id = m.client_id
+               where m.id = @id
+                 and e.direction = 'inbound'
+                 and e.processing_status in ('pending', 'processing')
+                 and (e.created, e.id) < (m.created, m.id));
+
+-- name: SetMessageProcessing :one
+update dialogs.messages
+set processing_status = 'processing',
+    taken_at          = now(),
+    updated           = now()
+where id = @id
+returning *;
+
+-- name: SetMessageProcessed :exec
+update dialogs.messages
+set processing_status = 'processed',
+    updated           = now()
+where id = @id;

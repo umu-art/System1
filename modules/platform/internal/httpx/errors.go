@@ -28,6 +28,8 @@ func kindStatus(k apperr.Kind) int {
 		return http.StatusNotFound
 	case apperr.KindConflict:
 		return http.StatusConflict
+	case apperr.KindLocked:
+		return http.StatusLocked
 	case apperr.KindNotImplemented:
 		return http.StatusNotImplemented
 	default:
