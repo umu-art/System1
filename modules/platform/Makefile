@@ -47,10 +47,10 @@ test: ## Run unit tests
 test-integration: ## Run unit and integration tests, needs Docker
 	go test -tags integration ./...
 
-db-up: ## Start local Postgres
+db-up: ## Start local Postgres and RabbitMQ
 	docker compose up -d --wait
 
-db-down: ## Stop local Postgres, keep data
+db-down: ## Stop local Postgres and RabbitMQ, keep data
 	docker compose stop
 
 migrate: db-up ## Apply pending migrations

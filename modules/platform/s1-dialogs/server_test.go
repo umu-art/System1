@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -22,17 +23,47 @@ import (
 )
 
 type testEnv struct {
-	e      *echo.Echo
-	pool   *pgxpool.Pool
-	owners *fakeOwners
+	e         *echo.Echo
+	pool      *pgxpool.Pool
+	owners    *fakeOwners
+	publisher *fakePublisher
 }
 
 func setup(t *testing.T) *testEnv {
 	t.Helper()
 	pool := testutil.Pool(t)
 	owners := &fakeOwners{pool: pool}
-	e := newServer(Config{Env: "test"}, slog.New(slog.DiscardHandler), pool, owners)
-	return &testEnv{e: e, pool: pool, owners: owners}
+	publisher := &fakePublisher{}
+	e := newServer(Config{Env: "test"}, slog.New(slog.DiscardHandler), pool, owners, publisher)
+	return &testEnv{e: e, pool: pool, owners: owners, publisher: publisher}
+}
+
+type published struct {
+	queue string
+	body  string
+}
+
+// fakePublisher запоминает отправленные в RabbitMQ сообщения.
+type fakePublisher struct {
+	mu   sync.Mutex
+	msgs []published
+	err  error
+}
+
+func (f *fakePublisher) Publish(_ context.Context, queue string, body []byte) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	f.msgs = append(f.msgs, published{queue: queue, body: string(body)})
+	return nil
+}
+
+func (f *fakePublisher) published() []published {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]published(nil), f.msgs...)
 }
 
 // fakeOwners отвечает как сервис владельцев, читая owners.services из тестовой базы.

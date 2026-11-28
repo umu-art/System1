@@ -1,6 +1,8 @@
 package main
 
 import (
+	"log/slog"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
 
@@ -10,9 +12,9 @@ import (
 	"system1/platform/s1-dialogs/store/sqlc"
 )
 
-func registerRoutes(e *echo.Echo, pool *pgxpool.Pool, owners service.Owners) {
+func registerRoutes(e *echo.Echo, log *slog.Logger, pool *pgxpool.Pool, owners service.Owners, publisher service.Publisher) {
 	q := sqlc.New(pool)
 	dialogsroutes.RouteClientAPI(e, handler.NewClient(service.NewClient(q)))
 	dialogsroutes.RouteDialogAPI(e, handler.NewDialog(service.NewDialog(pool, q, owners)))
-	dialogsroutes.RouteMessageAPI(e, handler.NewMessage(service.NewMessage(q)))
+	dialogsroutes.RouteMessageAPI(e, handler.NewMessage(service.NewMessage(pool, q, publisher, log)))
 }

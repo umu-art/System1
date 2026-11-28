@@ -1,9 +1,14 @@
 package handler
 
 import (
+	"net/http"
+	"strings"
+
 	"github.com/labstack/echo/v4"
 
+	dialogsapi "s1_dialogs_api/models"
 	"system1/platform/internal/apperr"
+	"system1/platform/internal/httpx"
 	"system1/platform/s1-dialogs/service"
 )
 
@@ -15,8 +20,62 @@ func NewMessage(svc *service.Message) *Message {
 	return &Message{svc: svc}
 }
 
-func (h *Message) CreateMessage(_ echo.Context) error {
-	return apperr.NotImplemented()
+func (h *Message) CreateMessage(c echo.Context) error {
+	var req dialogsapi.CreateMessageRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return err
+	}
+	in, err := messageInput(req)
+	if err != nil {
+		return err
+	}
+	dto, err := h.svc.Create(c.Request().Context(), in)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusCreated, dto)
+}
+
+func messageInput(req dialogsapi.CreateMessageRequest) (service.MessageInput, error) {
+	dialogID, err := parseUUID("dialogId", req.DialogId)
+	if err != nil {
+		return service.MessageInput{}, err
+	}
+	if strings.TrimSpace(req.Text) == "" {
+		return service.MessageInput{}, apperr.Invalid("text is required")
+	}
+	if err := maxLen(field{"externalId", req.ExternalId, 255}); err != nil {
+		return service.MessageInput{}, err
+	}
+	in := service.MessageInput{
+		DialogID:  dialogID,
+		Direction: req.Direction,
+		Text:      req.Text,
+	}
+	if !req.SentAt.IsZero() {
+		in.SentAt = &req.SentAt
+	}
+	switch req.Direction {
+	case dialogsapi.MESSAGEDIRECTION_INBOUND:
+		clientID, err := parseUUID("clientId", req.ClientId)
+		if err != nil {
+			return service.MessageInput{}, err
+		}
+		in.ClientID = &clientID
+		if req.ExternalId != "" {
+			in.ExternalID = &req.ExternalId
+		}
+	case dialogsapi.MESSAGEDIRECTION_OUTBOUND:
+		if req.ClientId != "" {
+			return service.MessageInput{}, apperr.Invalid("clientId is only for inbound messages")
+		}
+		if req.ExternalId != "" {
+			return service.MessageInput{}, apperr.Invalid("externalId is only for inbound messages")
+		}
+	default:
+		return service.MessageInput{}, apperr.Invalid("direction must be inbound or outbound")
+	}
+	return in, nil
 }
 
 func (h *Message) GetMessage(_ echo.Context) error {

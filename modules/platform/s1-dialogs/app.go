@@ -12,6 +12,7 @@ import (
 
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/logx"
+	"system1/platform/internal/mq"
 	"system1/platform/internal/pg"
 	"system1/platform/s1-dialogs/owners"
 )
@@ -37,9 +38,13 @@ func run() error {
 	}
 	defer pool.Close()
 
-	e := newServer(cfg, log, pool, owners.New(cfg.OwnersURL))
+	rabbit := mq.New(cfg.RabbitMQURL, log, mq.QueueInbound, mq.QueueOutbound)
+	e := newServer(cfg, log, pool, owners.New(cfg.OwnersURL), rabbit)
 
 	g, ctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		return rabbit.Run(ctx)
+	})
 	g.Go(func() error {
 		return httpx.Serve(ctx, e, cfg.Port)
 	})

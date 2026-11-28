@@ -18,7 +18,7 @@ curl localhost:8081/readyz
 
 `make gen` генерирует код из контрактов и sqlc, его нужно запускать после изменения контрактов, миграций или запросов в `store/queries/`.
 
-`make run` поднимает Postgres, применяет миграции и запускает все сервисы. Один сервис запускается через `make run-dialogs` или `make run-gateway`.
+`make run` поднимает Postgres и RabbitMQ, применяет миграции и запускает все сервисы. Один сервис запускается через `make run-dialogs` или `make run-gateway`.
 
 ## Проверки
 
@@ -26,7 +26,7 @@ curl localhost:8081/readyz
 make check
 ```
 
-`make check` запускает `vet`, `lint` и все тесты. Интеграционным тестам нужен Docker, Postgres они поднимают сами.
+`make check` запускает `vet`, `lint` и все тесты. Интеграционным тестам нужен Docker, Postgres они поднимают сами, RabbitMQ в них подменяется фейком.
 
 ## Переменные
 
@@ -37,5 +37,6 @@ make check
 | `LOG_LEVEL` | `info` | Уровень логов: `debug`, `info`, `warn`, `error` |
 | `DATABASE_URL` | — | Строка подключения к Postgres, обязательная |
 | `OWNERS_URL` | — | Адрес сервиса владельцев для `s1-dialogs`, обязательная |
+| `RABBITMQ_URL` | — | Строка подключения к RabbitMQ для `s1-dialogs`, обязательная |
 
 Локальные значения лежат в `local.env`, личные — в `.env`.
