@@ -10,9 +10,9 @@ import (
 	"system1/platform/s1-dialogs/store/sqlc"
 )
 
-func registerRoutes(e *echo.Echo, pool *pgxpool.Pool) {
+func registerRoutes(e *echo.Echo, pool *pgxpool.Pool, owners service.Owners) {
 	q := sqlc.New(pool)
 	dialogsroutes.RouteClientAPI(e, handler.NewClient(service.NewClient(q)))
-	dialogsroutes.RouteDialogAPI(e, handler.NewDialog(service.NewDialog(q)))
+	dialogsroutes.RouteDialogAPI(e, handler.NewDialog(service.NewDialog(pool, q, owners)))
 	dialogsroutes.RouteMessageAPI(e, handler.NewMessage(service.NewMessage(q)))
 }

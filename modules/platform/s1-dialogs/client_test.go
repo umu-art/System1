@@ -15,9 +15,9 @@ import (
 )
 
 func TestCreateClient(t *testing.T) {
-	e, pool := setup(t)
+	env := setup(t)
 
-	rec := testutil.Do(t, e, http.MethodPost, "/api/dialogs/client", map[string]any{
+	rec := testutil.Do(t, env.e, http.MethodPost, "/api/dialogs/client", map[string]any{
 		"displayName": "  Маша Иванова  ",
 		"language":    "ru",
 		"phone":       "",
@@ -33,7 +33,7 @@ func TestCreateClient(t *testing.T) {
 
 	var name string
 	var phone, email *string
-	err := pool.QueryRow(t.Context(),
+	err := env.pool.QueryRow(t.Context(),
 		`select display_name, phone, email from dialogs.clients where id = $1`, uuid.MustParse(got.Id)).
 		Scan(&name, &phone, &email)
 	require.NoError(t, err)
@@ -43,7 +43,7 @@ func TestCreateClient(t *testing.T) {
 }
 
 func TestCreateClientInvalid(t *testing.T) {
-	e, _ := setup(t)
+	env := setup(t)
 
 	tests := []struct {
 		name string
@@ -59,7 +59,7 @@ func TestCreateClientInvalid(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rec := testutil.Do(t, e, http.MethodPost, "/api/dialogs/client", tt.body)
+			rec := testutil.Do(t, env.e, http.MethodPost, "/api/dialogs/client", tt.body)
 
 			require.Equal(t, http.StatusBadRequest, rec.Code)
 		})
@@ -67,9 +67,9 @@ func TestCreateClientInvalid(t *testing.T) {
 }
 
 func TestCreateClientMaxLength(t *testing.T) {
-	e, _ := setup(t)
+	env := setup(t)
 
-	rec := testutil.Do(t, e, http.MethodPost, "/api/dialogs/client", map[string]any{
+	rec := testutil.Do(t, env.e, http.MethodPost, "/api/dialogs/client", map[string]any{
 		"displayName": strings.Repeat("я", 255),
 		"language":    strings.Repeat("r", 10),
 		"phone":       strings.Repeat("7", 50),

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
+
 	"system1/platform/internal/apperr"
 )
 
@@ -21,4 +23,16 @@ func maxLen(fields ...field) error {
 		}
 	}
 	return nil
+}
+
+// parseUUID читает обязательное поле тела запроса в формате UUID.
+func parseUUID(name, value string) (uuid.UUID, error) {
+	if value == "" {
+		return uuid.Nil, apperr.Invalid(name + " is required")
+	}
+	id, err := uuid.Parse(value)
+	if err != nil {
+		return uuid.Nil, apperr.Invalid(name + " must be a uuid")
+	}
+	return id, nil
 }

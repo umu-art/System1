@@ -11,6 +11,7 @@ require (
 	github.com/testcontainers/testcontainers-go/modules/postgres v0.44.0
 	s1_channels_gateway_api v0.0.0-00010101000000-000000000000
 	s1_dialogs_api v0.0.0-00010101000000-000000000000
+	s1_owners_api v0.0.0-00010101000000-000000000000
 )
 
 require go.uber.org/zap v1.27.1 // indirect
@@ -121,3 +122,5 @@ replace s1_dialogs_api => ../../api/build/s1-dialogs-api
 tool github.com/sqlc-dev/sqlc/cmd/sqlc
 
 replace s1_channels_gateway_api => ../../api/build/s1-channels-gateway-api
+
+replace s1_owners_api => ../../api/build/s1-owners-api

@@ -36,5 +36,6 @@ make check
 | `S1_ENV` | `local` | Окружение |
 | `LOG_LEVEL` | `info` | Уровень логов: `debug`, `info`, `warn`, `error` |
 | `DATABASE_URL` | — | Строка подключения к Postgres, обязательная |
+| `OWNERS_URL` | — | Адрес сервиса владельцев для `s1-dialogs`, обязательная |
 
 Локальные значения лежат в `local.env`, личные — в `.env`.

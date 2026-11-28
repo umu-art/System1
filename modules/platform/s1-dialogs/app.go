@@ -13,6 +13,7 @@ import (
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/logx"
 	"system1/platform/internal/pg"
+	"system1/platform/s1-dialogs/owners"
 )
 
 const serviceName = "s1-dialogs"
@@ -36,7 +37,7 @@ func run() error {
 	}
 	defer pool.Close()
 
-	e := newServer(cfg, log, pool)
+	e := newServer(cfg, log, pool, owners.New(cfg.OwnersURL))
 
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {

@@ -5,4 +5,5 @@ type Config struct {
 	Env         string `env:"S1_ENV" envDefault:"local"`
 	LogLevel    string `env:"LOG_LEVEL" envDefault:"info"`
 	DatabaseURL string `env:"DATABASE_URL,required"`
+	OwnersURL   string `env:"OWNERS_URL,required"`
 }
