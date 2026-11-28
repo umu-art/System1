@@ -30,6 +30,30 @@ func (s *Client) Get(ctx context.Context, clientID, serviceID uuid.UUID) (dialog
 	return serviceClientDto(row), nil
 }
 
+func (s *Client) Create(ctx context.Context, req dialogsapi.CreateClientRequest) (dialogsapi.ClientDto, error) {
+	row, err := s.q.CreateClient(ctx, sqlc.CreateClientParams{
+		DisplayName: req.DisplayName,
+		Language:    nullIfEmpty(req.Language),
+		Phone:       nullIfEmpty(req.Phone),
+		Email:       nullIfEmpty(req.Email),
+	})
+	if err != nil {
+		return dialogsapi.ClientDto{}, fmt.Errorf("create client: %w", pg.MapErr(err))
+	}
+	return clientDto(row), nil
+}
+
+func clientDto(row sqlc.DialogsClient) dialogsapi.ClientDto {
+	return dialogsapi.ClientDto{
+		Id:          row.ID.String(),
+		DisplayName: row.DisplayName,
+		Language:    deref(row.Language),
+		Phone:       deref(row.Phone),
+		Email:       deref(row.Email),
+		Created:     row.Created,
+	}
+}
+
 func serviceClientDto(row sqlc.GetServiceClientRow) dialogsapi.ServiceClientDto {
 	return dialogsapi.ServiceClientDto{
 		ClientId:    row.ClientID.String(),
@@ -50,4 +74,12 @@ func deref[T any](p *T) T {
 		return zero
 	}
 	return *p
+}
+
+// nullIfEmpty превращает пустую строку в NULL.
+func nullIfEmpty(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }

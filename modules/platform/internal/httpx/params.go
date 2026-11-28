@@ -1,6 +1,8 @@
 package httpx
 
 import (
+	"errors"
+
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 
@@ -18,4 +20,12 @@ func QueryUUID(c echo.Context, name string) (uuid.UUID, error) {
 		return uuid.Nil, apperr.Invalid(name + " must be a uuid")
 	}
 	return id, nil
+}
+
+// BindJSON разбирает JSON-тело запроса в v, подробности ошибки разбора попадают только в лог.
+func BindJSON(c echo.Context, v any) error {
+	if err := (&echo.DefaultBinder{}).BindBody(c, v); err != nil {
+		return apperr.Wrap(apperr.KindInvalid, "invalid request body", errors.New(err.Error()))
+	}
+	return nil
 }
