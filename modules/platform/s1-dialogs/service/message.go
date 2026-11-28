@@ -180,6 +180,18 @@ func (s *Message) take(ctx context.Context, q *sqlc.Queries, id uuid.UUID) (sqlc
 	return msg, false, nil
 }
 
+// MarkProcessed отмечает входящее сообщение обработанным, повторный вызов ничего не меняет.
+func (s *Message) MarkProcessed(ctx context.Context, id uuid.UUID) error {
+	n, err := s.q.MarkInboundMessageProcessed(ctx, id)
+	if err != nil {
+		return fmt.Errorf("mark message processed: %w", err)
+	}
+	if n == 0 {
+		return apperr.NotFound("message not found")
+	}
+	return nil
+}
+
 // publish отправляет сообщение в очередь, ошибка только пишется в лог: сообщение уже сохранено и уйдёт при повторной отправке.
 func (s *Message) publish(ctx context.Context, msg sqlc.DialogsMessage) {
 	var (

@@ -69,6 +69,7 @@ create table if not exists dialogs.messages
     delivery_status   varchar(50),
     processing_status varchar(50),
     taken_at          timestamp(6) with time zone,
+    take_count        integer                     default 0              not null,
     constraint pk_messages primary key (id),
     constraint fk_messages_on_dialog_id foreign key (dialog_id) references dialogs.dialogs on delete cascade,
     constraint fk_messages_on_dialog_id_client_id foreign key (dialog_id, client_id) references dialogs.dialog_clients (dialog_id, client_id) on delete cascade,
@@ -135,3 +136,4 @@ comment on column dialogs.messages.sent_at is 'Когда сообщение о�
 comment on column dialogs.messages.delivery_status is 'Состояние отправки ответа на платформу. Есть только у ответов.';
 comment on column dialogs.messages.processing_status is 'Состояние обработки сообщения сценарным движком. Есть только у входящих сообщений.';
 comment on column dialogs.messages.taken_at is 'Когда сценарный движок взял сообщение в работу. По нему находят сообщения, которые слишком долго в обработке.';
+comment on column dialogs.messages.take_count is 'Сколько раз сценарный движок брал сообщение в работу.';

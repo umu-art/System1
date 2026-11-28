@@ -60,11 +60,15 @@ func TestTakeMessage(t *testing.T) {
 	require.Equal(t, "Здравствуйте!", got.Text)
 	require.Equal(t, dialogsapi.MESSAGEPROCESSINGSTATUS_PROCESSING, got.ProcessingStatus)
 
-	var taken bool
-	err := env.pool.QueryRow(t.Context(), `select taken_at is not null from dialogs.messages where id = $1`,
-		uuid.MustParse(msg.Id)).Scan(&taken)
+	var (
+		taken     bool
+		takeCount int
+	)
+	err := env.pool.QueryRow(t.Context(), `select taken_at is not null, take_count from dialogs.messages where id = $1`,
+		uuid.MustParse(msg.Id)).Scan(&taken, &takeCount)
 	require.NoError(t, err)
 	require.True(t, taken)
+	require.Equal(t, 1, takeCount)
 }
 
 func TestTakeMessageAlreadyTaken(t *testing.T) {

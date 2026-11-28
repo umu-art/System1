@@ -106,6 +106,17 @@ func (h *Message) TakeMessage(c echo.Context) error {
 	return c.JSON(http.StatusOK, dto)
 }
 
-func (h *Message) MarkMessageProcessed(_ echo.Context) error {
-	return apperr.NotImplemented()
+func (h *Message) MarkMessageProcessed(c echo.Context) error {
+	var req dialogsapi.MessageRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return err
+	}
+	id, err := parseUUID("messageId", req.MessageId)
+	if err != nil {
+		return err
+	}
+	if err := h.svc.MarkProcessed(c.Request().Context(), id); err != nil {
+		return err
+	}
+	return c.NoContent(http.StatusOK)
 }
