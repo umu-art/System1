@@ -112,7 +112,7 @@
     el("revision").textContent = specification ? `Редакция ${state.revision}${checked ? " · проверена" : ""}` : "Здесь появится карта, когда копилот соберёт спецификацию.";
     if (!specification) return;
     const {prd, workflows} = specification;
-    for (const workflow of workflows) {
+    for (const [index, workflow] of workflows.entries()) {
       const card = text("article", "", "card");
       card.append(text("h3", workflow.title), text("small", "Вход"), text("p", workflow.trigger),
         text("small", "Результат"), text("p", workflow.outcome));
@@ -123,6 +123,19 @@
       }
       rules.append(text("summary", "Связанные требования"), list);
       card.append(rules);
+      const blocks = state.workflow_blocks?.[index];
+      if (blocks) {
+        const graph = text("details", "");
+        graph.open = true;
+        graph.append(text("summary", `Блоки · ${blocks.length}`));
+        for (const block of blocks) {
+          const item = text("details", "");
+          item.append(text("summary", `${block.id} · ${block.type}`),
+            text("pre", JSON.stringify(block.metadata, null, 2)));
+          graph.append(item);
+        }
+        card.append(graph);
+      }
       cards.append(card);
     }
     if (validation) {
@@ -172,6 +185,9 @@
         title = result?.revision ? `Сохранена спецификация · редакция ${result.revision}` : "Сохранение спецификации";
         if (result?.revision) saved = true;
         summary = args?.workflows?.map(item => item.title).join(", ");
+      } else if (tool === "build_workflow_blocks") {
+        title = "Сборка блоков";
+        summary = result?.block_count ? `${result.workflow} · блоков: ${result.block_count}` : result?.workflow;
       } else {
         title = `Валидация редакции ${result?.revision ?? args?.revision ?? ""}`.trim();
         const issues = (result?.specification_issues ?? result?.draft_issues ?? []).length;

@@ -14,7 +14,7 @@ router = APIRouter()
 root = Path(__file__).resolve().parent
 load_dotenv(root / ".env")
 
-TRACE_TOOLS = {"ask_owner", "save_specification", "validate_specification"}
+TRACE_TOOLS = {"ask_owner", "save_specification", "validate_specification", "build_workflow_blocks"}
 
 
 def pipeline_trace(history):
@@ -53,6 +53,10 @@ class Session:
             "revision": self.agent.revision,
             "validation": self.agent.validation,
             "trace": pipeline_trace(self.agent.history),
+            "workflow_blocks": [
+                self.agent.workflow_graphs.get(self.agent.workflow_key(workflow))
+                for workflow in self.agent.specification.workflows
+            ] if self.agent.specification else [],
         }
 
 
@@ -99,6 +103,7 @@ def send_message(session_id: UUID, message: Message):
     try:
         agent = session.agent
         history_size, dialog_size = len(agent.history), len(agent.dialog)
+        workflow_graphs = agent.workflow_graphs
         specification, validation, revision = agent.specification, agent.validation, agent.revision
         try:
             agent.turn(message.text)
@@ -106,6 +111,7 @@ def send_message(session_id: UUID, message: Message):
             del agent.history[history_size:]
             del agent.dialog[dialog_size:]
             agent.specification, agent.validation, agent.revision = specification, validation, revision
+            agent.workflow_graphs = workflow_graphs
             if isinstance(error, TimewebModerationError):
                 raise HTTPException(422, "Timeweb отклонил реплику при проверке модерацией. Переформулируй сообщение и отправь снова.") from error
             raise HTTPException(502, str(error)) from error

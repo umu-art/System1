@@ -10,6 +10,7 @@ RUN pip install --no-cache-dir --no-deps /tmp/api/*.whl && rm -rf /tmp/api
 
 COPY /modules/copilot/s1-scenario-builder/main.py .
 COPY /modules/copilot/s1-scenario-builder/agent.py /modules/copilot/s1-scenario-builder/beta.py /modules/copilot/s1-scenario-builder/beta.html ./
+COPY /modules/copilot/s1-scenario-builder/workflow_blocks.py /api/src/workflow-blocks.schema.yaml ./
 COPY /modules/copilot/s1-scenario-builder/prompts/ ./prompts/
 
 EXPOSE 8080

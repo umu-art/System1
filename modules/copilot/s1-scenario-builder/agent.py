@@ -9,10 +9,13 @@ import httpx
 from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
+from workflow_blocks import BuildResult, CATALOG, block_issues
+
 
 PROMPTS_DIR = Path(__file__).with_name("prompts")
 AGENT_INSTRUCTIONS = (PROMPTS_DIR / "scenario_agent.md").read_text(encoding="utf-8")
 VALIDATION_INSTRUCTIONS = (PROMPTS_DIR / "scenario_validation.md").read_text(encoding="utf-8")
+BLOCK_BUILDER_INSTRUCTIONS = (PROMPTS_DIR / "workflow_block_builder.md").read_text(encoding="utf-8")
 
 
 class Record(BaseModel):
@@ -51,6 +54,11 @@ class Specification(Record):
     workflows: list[Workflow] = Field(min_length=1)
 
 
+class BuildWorkflowRequest(Record):
+    workflow_index: int = Field(ge=0)
+    request: Text
+
+
 class ValidationRequest(Record):
     pass
 
@@ -64,6 +72,7 @@ TOOLS = {
     "ask_owner": (Question, "Show one question to the owner and wait for their answer."),
     "save_specification": (Specification, "Save the complete PRD and workflow map and return its revision."),
     "validate_specification": (ValidationRequest, "Validate the current saved specification against the dialogue. Takes no arguments. Return specification issues and questions for the owner."),
+    "build_workflow_blocks": (BuildWorkflowRequest, "After specification validation passes, build one missing workflow graph by its index from the validation result."),
 }
 
 
@@ -131,6 +140,7 @@ class Agent:
         self.specification = None
         self.revision = 0
         self.validation = None
+        self.workflow_graphs = {}
 
     @property
     def ready(self):
@@ -169,6 +179,8 @@ class Agent:
                 result = self.save_specification(arguments)
             elif name == "validate_specification":
                 result = self.validate_specification()
+            elif name == "build_workflow_blocks":
+                result = self.build_workflow_blocks(arguments.request, arguments.workflow_index)
         except KeyError:
             result = {"error": "Unknown tool"}
         except ValidationError:
@@ -192,9 +204,60 @@ class Agent:
             if not set(item.requirement_ids).issubset(ids):
                 raise ValueError(f"Workflow {item.title!r} references an unknown requirement")
         self.specification = specification
+        current_keys = {self.workflow_key(workflow) for workflow in specification.workflows}
+        self.workflow_graphs = {key: graph for key, graph in self.workflow_graphs.items() if key in current_keys}
         self.validation = None
         self.revision += 1
         return {"revision": self.revision}
+
+    def workflow_requirements(self, workflow):
+        return [
+            rule.model_dump() for rule in self.specification.prd.requirements
+            if rule.id in workflow.requirement_ids
+        ]
+
+    def workflow_key(self, workflow):
+        return json.dumps(
+            [workflow.model_dump(), self.workflow_requirements(workflow)],
+            ensure_ascii=False, sort_keys=True,
+        )
+
+    def build_workflow_blocks(self, request, workflow_index):
+        if not self.ready:
+            raise ValueError("Validate the current specification and resolve its findings before building blocks.")
+        workflows = self.specification.workflows
+        if not 0 <= workflow_index < len(workflows):
+            raise ValueError("Use a workflow index from the latest validation result.")
+        workflow = workflows[workflow_index]
+        key = self.workflow_key(workflow)
+        if key in self.workflow_graphs:
+            return {"workflow": workflow.title, "block_count": len(self.workflow_graphs[key])}
+        context = {
+            "request": request,
+            "latest_owner_message": next(item["content"] for item in reversed(self.dialog) if item["role"] == "user"),
+            "workflow": workflow.model_dump(),
+            "requirements": self.workflow_requirements(workflow),
+            "catalog": CATALOG,
+        }
+        output = self.respond(
+            [{"role": "user", "content": json.dumps(context, ensure_ascii=False)}],
+            BLOCK_BUILDER_INSTRUCTIONS,
+            text={"format": {"type": "json_schema", "name": "workflow_blocks", "strict": True,
+                             "schema": BuildResult.model_json_schema()}},
+        )
+        try:
+            build = BuildResult.model_validate_json(output_text(output))
+        except ValidationError as error:
+            raise ValueError("The builder returned invalid structured output.") from error
+        if build.blocking_questions or build.missing_capabilities:
+            return {"workflow": workflow.title, "blocking_questions": build.blocking_questions,
+                    "missing_capabilities": build.missing_capabilities}
+        blocks = build.decode_blocks()
+        issues = block_issues(blocks)
+        if issues:
+            return {"workflow": workflow.title, "block_issues": issues}
+        self.workflow_graphs = {**self.workflow_graphs, key: blocks}
+        return {"workflow": workflow.title, "block_count": len(blocks)}
 
     def validate_specification(self):
         if self.specification is None:
@@ -208,7 +271,14 @@ class Agent:
                                  "schema": Validation.model_json_schema()}},
             )
             self.validation = Validation.model_validate_json(output_text(output))
-        return {"revision": self.revision, **self.validation.model_dump()}
+        result = {"revision": self.revision, **self.validation.model_dump()}
+        if self.ready:
+            result["workflows_without_blocks"] = [
+                {"workflow_index": index, "title": workflow.title}
+                for index, workflow in enumerate(self.specification.workflows)
+                if self.workflow_key(workflow) not in self.workflow_graphs
+            ]
+        return result
 
 
 @contextmanager
