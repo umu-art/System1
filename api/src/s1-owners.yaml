@@ -1,0 +1,66 @@
+openapi: 3.1.0
+
+info:
+  title: Owners Api
+  description: Контракт сервиса s1-owners. Сервис хранит владельцев и их сервисы, другие сервисы узнают через него, существует ли сервис и кому он принадлежит.
+  version: 1.0.0
+
+paths:
+  /api/owners/service:
+    get:
+      tags:
+        - service
+      operationId: getService
+      summary: Получить сервис
+      description: Возвращает сервис владельца. Удалённый сервис считается несуществующим.
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+            description: Идентификатор сервиса.
+      responses:
+        '200':
+          description: Сервис
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceDto'
+        '404':
+          description: Сервиса нет или он удалён
+
+components:
+  schemas:
+
+    ServiceDto:
+      type: object
+      description: Сервис — то, что владелец запускает на платформе.
+      required:
+        - id
+        - ownerId
+        - name
+        - created
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Идентификатор сервиса.
+        ownerId:
+          type: string
+          format: uuid
+          description: Владелец, которому принадлежит сервис.
+        name:
+          type: string
+          description: Название сервиса.
+          example: Дед Мороз
+        description:
+          type: string
+          description: Описание сервиса.
+          example: Видеопоздравления от Деда Мороза
+        created:
+          type: string
+          format: date-time
+          description: Когда сервис создан.
+          example: '2026-11-24T10:00:00Z'

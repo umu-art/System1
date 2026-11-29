@@ -1,0 +1,145 @@
+package handler_test
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
+	dialogsapi "s1_dialogs_api/models"
+	"system1/platform/internal/testutil"
+	"system1/platform/s1-dialogs/store/sqlc"
+)
+
+func TestCreateClient(t *testing.T) {
+	d := newDeps()
+
+	rec := testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/client", map[string]any{
+		"displayName": "  Маша Иванова  ",
+		"language":    "ru",
+		"phone":       "",
+	})
+
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	got := testutil.DecodeJSON[dialogsapi.ClientDto](t, rec)
+	require.Equal(t, "Маша Иванова", got.DisplayName)
+	require.Equal(t, "ru", got.Language)
+	require.Empty(t, got.Phone)
+	require.Empty(t, got.Email)
+	require.Equal(t, created, got.Created)
+	require.Equal(t, "Маша Иванова", d.q.newClient.DisplayName)
+	require.Equal(t, "ru", *d.q.newClient.Language)
+	require.Nil(t, d.q.newClient.Phone)
+	require.Nil(t, d.q.newClient.Email)
+}
+
+func TestCreateClientMaxLength(t *testing.T) {
+	d := newDeps()
+
+	rec := testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/client", map[string]any{
+		"displayName": strings.Repeat("я", 255),
+		"language":    strings.Repeat("r", 10),
+		"phone":       strings.Repeat("7", 50),
+		"email":       strings.Repeat("m", 255),
+	})
+
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+}
+
+func TestCreateClientInvalid(t *testing.T) {
+	for name, body := range map[string]any{
+		"нет displayName":         map[string]any{"language": "ru"},
+		"displayName из пробелов": map[string]any{"displayName": "   "},
+		"длинный displayName":     map[string]any{"displayName": strings.Repeat("я", 256)},
+		"длинный language":        map[string]any{"displayName": "Маша", "language": strings.Repeat("r", 11)},
+		"длинный phone":           map[string]any{"displayName": "Маша", "phone": strings.Repeat("7", 51)},
+		"длинный email":           map[string]any{"displayName": "Маша", "email": strings.Repeat("m", 256)},
+		"не JSON":                 "не JSON",
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDeps()
+
+			rec := testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/client", body)
+
+			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			require.Zero(t, d.q.calls)
+		})
+	}
+}
+
+func TestCreateClientDBError(t *testing.T) {
+	d := newDeps()
+	d.q.err = errors.New("connection refused")
+
+	rec := testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/client", map[string]any{"displayName": "Маша"})
+
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+}
+
+func getClient(t *testing.T, d *deps, clientID, serviceID string) (int, string) {
+	t.Helper()
+	rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/client?id="+clientID+"&serviceId="+serviceID, nil)
+	return rec.Code, rec.Body.String()
+}
+
+func TestGetClient(t *testing.T) {
+	d := newDeps()
+	d.q.serviceClient = &sqlc.GetServiceClientRow{
+		ClientID:    uuid.New(),
+		ServiceID:   uuid.New(),
+		DisplayName: "Клиент",
+		Language:    ptr("ru"),
+		Blocked:     true,
+		Created:     created,
+	}
+	sc := d.q.serviceClient
+
+	rec := testutil.Do(t, d.server(), http.MethodGet,
+		"/api/dialogs/client?id="+sc.ClientID.String()+"&serviceId="+sc.ServiceID.String(), nil)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, dialogsapi.ServiceClientDto{
+		ClientId:    sc.ClientID.String(),
+		ServiceId:   sc.ServiceID.String(),
+		DisplayName: "Клиент",
+		Language:    "ru",
+		Blocked:     true,
+		Created:     created,
+	}, testutil.DecodeJSON[dialogsapi.ServiceClientDto](t, rec))
+}
+
+func TestGetClientNotFound(t *testing.T) {
+	code, body := getClient(t, newDeps(), uuid.NewString(), uuid.NewString())
+
+	require.Equal(t, http.StatusNotFound, code, body)
+}
+
+func TestGetClientInvalidID(t *testing.T) {
+	for name, query := range map[string][2]string{
+		"нет id":            {"", uuid.NewString()},
+		"id не uuid":        {"abc", uuid.NewString()},
+		"нет serviceId":     {uuid.NewString(), ""},
+		"serviceId не uuid": {uuid.NewString(), "abc"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDeps()
+
+			code, body := getClient(t, d, query[0], query[1])
+
+			require.Equal(t, http.StatusBadRequest, code, body)
+			require.Zero(t, d.q.calls)
+		})
+	}
+}
+
+func TestGetClientDBError(t *testing.T) {
+	d := newDeps()
+	d.q.err = errors.New("connection refused")
+
+	code, _ := getClient(t, d, uuid.NewString(), uuid.NewString())
+
+	require.Equal(t, http.StatusInternalServerError, code)
+}

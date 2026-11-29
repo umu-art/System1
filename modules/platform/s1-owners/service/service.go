@@ -1,0 +1,47 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	ownersapi "s1_owners_api/models"
+	"system1/platform/internal/apperr"
+	"system1/platform/s1-owners/store/sqlc"
+)
+
+type Service struct {
+	q sqlc.Querier
+}
+
+func NewService(q sqlc.Querier) *Service {
+	return &Service{q: q}
+}
+
+// Get возвращает неудалённый сервис, удалённый или несуществующий даёт apperr.NotFound.
+func (s *Service) Get(ctx context.Context, id uuid.UUID) (ownersapi.ServiceDto, error) {
+	row, err := s.q.GetService(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ownersapi.ServiceDto{}, apperr.NotFound("service not found")
+	}
+	if err != nil {
+		return ownersapi.ServiceDto{}, fmt.Errorf("get service: %w", err)
+	}
+	return serviceDto(row), nil
+}
+
+func serviceDto(row sqlc.OwnersService) ownersapi.ServiceDto {
+	dto := ownersapi.ServiceDto{
+		Id:      row.ID.String(),
+		OwnerId: row.OwnerID.String(),
+		Name:    row.Name,
+		Created: row.Created,
+	}
+	if row.Description != nil {
+		dto.Description = *row.Description
+	}
+	return dto
+}

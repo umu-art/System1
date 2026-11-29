@@ -1,0 +1,21 @@
+sources: "s1-owners.yaml"
+target: s1-owners-api
+generatorName: go-echo-server
+templateDir: config/go-echo-server-templates
+
+additionalProperties:
+  serverPort: '80'
+  enumClassPrefix: true
+  packageName: 's1_owners_api'
+
+globalProperties:
+  apis: ''
+  models: ''
+  supportingFiles:
+    - go.mod
+    - main.go
+
+  modelTests: false
+  apiTests: false
+  modelDocs: false
+  apiDocs: false
