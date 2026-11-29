@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 	"github.com/stretchr/testify/require"
 
@@ -29,7 +30,7 @@ func TestReadyz(t *testing.T) {
 func TestNotImplemented(t *testing.T) {
 	e := setup(t)
 
-	rec := testutil.Do(t, e, http.MethodGet, "/api/channels-gateway/channel/list", nil)
+	rec := testutil.Do(t, e, http.MethodDelete, "/api/channels-gateway/channel?id="+uuid.NewString(), nil)
 
 	require.Equal(t, http.StatusNotImplemented, rec.Code)
 }
