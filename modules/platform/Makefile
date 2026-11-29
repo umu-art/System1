@@ -11,7 +11,7 @@ FLYWAY = docker run --rm \
 	-locations=filesystem:/flyway/sql
 
 .DEFAULT_GOAL := help
-.PHONY: help gen run run-dialogs run-gateway check vet lint test test-integration db-up db-down migrate info validate seed db-reset psql
+.PHONY: help gen run run-dialogs run-gateway run-owners check vet lint test test-integration db-up db-down migrate info validate seed db-reset psql
 
 GO_VERSION := $(shell sed -n 's/^go //p' go.mod)
 GOLANGCI_LINT := github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.5.0
@@ -25,13 +25,16 @@ gen: ## Generate API and sqlc code
 	go tool sqlc generate
 
 run: ## Migrate and run all services
-	$(MAKE) -j2 run-dialogs run-gateway
+	$(MAKE) -j3 run-dialogs run-gateway run-owners
 
 run-dialogs: migrate ## Migrate and run s1-dialogs on port 8080
 	$(ENV) PORT=8080 go run ./s1-dialogs
 
 run-gateway: migrate ## Migrate and run s1-channels-gateway on port 8081
 	$(ENV) PORT=8081 go run ./s1-channels-gateway
+
+run-owners: migrate ## Migrate and run s1-owners on port 8082
+	$(ENV) PORT=8082 go run ./s1-owners
 
 check: vet lint test ## Run all checks before commit
 

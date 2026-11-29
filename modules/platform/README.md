@@ -2,7 +2,7 @@
 
 Технический скелет ядра: API-шлюз, пользователи, диспетчер, знания, диалоги, шлюз каналов, LLM-шлюз. Владелец — Пётр. Go.
 
-Сервисы: `s1-dialogs` (шаблон группы) и `s1-channels-gateway`. Один `go.mod` на все сервисы группы, код из контрактов подключается через `replace`, код store генерирует sqlc. Как устроен сервис — в [rules.md](rules.md).
+Сервисы: `s1-dialogs` (шаблон группы), `s1-channels-gateway` и `s1-owners`. Один `go.mod` на все сервисы группы, код из контрактов подключается через `replace`, код store генерирует sqlc. Как устроен сервис — в [rules.md](rules.md).
 
 ## Запуск
 
@@ -14,11 +14,12 @@ make seed
 make run
 curl localhost:8080/readyz
 curl localhost:8081/readyz
+curl localhost:8082/readyz
 ```
 
 `make gen` генерирует код из контрактов и sqlc, его нужно запускать после изменения контрактов, миграций или запросов в `store/queries/`.
 
-`make run` поднимает Postgres и RabbitMQ, применяет миграции и запускает все сервисы. Один сервис запускается через `make run-dialogs` или `make run-gateway`.
+`make run` поднимает Postgres и RabbitMQ, применяет миграции и запускает все сервисы. Один сервис запускается через `make run-dialogs`, `make run-gateway` или `make run-owners`.
 
 ## Проверки
 
@@ -32,7 +33,7 @@ make check
 
 | Переменная | По умолчанию | Что это |
 |---|---|---|
-| `PORT` | `8080` | Порт HTTP-сервера, `make run` даёт `s1-dialogs` порт `8080`, `s1-channels-gateway` — `8081` |
+| `PORT` | `8080` | Порт HTTP-сервера, `make run` даёт `s1-dialogs` порт `8080`, `s1-channels-gateway` — `8081`, `s1-owners` — `8082` |
 | `S1_ENV` | `local` | Окружение |
 | `LOG_LEVEL` | `info` | Уровень логов: `debug`, `info`, `warn`, `error` |
 | `DATABASE_URL` | — | Строка подключения к Postgres, обязательная |

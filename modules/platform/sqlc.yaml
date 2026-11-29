@@ -46,3 +46,14 @@ sql:
         sql_package: pgx/v5
         emit_pointers_for_null_types: true
         emit_interface: true
+
+  - engine: postgresql
+    schema: ../../db/postgres/migrations
+    queries: s1-owners/store/queries
+    gen:
+      go:
+        package: sqlc
+        out: s1-owners/store/sqlc
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        emit_interface: true
