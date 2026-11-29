@@ -60,7 +60,6 @@ select exists (select 1
 update dialogs.messages
 set processing_status = 'processing',
     taken_at          = now(),
-    take_count        = take_count + 1,
     updated           = now()
 where id = @id
 returning *;

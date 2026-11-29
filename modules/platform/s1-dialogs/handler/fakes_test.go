@@ -204,7 +204,6 @@ func (f *fakeQueries) SetMessageProcessing(_ context.Context, _ uuid.UUID) (sqlc
 	}
 	msg := *f.message
 	msg.ProcessingStatus = ptr("processing")
-	msg.TakeCount++
 	return msg, nil
 }
 
