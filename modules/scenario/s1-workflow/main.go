@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"log"
-	"os"
 
 	"system1/scenario/internal/executor"
 	"system1/scenario/internal/workflowhttp"
@@ -22,9 +21,5 @@ func start() error {
 	}
 	defer db.Close()
 
-	server, err := executor.NewServer(db, os.Getenv("WORKFLOW_VALIDATOR_URL"), workflowhttp.Env("S1_ENV", "local"))
-	if err != nil {
-		return err
-	}
-	return workflowhttp.Serve(server)
+	return workflowhttp.Serve(executor.NewServer(db, workflowhttp.Env("S1_ENV", "local")))
 }

@@ -68,8 +68,6 @@ paths:
           description: С этим runId уже сохранён запуск с другими параметрами.
         '422':
           description: Блок не является входом или граф не может быть исполнен.
-        '502':
-          description: Валидатор не ответил корректно.
 
   /api/workflow/runs/{runId}:
     parameters:

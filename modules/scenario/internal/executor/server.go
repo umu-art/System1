@@ -6,14 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
-	"github.com/umu-art/System1/api/build/s1-workflow-validator-client"
 
 	"s1_workflow_api/handlers"
 	"s1_workflow_api/models"
@@ -22,28 +19,23 @@ import (
 )
 
 type handler struct {
-	db        *pgxpool.Pool
-	validator *workflowvalidator.APIClient
-	env       string
+	db  *pgxpool.Pool
+	env string
 }
 
-func NewServer(db *pgxpool.Pool, validatorURL, env string) (*echo.Echo, error) {
-	upstream, err := url.Parse(validatorURL)
-	if err != nil || upstream.Host == "" || (upstream.Scheme != "http" && upstream.Scheme != "https") ||
-		upstream.User != nil || upstream.RawQuery != "" || upstream.Fragment != "" {
-		return nil, errors.New("WORKFLOW_VALIDATOR_URL must be an HTTP(S) base URL")
-	}
-	config := workflowvalidator.NewConfiguration()
-	config.Servers = workflowvalidator.ServerConfigurations{{URL: strings.TrimRight(validatorURL, "/")}}
-	config.HTTPClient = &http.Client{Timeout: 5 * time.Second}
-
-	e := workflowhttp.NewServer(db, `SELECT r.current_block_id, r.status, r.variables, r.state, s.owner_id, s.removed
-		FROM workflow.runs r JOIN owners.services s ON s.id = r.service_id WHERE false`)
+func NewServer(db *pgxpool.Pool, env string) *echo.Echo {
+	e := workflowhttp.NewServer(db, `SELECT r.current_block_id, r.status, r.variables, r.state,
+		s.owner_id, s.removed, w.service_id, b.workflow_id, b.id, b.type, b.metadata
+		FROM workflow.runs r
+		JOIN owners.services s ON s.id = r.service_id
+		CROSS JOIN workflow_validator.workflows w
+		CROSS JOIN workflow_validator.blocks b
+		WHERE false`)
 	workflowhttp.SetTemporaryUserID(e, func(path string) bool {
 		return path == "/api/workflow/runs" || strings.HasPrefix(path, "/api/workflow/runs/")
 	})
-	handlers.RouteWorkflowAPI(e, &handler{db: db, validator: workflowvalidator.NewAPIClient(config), env: env})
-	return e, nil
+	handlers.RouteWorkflowAPI(e, &handler{db: db, env: env})
+	return e
 }
 
 func (h *handler) GetWorkflowInfo(c echo.Context) error {
@@ -86,7 +78,7 @@ func (h *handler) StartWorkflowRun(c echo.Context) error {
 }
 
 func (h *handler) start(ctx context.Context, runID, workflowID, entry string) (*run, error) {
-	snapshot, serviceID, err := h.fetchSnapshot(ctx, workflowID)
+	snapshot, serviceID, err := h.loadSnapshot(ctx, workflowID)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +88,7 @@ func (h *handler) start(ctx context.Context, runID, workflowID, entry string) (*
 	}
 	var params parameters
 	if err := json.Unmarshal(first.Metadata, &params); err != nil {
-		return nil, echo.NewHTTPError(http.StatusBadGateway).SetInternal(err)
+		return nil, fmt.Errorf("decode entry block %q: %w", entry, err)
 	}
 	if first.Type != "wait_message" && (first.Type != "command" || params.Scope != "entry") {
 		return nil, echo.NewHTTPError(http.StatusUnprocessableEntity, "Entry block must be wait_message or an entry command")
@@ -121,26 +113,24 @@ func (h *handler) start(ctx context.Context, runID, workflowID, entry string) (*
 	return current, nil
 }
 
-func (h *handler) fetchSnapshot(ctx context.Context, workflowID string) (graph, string, error) {
-	data, response, err := h.validator.BlockAPI.ListWorkflowBlocks(ctx, workflowID).UserId(workflowhttp.TemporaryUserID(ctx)).Execute()
-	if err != nil {
-		if response != nil && response.StatusCode == http.StatusNotFound {
-			return nil, "", echo.NewHTTPError(http.StatusNotFound, "Workflow not found")
-		}
-		// The generated client can include upstream response bodies in errors.
-		return nil, "", echo.NewHTTPError(http.StatusBadGateway, "Validator could not return the workflow")
+func (h *handler) loadSnapshot(ctx context.Context, workflowID string) (graph, string, error) {
+	var snapshot graph
+	var serviceID string
+	err := h.db.QueryRow(ctx, `
+		SELECT w.service_id::text, COALESCE((
+			SELECT jsonb_object_agg(b.id, jsonb_build_object('type', b.type, 'metadata', b.metadata))
+			FROM workflow_validator.blocks b
+			WHERE b.workflow_id = w.id
+		), '{}'::jsonb)
+		FROM workflow_validator.workflows w
+		JOIN owners.services s ON s.id = w.service_id
+		WHERE w.id = $1 AND s.owner_id = $2 AND NOT s.removed`,
+		workflowID, workflowhttp.TemporaryUserID(ctx)).Scan(&serviceID, &snapshot)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, "", echo.NewHTTPError(http.StatusNotFound, "Workflow not found")
 	}
-	serviceID, err := workflowhttp.UUID(data.ServiceId, "serviceId")
 	if err != nil {
-		return nil, "", echo.NewHTTPError(http.StatusBadGateway, "Validator returned an invalid serviceId")
-	}
-	snapshot := make(graph, len(data.Blocks))
-	for _, item := range data.Blocks {
-		_, duplicate := snapshot[item.Id]
-		if duplicate || item.Id == "" || !json.Valid([]byte(item.Metadata)) {
-			return nil, "", echo.NewHTTPError(http.StatusBadGateway, "Validator returned an invalid workflow")
-		}
-		snapshot[item.Id] = block{Type: item.Type, Metadata: json.RawMessage(item.Metadata)}
+		return nil, "", fmt.Errorf("load workflow snapshot: %w", err)
 	}
 	return snapshot, serviceID, nil
 }

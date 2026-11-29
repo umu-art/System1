@@ -7,7 +7,6 @@ require (
 	github.com/jackc/pgx/v5 v5.7.6
 	github.com/labstack/echo/v4 v4.15.1
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2
-	github.com/umu-art/System1/api/build/s1-workflow-validator-client v0.0.0
 	gopkg.in/yaml.v3 v3.0.1
 	s1_workflow_api v0.0.0
 	s1_workflow_validator_api v0.0.0
@@ -35,5 +34,3 @@ require (
 replace s1_workflow_api => ../../api/build/s1-workflow-api
 
 replace s1_workflow_validator_api => ../../api/build/s1-workflow-validator-api
-
-replace github.com/umu-art/System1/api/build/s1-workflow-validator-client => ../../api/build/s1-workflow-validator-client

@@ -113,13 +113,18 @@ func TestWorkflowServices(t *testing.T) {
 	}
 
 	runID, paymentRunID, canceledRunID, transferRunID := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+	offlineRunID := uuid.NewString()
 	defer func() {
-		if _, err := db.Exec(context.Background(), "DELETE FROM workflow.runs WHERE id IN ($1, $2, $3, $4)", runID, paymentRunID, canceledRunID, transferRunID); err != nil {
+		if _, err := db.Exec(context.Background(), "DELETE FROM workflow.runs WHERE id IN ($1, $2, $3, $4, $5)", runID, paymentRunID, canceledRunID, transferRunID, offlineRunID); err != nil {
 			t.Error(err)
 		}
 	}()
 	startBody := runapi.StartWorkflowRunRequest{RunId: runID, WorkflowId: voice.WorkflowId, EntryBlockId: "voice.start"}
-	engine := startExecutor(t, dsn, validatorServer.URL)
+	engine := startExecutor(t, dsn)
+	request(t, engine.URL, "GET", "/readyz", "", nil, nil, 200)
+	request(t, engine.URL, "POST", "/api/workflow/runs", ownerID, runapi.StartWorkflowRunRequest{
+		RunId: paymentRunID, WorkflowId: payment.WorkflowId, EntryBlockId: "start",
+	}, nil, 404)
 	var state runapi.WorkflowRunDto
 	request(t, engine.URL, "POST", "/api/workflow/runs", "", startBody, nil, 404)
 	request(t, engine.URL, "POST", "/api/workflow/runs", otherOwnerID, startBody, nil, 404)
@@ -137,7 +142,7 @@ func TestWorkflowServices(t *testing.T) {
 
 	// The new HTTP server and connection pool recover the run from PostgreSQL.
 	engine.Close()
-	engine = startExecutor(t, dsn, validatorServer.URL)
+	engine = startExecutor(t, dsn)
 	runPath := "/api/workflow/runs/" + runID
 	request(t, engine.URL, "GET", runPath, "", nil, nil, 404)
 	request(t, engine.URL, "GET", runPath, otherOwnerID, nil, nil, 404)
@@ -231,9 +236,21 @@ func TestWorkflowServices(t *testing.T) {
 	request(t, engine.URL, "POST", "/api/workflow/runs", ownerID, transferStart, nil, 200)
 	call("DELETE", "/v1/workflow?workflowId="+voice.WorkflowId, nil, nil, 200)
 	call("GET", voicePath, nil, nil, 404)
+	validatorServer.Close()
+	request(t, engine.URL, "POST", "/api/workflow/runs", ownerID, runapi.StartWorkflowRunRequest{
+		RunId: uuid.NewString(), WorkflowId: voice.WorkflowId, EntryBlockId: "voice.start",
+	}, nil, 404)
 	request(t, engine.URL, "GET", runPath, ownerID, nil, &state, 200)
 	if state.Status != "completed" {
 		t.Fatalf("deleting definition changed existing run: %+v", state)
+	}
+
+	var offlineRun runapi.WorkflowRunDto
+	request(t, engine.URL, "POST", "/api/workflow/runs", ownerID, runapi.StartWorkflowRunRequest{
+		RunId: offlineRunID, WorkflowId: payment.WorkflowId, EntryBlockId: "start",
+	}, &offlineRun, 200)
+	if offlineRun.Status != "waiting_payment" {
+		t.Fatalf("run did not start with the validator offline: %+v", offlineRun)
 	}
 
 	transferPath := "/api/workflow/runs/" + transferRunID
@@ -267,18 +284,13 @@ func repoPath(parts ...string) string {
 	return filepath.Join(append([]string{"..", "..", ".."}, parts...)...)
 }
 
-func startExecutor(t *testing.T, dsn, validatorURL string) *httptest.Server {
+func startExecutor(t *testing.T, dsn string) *httptest.Server {
 	t.Helper()
 	db, err := pgxpool.New(context.Background(), dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	server, err := executor.NewServer(db, validatorURL, "test")
-	if err != nil {
-		db.Close()
-		t.Fatal(err)
-	}
-	httpServer := httptest.NewServer(server)
+	httpServer := httptest.NewServer(executor.NewServer(db, "test"))
 	t.Cleanup(func() {
 		httpServer.Close()
 		db.Close()
