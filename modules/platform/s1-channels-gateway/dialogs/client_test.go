@@ -142,3 +142,38 @@ func TestPassesRequestID(t *testing.T) {
 
 	require.NoError(t, New(srv.URL).CreateMessage(httpx.WithRequestID(t.Context(), "req-1"), dialogsapi.CreateMessageRequest{}))
 }
+
+func TestReportMessageDelivery(t *testing.T) {
+	id := uuid.New()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/api/dialogs/message/delivery", r.URL.Path)
+		var req dialogsapi.MessageDeliveryRequest
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+		require.Equal(t, dialogsapi.MessageDeliveryRequest{
+			MessageId: id.String(), Result: dialogsapi.MESSAGEDELIVERYRESULT_SENT, ExternalId: "4522",
+		}, req)
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	err := New(srv.URL).ReportMessageDelivery(t.Context(), dialogsapi.MessageDeliveryRequest{
+		MessageId: id.String(), Result: dialogsapi.MESSAGEDELIVERYRESULT_SENT, ExternalId: "4522",
+	})
+
+	require.NoError(t, err)
+}
+
+func TestReportMessageDeliveryNotFound(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(srv.Close)
+
+	err := New(srv.URL).ReportMessageDelivery(t.Context(), dialogsapi.MessageDeliveryRequest{
+		MessageId: uuid.NewString(), Result: dialogsapi.MESSAGEDELIVERYRESULT_FAILED,
+	})
+
+	ae, ok := apperr.As(err)
+	require.True(t, ok)
+	require.Equal(t, apperr.KindNotFound, ae.Kind)
+}

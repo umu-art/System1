@@ -13,6 +13,7 @@ import (
 
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/logx"
+	"system1/platform/internal/mq"
 	"system1/platform/internal/pg"
 	"system1/platform/s1-channels-gateway/dialogs"
 	"system1/platform/s1-channels-gateway/secret"
@@ -48,14 +49,19 @@ func run() error {
 
 	tg := telegram.New(telegram.APIURL)
 	dc := dialogs.New(cfg.DialogsURL)
+	rabbit := mq.New(cfg.RabbitMQURL, log, mq.QueueOutbound)
 	q := sqlc.New(pool)
 	e := newServer(cfg, log, pool, tg, dc, box)
-	pollers := service.NewPollers(q, tg, box, service.NewInbound(q, dc).Handle, lockConn(pool), log,
+	out := service.NewOutbound(q, tg, dc, rabbit, log, service.PollRetry)
+	pollers := service.NewPollers(q, tg, box, service.NewInbound(q, dc).Handle, out, lockConn(pool), log,
 		service.PollInterval, service.PollRetry)
 
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
 		return httpx.Serve(ctx, e, cfg.Port)
+	})
+	g.Go(func() error {
+		return rabbit.Run(ctx)
 	})
 	g.Go(func() error {
 		return pollers.Run(ctx)

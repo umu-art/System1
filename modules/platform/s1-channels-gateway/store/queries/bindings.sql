@@ -28,3 +28,9 @@ set dialog_id = null,
     updated   = now()
 where id = @id
   and dialog_id = @dialog_id::uuid;
+
+-- name: GetDialogChat :one
+select channel_id, external_chat_id
+from channels_gateway.channel_bindings
+where dialog_id = @dialog_id
+limit 1;

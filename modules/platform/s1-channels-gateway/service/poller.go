@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -31,32 +32,43 @@ type Connect func(ctx context.Context) (sqlc.Querier, func(), error)
 // HandleUpdate обрабатывает одно событие канала.
 type HandleUpdate func(ctx context.Context, channelID uuid.UUID, update telegram.Update) error
 
-// Pollers опрашивает Telegram по всем активным каналам, пока этот экземпляр держит блокировку ведущего.
+// Pollers, пока этот экземпляр держит блокировку ведущего, опрашивает Telegram по всем активным каналам и отправляет через них ответы.
 type Pollers struct {
 	q        sqlc.Querier
 	tg       Telegram
 	box      *secret.Box
 	handle   HandleUpdate
+	out      *Outbound
 	connect  Connect
 	log      *slog.Logger
 	interval time.Duration
 	retry    time.Duration
 }
 
-func NewPollers(q sqlc.Querier, tg Telegram, box *secret.Box, handle HandleUpdate, connect Connect, log *slog.Logger, interval, retry time.Duration) *Pollers {
-	return &Pollers{q: q, tg: tg, box: box, handle: handle, connect: connect, log: log, interval: interval, retry: retry}
+func NewPollers(q sqlc.Querier, tg Telegram, box *secret.Box, handle HandleUpdate, out *Outbound, connect Connect, log *slog.Logger, interval, retry time.Duration) *Pollers {
+	return &Pollers{q: q, tg: tg, box: box, handle: handle, out: out, connect: connect, log: log, interval: interval, retry: retry}
 }
 
-// poll — запущенный опрос одного канала.
+// poll — запущенные опрос и отправка ответов одного канала.
 type poll struct {
-	token  []byte
-	cancel context.CancelFunc
-	done   chan struct{}
+	token   []byte
+	cancel  context.CancelFunc
+	done    chan struct{}
+	replies chan reply
 }
 
-func (r *poll) stop() {
+// stop останавливает канал и возвращает в очередь ответы, которые он не успел отправить.
+func (r *poll) stop(log *slog.Logger) {
 	r.cancel()
 	<-r.done
+	for {
+		select {
+		case rep := <-r.replies:
+			requeue(log, rep.delivery)
+		default:
+			return
+		}
+	}
 }
 
 func (r *poll) exited() bool {
@@ -88,14 +100,16 @@ func (p *Pollers) lead(ctx context.Context) error {
 	}
 	defer closeLock()
 
-	running := map[uuid.UUID]*poll{}
+	running := &channels{runs: map[uuid.UUID]*poll{}}
+	var consumers sync.WaitGroup
+	consumeCtx, stopConsume := context.WithCancel(ctx)
 	defer func() {
-		for _, r := range running {
-			r.stop()
-		}
+		stopConsume()
+		consumers.Wait()
+		running.stopAll(p.log)
 	}()
 
-	leader := false
+	leader, consuming := false, false
 	for {
 		if leader {
 			if err := lock.Ping(ctx); err != nil {
@@ -111,8 +125,13 @@ func (p *Pollers) lead(ctx context.Context) error {
 			}
 		}
 		if leader {
-			if err := p.reconcile(ctx, running); err != nil && ctx.Err() == nil {
+			err := p.reconcile(ctx, running)
+			switch {
+			case err != nil && ctx.Err() == nil:
 				p.log.Warn("reconcile pollers failed", slog.String("exception.message", err.Error()))
+			case err == nil && !consuming:
+				consuming = true
+				consumers.Go(func() { p.out.consume(consumeCtx, running.route) })
 			}
 		}
 		if !sleep(ctx, p.interval) {
@@ -121,8 +140,39 @@ func (p *Pollers) lead(ctx context.Context) error {
 	}
 }
 
+// channels — запущенные каналы ведущего, общие для reconcile и раздачи ответов.
+type channels struct {
+	mu   sync.Mutex
+	runs map[uuid.UUID]*poll
+}
+
+// route кладёт ответ в очередь канала, очередь не переполняется, потому что ответов в работе не больше OutboundPrefetch.
+func (c *channels) route(channelID uuid.UUID, r reply) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	run, ok := c.runs[channelID]
+	if !ok || run.exited() {
+		return false
+	}
+	select {
+	case run.replies <- r:
+		return true
+	default:
+		return false
+	}
+}
+
+func (c *channels) stopAll(log *slog.Logger) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for id, r := range c.runs {
+		r.stop(log)
+		delete(c.runs, id)
+	}
+}
+
 // reconcile запускает опросы новых каналов, останавливает опросы удалённых и выключенных, перезапускает каналы с новым токеном.
-func (p *Pollers) reconcile(ctx context.Context, running map[uuid.UUID]*poll) error {
+func (p *Pollers) reconcile(ctx context.Context, ch *channels) error {
 	rows, err := p.q.ListActiveChannels(ctx)
 	if err != nil {
 		return fmt.Errorf("list active channels: %w", err)
@@ -131,9 +181,12 @@ func (p *Pollers) reconcile(ctx context.Context, running map[uuid.UUID]*poll) er
 	for _, row := range rows {
 		active[row.ID] = row.Token
 	}
+	ch.mu.Lock()
+	defer ch.mu.Unlock()
+	running := ch.runs
 	for id, r := range running {
 		if token, ok := active[id]; !ok || !bytes.Equal(token, r.token) || r.exited() {
-			r.stop()
+			r.stop(p.log)
 			delete(running, id)
 		}
 	}
@@ -153,10 +206,16 @@ func (p *Pollers) reconcile(ctx context.Context, running map[uuid.UUID]*poll) er
 
 func (p *Pollers) start(ctx context.Context, id uuid.UUID, encrypted []byte, token string) *poll {
 	ctx, cancel := context.WithCancel(ctx)
-	r := &poll{token: encrypted, cancel: cancel, done: make(chan struct{})}
-	go func() {
-		defer close(r.done)
+	r := &poll{token: encrypted, cancel: cancel, done: make(chan struct{}), replies: make(chan reply, OutboundPrefetch)}
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		defer cancel()
 		p.poll(ctx, id, encrypted, token)
+	})
+	wg.Go(func() { p.out.send(ctx, id, token, r.replies) })
+	go func() {
+		wg.Wait()
+		close(r.done)
 	}()
 	return r
 }

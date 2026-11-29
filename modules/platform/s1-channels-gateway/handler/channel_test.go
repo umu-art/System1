@@ -136,6 +136,10 @@ func (f *fakeTelegram) GetUpdates(_ context.Context, _ string, _ int64) ([]teleg
 	return nil, nil
 }
 
+func (f *fakeTelegram) SendMessage(_ context.Context, _ string, _ int64, _ string) (int64, error) {
+	return 0, nil
+}
+
 func (f *fakeQueries) GetChannel(_ context.Context, id uuid.UUID) (sqlc.GetChannelRow, error) {
 	if f.err != nil {
 		return sqlc.GetChannelRow{}, f.err

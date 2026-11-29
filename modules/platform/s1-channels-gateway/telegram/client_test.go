@@ -129,3 +129,40 @@ func TestGetUpdatesInvalidToken(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, apperr.KindInvalid, ae.Kind)
 }
+
+func TestSendMessage(t *testing.T) {
+	c := server(t, http.StatusOK, `{"ok":true,"result":{"message_id":4522,"chat":{"id":100,"type":"private"},"date":1764410400,"text":"Здравствуйте"}}`, func(r *http.Request) {
+		require.Equal(t, "/bot"+token+"/sendMessage", r.URL.Path)
+		var params map[string]any
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&params))
+		require.Equal(t, map[string]any{"chat_id": float64(100), "text": "Здравствуйте"}, params)
+	})
+
+	id, err := c.SendMessage(t.Context(), token, 100, "Здравствуйте")
+
+	require.NoError(t, err)
+	require.Equal(t, int64(4522), id)
+}
+
+func TestSendMessageTooManyRequests(t *testing.T) {
+	c := server(t, http.StatusTooManyRequests,
+		`{"ok":false,"error_code":429,"description":"Too Many Requests: retry after 3","parameters":{"retry_after":3}}`, nil)
+
+	_, err := c.SendMessage(t.Context(), token, 100, "Здравствуйте")
+
+	var te *Error
+	require.ErrorAs(t, err, &te)
+	require.Equal(t, http.StatusTooManyRequests, te.Code)
+	require.Equal(t, 3, te.RetryAfter)
+}
+
+func TestSendMessageBlocked(t *testing.T) {
+	c := server(t, http.StatusForbidden, `{"ok":false,"error_code":403,"description":"Forbidden: bot was blocked by the user"}`, nil)
+
+	_, err := c.SendMessage(t.Context(), token, 100, "Здравствуйте")
+
+	var te *Error
+	require.ErrorAs(t, err, &te)
+	require.Equal(t, http.StatusForbidden, te.Code)
+	require.NotContains(t, err.Error(), "secret-token")
+}

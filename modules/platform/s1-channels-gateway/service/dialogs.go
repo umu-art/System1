@@ -14,4 +14,5 @@ type Dialogs interface {
 	CreateClient(ctx context.Context, req dialogsapi.CreateClientRequest) (dialogsapi.ClientDto, error)
 	CreateDialog(ctx context.Context, req dialogsapi.CreateDialogRequest) (dialogsapi.DialogDto, error)
 	CreateMessage(ctx context.Context, req dialogsapi.CreateMessageRequest) error
+	ReportMessageDelivery(ctx context.Context, req dialogsapi.MessageDeliveryRequest) error
 }

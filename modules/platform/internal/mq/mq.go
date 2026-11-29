@@ -100,6 +100,55 @@ func (c *Conn) Publish(ctx context.Context, queue string, body []byte) error {
 	return nil
 }
 
+// Delivery — сообщение из очереди, его нужно подтвердить или вернуть в очередь.
+type Delivery interface {
+	Body() []byte
+	Ack() error
+	Requeue() error
+}
+
+type delivery struct {
+	d amqp.Delivery
+}
+
+func (d delivery) Body() []byte   { return d.d.Body }
+func (d delivery) Ack() error     { return d.d.Ack(false) }
+func (d delivery) Requeue() error { return d.d.Nack(false, true) }
+
+// Consume передаёт сообщения очереди в handle, неподтверждённых не больше prefetch, и работает, пока не отменён ctx или не оборвался канал.
+// После выхода неподтверждённые сообщения RabbitMQ вернёт в очередь.
+func (c *Conn) Consume(ctx context.Context, queue string, prefetch int, handle func(Delivery)) error {
+	c.mu.Lock()
+	conn := c.conn
+	c.mu.Unlock()
+	if conn == nil {
+		return ErrNotConnected
+	}
+	ch, err := conn.Channel()
+	if err != nil {
+		return fmt.Errorf("consume %s: open channel: %w", queue, err)
+	}
+	defer func() { _ = ch.Close() }()
+	if err := ch.Qos(prefetch, 0, false); err != nil {
+		return fmt.Errorf("consume %s: set prefetch: %w", queue, err)
+	}
+	deliveries, err := ch.ConsumeWithContext(ctx, queue, "", false, false, false, false, nil)
+	if err != nil {
+		return fmt.Errorf("consume %s: %w", queue, err)
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case d, ok := <-deliveries:
+			if !ok {
+				return fmt.Errorf("consume %s: channel closed", queue)
+			}
+			handle(delivery{d})
+		}
+	}
+}
+
 // connect открывает соединение и канал с подтверждениями, объявляет очереди и возвращает канал, который сообщит о разрыве.
 func (c *Conn) connect() (<-chan *amqp.Error, error) {
 	conn, err := amqp.Dial(c.url)

@@ -67,6 +67,19 @@ func (c *Client) CreateMessage(ctx context.Context, req dialogsapi.CreateMessage
 	return c.create(ctx, "create message", "/api/dialogs/message", req, nil)
 }
 
+// ReportMessageDelivery сохраняет результат отправки ответа, повтор перезаписывает его.
+func (c *Client) ReportMessageDelivery(ctx context.Context, req dialogsapi.MessageDeliveryRequest) error {
+	const op = "report message delivery"
+	status, err := c.post(ctx, "/api/dialogs/message/delivery", req, http.StatusOK, nil)
+	if err != nil {
+		return fmt.Errorf("%s: %w", op, err)
+	}
+	if status != http.StatusOK {
+		return statusError(op, status)
+	}
+	return nil
+}
+
 func (c *Client) create(ctx context.Context, op, path string, req, resp any) error {
 	status, err := c.post(ctx, path, req, http.StatusCreated, resp)
 	if err != nil {

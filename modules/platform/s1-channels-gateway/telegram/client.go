@@ -67,6 +67,19 @@ type Chat struct {
 	Type string `json:"type"`
 }
 
+// Error — отказ Bot API, кроме неверного токена.
+type Error struct {
+	Method      string
+	Code        int
+	Description string
+	// RetryAfter — сколько секунд ждать перед повтором, если Telegram ограничил частоту запросов.
+	RetryAfter int
+}
+
+func (e *Error) Error() string {
+	return fmt.Sprintf("telegram %s: error %d: %s", e.Method, e.Code, e.Description)
+}
+
 // Client вызывает Bot API Telegram, токен не попадает в возвращаемые ошибки.
 type Client struct {
 	baseURL string
@@ -87,6 +100,9 @@ type response struct {
 	Result      json.RawMessage `json:"result"`
 	ErrorCode   int             `json:"error_code"`
 	Description string          `json:"description"`
+	Parameters  struct {
+		RetryAfter int `json:"retry_after"`
+	} `json:"parameters"`
 }
 
 // GetMe проверяет токен и возвращает бота, неверный токен даёт apperr.Invalid.
@@ -115,6 +131,15 @@ func (c *Client) GetUpdates(ctx context.Context, token string, offset int64) ([]
 		return nil, err
 	}
 	return updates, nil
+}
+
+// SendMessage отправляет текст в чат и возвращает ID сообщения в Telegram.
+func (c *Client) SendMessage(ctx context.Context, token string, chatID int64, text string) (int64, error) {
+	var msg Message
+	if err := c.call(ctx, token, "sendMessage", map[string]any{"chat_id": chatID, "text": text}, &msg); err != nil {
+		return 0, err
+	}
+	return msg.MessageID, nil
 }
 
 func (c *Client) call(ctx context.Context, token, method string, params, result any) error {
@@ -154,7 +179,7 @@ func (c *Client) do(ctx context.Context, hc *http.Client, token, method string, 
 	case r.ErrorCode == http.StatusUnauthorized || r.ErrorCode == http.StatusNotFound:
 		return apperr.Invalid("invalid token")
 	default:
-		return fmt.Errorf("telegram %s: error %d: %s", method, r.ErrorCode, r.Description)
+		return &Error{Method: method, Code: r.ErrorCode, Description: r.Description, RetryAfter: r.Parameters.RetryAfter}
 	}
 }
 

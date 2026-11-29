@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 
 	"system1/platform/internal/apperr"
@@ -38,6 +39,21 @@ type fakeDB struct {
 	pingErr  error
 	connects int
 	disabled []sqlc.DisableChannelParams
+	chats    map[uuid.UUID]sqlc.GetDialogChatRow
+	chatErr  error
+}
+
+func (f *fakeDB) GetDialogChat(_ context.Context, dialogID *uuid.UUID) (sqlc.GetDialogChatRow, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.chatErr != nil {
+		return sqlc.GetDialogChatRow{}, f.chatErr
+	}
+	chat, ok := f.chats[*dialogID]
+	if !ok {
+		return sqlc.GetDialogChatRow{}, pgx.ErrNoRows
+	}
+	return chat, nil
 }
 
 func (f *fakeDB) ListActiveChannels(_ context.Context) ([]sqlc.ListActiveChannelsRow, error) {
@@ -106,6 +122,8 @@ type fakePolling struct {
 	invalid   map[string]bool
 	calls     []getUpdatesCall
 	cancelled map[string]int
+	sent      []sendCall
+	sendErrs  []error
 }
 
 func newFakePolling() *fakePolling {
@@ -191,10 +209,12 @@ func (f *fakeHandler) handled() []int64 {
 }
 
 type pollersEnv struct {
-	db      *fakeDB
-	tg      *fakePolling
-	handler *fakeHandler
-	box     *secret.Box
+	db       *fakeDB
+	tg       *fakePolling
+	handler  *fakeHandler
+	box      *secret.Box
+	consumer *fakeConsumer
+	reports  *fakeReports
 }
 
 func newPollersEnv(t *testing.T) *pollersEnv {
@@ -204,7 +224,14 @@ func newPollersEnv(t *testing.T) *pollersEnv {
 	require.NoError(t, err)
 	box, err := secret.New(base64.StdEncoding.EncodeToString(key))
 	require.NoError(t, err)
-	return &pollersEnv{db: &fakeDB{locked: true}, tg: newFakePolling(), handler: &fakeHandler{}, box: box}
+	return &pollersEnv{
+		db:       &fakeDB{locked: true, chats: map[uuid.UUID]sqlc.GetDialogChatRow{}},
+		tg:       newFakePolling(),
+		handler:  &fakeHandler{},
+		box:      box,
+		consumer: newFakeConsumer(),
+		reports:  &fakeReports{},
+	}
 }
 
 // channel добавляет активный канал с токеном и возвращает его id и зашифрованный токен.
@@ -222,7 +249,9 @@ func (e *pollersEnv) channel(t *testing.T, token string) (uuid.UUID, []byte) {
 // run запускает Pollers и останавливает их в конце теста, проверяя, что Run завершился без ошибки.
 func (e *pollersEnv) run(t *testing.T) {
 	t.Helper()
-	p := service.NewPollers(e.db, e.tg, e.box, e.handler.handle, e.db.connect, slog.New(slog.DiscardHandler), tick, tick)
+	log := slog.New(slog.DiscardHandler)
+	out := service.NewOutbound(e.db, e.tg, e.reports, e.consumer, log, tick)
+	p := service.NewPollers(e.db, e.tg, e.box, e.handler.handle, out, e.db.connect, log, tick, tick)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- p.Run(ctx) }()
