@@ -19,22 +19,26 @@ import (
 )
 
 type handler struct {
-	db  *pgxpool.Pool
-	env string
+	db        *pgxpool.Pool
+	messaging *Messaging
+	env       string
 }
 
-func NewServer(db *pgxpool.Pool, env string) *echo.Echo {
+func NewServer(db *pgxpool.Pool, env string, messaging *Messaging) *echo.Echo {
 	e := workflowhttp.NewServer(db, `SELECT r.current_block_id, r.status, r.variables, r.state,
-		s.owner_id, s.removed, w.service_id, b.workflow_id, b.id, b.type, b.metadata
+		r.dialog_id, r.client_id, s.owner_id, s.removed, w.service_id, b.workflow_id, b.id, b.type, b.metadata,
+		i.id, o.run_id, o.sequence, o.text, o.next_attempt
 		FROM workflow.runs r
 		JOIN owners.services s ON s.id = r.service_id
 		CROSS JOIN workflow_validator.workflows w
 		CROSS JOIN workflow_validator.blocks b
+		CROSS JOIN workflow.inbound_messages i
+		CROSS JOIN workflow.outbound_messages o
 		WHERE false`)
 	workflowhttp.SetTemporaryUserID(e, func(path string) bool {
 		return path == "/api/workflow/runs" || strings.HasPrefix(path, "/api/workflow/runs/")
 	})
-	handlers.RouteWorkflowAPI(e, &handler{db: db, env: env})
+	handlers.RouteWorkflowAPI(e, &handler{db: db, messaging: messaging, env: env})
 	return e
 }
 
@@ -63,21 +67,40 @@ func (h *handler) StartWorkflowRun(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "entryBlockId is required")
 	}
 
+	recipient, err := readParticipant(body.DialogId, body.ClientId)
+	if err != nil {
+		return err
+	}
 	ctx := c.Request().Context()
 	current, err := loadRun(ctx, h.db, runID, false)
 	if errors.Is(err, pgx.ErrNoRows) {
-		current, err = h.start(ctx, runID, workflowID, body.EntryBlockId)
+		current, err = h.start(ctx, runID, workflowID, body.EntryBlockId, recipient)
 	}
 	if err != nil {
 		return runError(err)
 	}
-	if current.WorkflowID != workflowID || current.EntryBlock != body.EntryBlockId {
+	if current.WorkflowID != workflowID || current.EntryBlock != body.EntryBlockId || current.Recipient != recipient {
 		return echo.NewHTTPError(http.StatusConflict, "runId is already used with different start parameters")
 	}
 	return c.JSON(http.StatusOK, current.view())
 }
 
-func (h *handler) start(ctx context.Context, runID, workflowID, entry string) (*run, error) {
+func readParticipant(dialogID, clientID string) (participant, error) {
+	if dialogID == "" && clientID == "" {
+		return participant{}, nil
+	}
+	dialogID, err := workflowhttp.UUID(dialogID, "dialogId")
+	if err != nil {
+		return participant{}, err
+	}
+	clientID, err = workflowhttp.UUID(clientID, "clientId")
+	if err != nil {
+		return participant{}, err
+	}
+	return participant{DialogID: dialogID, ClientID: clientID}, nil
+}
+
+func (h *handler) start(ctx context.Context, runID, workflowID, entry string, recipient participant) (*run, error) {
 	snapshot, serviceID, err := h.loadSnapshot(ctx, workflowID)
 	if err != nil {
 		return nil, err
@@ -94,23 +117,38 @@ func (h *handler) start(ctx context.Context, runID, workflowID, entry string) (*
 		return nil, echo.NewHTTPError(http.StatusUnprocessableEntity, "Entry block must be wait_message or an entry command")
 	}
 
+	if recipient.DialogID != "" {
+		if h.messaging == nil {
+			return nil, echo.NewHTTPError(http.StatusServiceUnavailable, "Dialog messaging is unavailable")
+		}
+		if err := h.messaging.checkParticipant(ctx, recipient, serviceID); err != nil {
+			return nil, err
+		}
+	}
+
 	current := newRun(runID, workflowID, entry, snapshot)
+	current.Recipient = recipient
 	current.advance("")
-	tag, err := h.db.Exec(ctx, `
-		INSERT INTO workflow.runs (id, workflow_id, entry_block_id, service_id, snapshot, current_block_id, status, variables, state)
-		SELECT $1, $2, $3, s.id, $5, NULLIF($6, ''), $7, $8, $9
-		FROM owners.services s WHERE s.id = $4 AND s.owner_id = $10 AND NOT s.removed
-		ON CONFLICT (id) DO NOTHING`,
-		current.ID, current.WorkflowID, current.EntryBlock, serviceID, current.Graph,
-		current.BlockID, current.Status, current.Variables, current.Data, workflowhttp.TemporaryUserID(ctx))
-	if err != nil {
-		return nil, err
-	}
-	if tag.RowsAffected() == 0 {
-		// A retry can find a concurrent start only while the caller owns its service.
-		return loadRun(ctx, h.db, runID, false)
-	}
-	return current, nil
+	err = pgx.BeginFunc(ctx, h.db, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			INSERT INTO workflow.runs (id, workflow_id, entry_block_id, service_id, snapshot,
+				current_block_id, status, variables, state, dialog_id, client_id)
+			SELECT $1, $2, $3, s.id, $5, NULLIF($6, ''), $7, $8, $9, NULLIF($11, '')::uuid, NULLIF($12, '')::uuid
+			FROM owners.services s WHERE s.id = $4 AND s.owner_id = $10 AND NOT s.removed
+			ON CONFLICT (id) DO NOTHING`,
+			current.ID, current.WorkflowID, current.EntryBlock, serviceID, current.Graph,
+			current.BlockID, current.Status, current.Variables, current.Data, workflowhttp.TemporaryUserID(ctx),
+			recipient.DialogID, recipient.ClientID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			current, err = loadRun(ctx, tx, runID, false)
+			return err
+		}
+		return enqueueReplies(ctx, tx, current, 0)
+	})
+	return current, err
 }
 
 func (h *handler) loadSnapshot(ctx context.Context, workflowID string) (graph, string, error) {
@@ -174,25 +212,21 @@ func (h *handler) AcceptWorkflowRunEvent(c echo.Context) error {
 		if err != nil {
 			return err
 		}
+		if isMessage && current.Recipient.DialogID != "" {
+			return echo.NewHTTPError(http.StatusConflict, "Dialog text must come from s1-dialogs")
+		}
 		if previous, exists := current.Data.Events[body.EventId]; exists {
 			if previous != body {
 				return echo.NewHTTPError(http.StatusConflict, "eventId is already used with different data")
 			}
 			return nil
 		}
+		sent := len(current.Data.Messages)
 		if err := current.accept(body); err != nil {
 			return echo.NewHTTPError(http.StatusConflict, err.Error())
 		}
-		tag, err := tx.Exec(ctx, `
-			UPDATE workflow.runs r
-			SET current_block_id = NULLIF($3, ''), status = $4, variables = $5, state = $6, updated = now()
-			FROM owners.services s
-			WHERE r.id = $1 AND s.id = r.service_id AND s.owner_id = $2 AND NOT s.removed`,
-			runID, workflowhttp.TemporaryUserID(ctx), current.BlockID, current.Status, current.Variables, current.Data)
-		if err == nil && tag.RowsAffected() == 0 {
-			return pgx.ErrNoRows
-		}
-		return err
+		ownerID := workflowhttp.TemporaryUserID(ctx)
+		return saveProgress(ctx, tx, current, sent, &ownerID)
 	})
 	if err != nil {
 		return runError(err)
@@ -204,21 +238,47 @@ type rowQuerier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
+const runColumns = `r.id::text, r.workflow_id::text, r.entry_block_id, r.snapshot,
+	COALESCE(r.current_block_id, ''), r.status, r.variables, r.state,
+	COALESCE(r.dialog_id::text, ''), COALESCE(r.client_id::text, '')`
+
 func loadRun(ctx context.Context, db rowQuerier, id string, lock bool) (*run, error) {
-	query := `SELECT r.id::text, r.workflow_id::text, r.entry_block_id, r.snapshot, COALESCE(r.current_block_id, ''), r.status, r.variables, r.state
+	query := `SELECT ` + runColumns + `
 		FROM workflow.runs r JOIN owners.services s ON s.id = r.service_id
 		WHERE r.id = $1 AND s.owner_id = $2 AND NOT s.removed`
 	if lock {
 		query += " FOR UPDATE OF r"
 	}
-	var current run
-	err := db.QueryRow(ctx, query, id, workflowhttp.TemporaryUserID(ctx)).Scan(
-		&current.ID, &current.WorkflowID, &current.EntryBlock, &current.Graph,
-		&current.BlockID, &current.Status, &current.Variables, &current.Data)
+	current, err := scanRun(db.QueryRow(ctx, query, id, workflowhttp.TemporaryUserID(ctx)))
 	if err != nil {
 		return nil, fmt.Errorf("load run: %w", err)
 	}
-	return &current, nil
+	return current, nil
+}
+
+func scanRun(row pgx.Row) (*run, error) {
+	var current run
+	err := row.Scan(&current.ID, &current.WorkflowID, &current.EntryBlock, &current.Graph,
+		&current.BlockID, &current.Status, &current.Variables, &current.Data,
+		&current.Recipient.DialogID, &current.Recipient.ClientID)
+	return &current, err
+}
+
+func saveProgress(ctx context.Context, tx pgx.Tx, current *run, sent int, ownerID *string) error {
+	tag, err := tx.Exec(ctx, `
+		UPDATE workflow.runs r
+		SET current_block_id = NULLIF($2, ''), status = $3, variables = $4, state = $5, updated = now()
+		FROM owners.services s
+		WHERE r.id = $1 AND s.id = r.service_id AND NOT s.removed
+		  AND ($6::uuid IS NULL OR s.owner_id = $6)`,
+		current.ID, current.BlockID, current.Status, current.Variables, current.Data, ownerID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+	return enqueueReplies(ctx, tx, current, sent)
 }
 
 func runError(err error) error {

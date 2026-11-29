@@ -198,13 +198,13 @@ func (f *fakeQueries) HasEarlierUnprocessedMessage(_ context.Context, _ uuid.UUI
 	return f.earlier, f.call()
 }
 
-func (f *fakeQueries) SetMessageProcessing(_ context.Context, _ uuid.UUID) (sqlc.DialogsMessage, error) {
+func (f *fakeQueries) SetMessageProcessing(_ context.Context, arg sqlc.SetMessageProcessingParams) (sqlc.DialogsMessage, error) {
 	if err := f.call(); err != nil {
 		return sqlc.DialogsMessage{}, err
 	}
-	msg := *f.message
-	msg.ProcessingStatus = ptr("processing")
-	return msg, nil
+	f.message.ProcessingStatus = ptr("processing")
+	f.message.ClaimID = arg.ClaimID
+	return *f.message, nil
 }
 
 func (f *fakeQueries) SetMessageProcessed(_ context.Context, _ uuid.UUID) error {

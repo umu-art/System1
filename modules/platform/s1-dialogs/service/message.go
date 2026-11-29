@@ -33,6 +33,7 @@ func NewMessage(tx Tx, q sqlc.Querier, publisher Publisher, log *slog.Logger) *M
 
 // MessageInput — проверенные данные нового сообщения.
 type MessageInput struct {
+	ID         *uuid.UUID
 	DialogID   uuid.UUID
 	ClientID   *uuid.UUID
 	Direction  dialogsapi.MessageDirection
@@ -41,7 +42,7 @@ type MessageInput struct {
 	SentAt     *time.Time
 }
 
-// Create сохраняет сообщение и после коммита отправляет его движку или шлюзу, повтор входящего с тем же externalId возвращает уже сохранённое.
+// Create сохраняет сообщение и публикует его после коммита.
 func (s *Message) Create(ctx context.Context, in MessageInput) (dialogsapi.MessageDto, error) {
 	var (
 		msg     sqlc.DialogsMessage
@@ -55,10 +56,39 @@ func (s *Message) Create(ctx context.Context, in MessageInput) (dialogsapi.Messa
 	if err != nil {
 		return dialogsapi.MessageDto{}, err
 	}
-	if created {
-		s.publish(ctx, msg)
+	if in.ID != nil {
+		err := s.publishOutbound(ctx, msg.ID)
+		if err != nil {
+			return dialogsapi.MessageDto{}, err
+		}
+	} else if created {
+		if err := s.publish(ctx, msg); err != nil {
+			s.log.WarnContext(ctx, "publish message failed",
+				slog.String("messaging.message.id", msg.ID.String()),
+				slog.String("exception.message", err.Error()),
+			)
+		}
 	}
 	return messageDto(msg), nil
+}
+
+func (s *Message) publishOutbound(ctx context.Context, id uuid.UUID) error {
+	return s.tx(ctx, func(q sqlc.Querier) error {
+		msg, err := q.LockMessage(ctx, id)
+		if err != nil {
+			return fmt.Errorf("lock outbound message: %w", err)
+		}
+		if msg.PublishedAt != nil || deref(msg.DeliveryStatus) != string(dialogsapi.MESSAGEDELIVERYSTATUS_PENDING) {
+			return nil
+		}
+		if err := s.publish(ctx, msg); err != nil {
+			return fmt.Errorf("publish outbound message: %w", err)
+		}
+		if err := q.SetMessagePublished(ctx, id); err != nil {
+			return fmt.Errorf("record message publication: %w", err)
+		}
+		return nil
+	})
 }
 
 func (s *Message) create(ctx context.Context, q sqlc.Querier, in MessageInput) (sqlc.DialogsMessage, bool, error) {
@@ -71,6 +101,7 @@ func (s *Message) create(ctx context.Context, q sqlc.Querier, in MessageInput) (
 	}
 
 	params := sqlc.CreateMessageParams{
+		ID:         in.ID,
 		DialogID:   in.DialogID,
 		ClientID:   in.ClientID,
 		Direction:  string(in.Direction),
@@ -112,6 +143,16 @@ func (s *Message) create(ctx context.Context, q sqlc.Querier, in MessageInput) (
 	}
 
 	msg, err := q.CreateMessage(ctx, params)
+	if errors.Is(err, pgx.ErrNoRows) && in.ID != nil {
+		existing, err := q.LockMessage(ctx, *in.ID)
+		if err != nil {
+			return sqlc.DialogsMessage{}, false, fmt.Errorf("find saved message: %w", err)
+		}
+		if existing.Direction != params.Direction || existing.DialogID != in.DialogID || existing.Text != in.Text {
+			return sqlc.DialogsMessage{}, false, apperr.Conflict("message id already used")
+		}
+		return existing, false, nil
+	}
 	if err != nil {
 		return sqlc.DialogsMessage{}, false, fmt.Errorf("create message: %w", pg.MapErr(err))
 	}
@@ -122,14 +163,14 @@ func (s *Message) create(ctx context.Context, q sqlc.Querier, in MessageInput) (
 }
 
 // Take отдаёт движку входящее сообщение в обработку, сообщение клиента, которому сервис не отвечает, отмечается обработанным.
-func (s *Message) Take(ctx context.Context, id uuid.UUID) (dialogsapi.MessageDto, error) {
+func (s *Message) Take(ctx context.Context, id uuid.UUID, claimID *uuid.UUID) (dialogsapi.MessageDto, error) {
 	var (
 		msg     sqlc.DialogsMessage
 		skipped bool
 	)
 	err := s.tx(ctx, func(q sqlc.Querier) error {
 		var err error
-		msg, skipped, err = s.take(ctx, q, id)
+		msg, skipped, err = s.take(ctx, q, id, claimID)
 		return err
 	})
 	if err != nil {
@@ -141,7 +182,7 @@ func (s *Message) Take(ctx context.Context, id uuid.UUID) (dialogsapi.MessageDto
 	return messageDto(msg), nil
 }
 
-func (s *Message) take(ctx context.Context, q sqlc.Querier, id uuid.UUID) (sqlc.DialogsMessage, bool, error) {
+func (s *Message) take(ctx context.Context, q sqlc.Querier, id uuid.UUID, claimID *uuid.UUID) (sqlc.DialogsMessage, bool, error) {
 	msg, err := q.LockInboundMessage(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return sqlc.DialogsMessage{}, false, apperr.NotFound("message not found")
@@ -149,7 +190,14 @@ func (s *Message) take(ctx context.Context, q sqlc.Querier, id uuid.UUID) (sqlc.
 	if err != nil {
 		return sqlc.DialogsMessage{}, false, fmt.Errorf("lock message: %w", err)
 	}
-	if deref(msg.ProcessingStatus) != string(dialogsapi.MESSAGEPROCESSINGSTATUS_PENDING) {
+	switch deref(msg.ProcessingStatus) {
+	case string(dialogsapi.MESSAGEPROCESSINGSTATUS_PENDING):
+	case string(dialogsapi.MESSAGEPROCESSINGSTATUS_PROCESSING):
+		if claimID != nil && msg.ClaimID != nil && *msg.ClaimID == *claimID {
+			return msg, false, nil
+		}
+		fallthrough
+	default:
 		return sqlc.DialogsMessage{}, false, apperr.Conflict("message already taken or processed")
 	}
 
@@ -172,7 +220,7 @@ func (s *Message) take(ctx context.Context, q sqlc.Querier, id uuid.UUID) (sqlc.
 		return sqlc.DialogsMessage{}, false, apperr.Locked("client has an earlier unprocessed message")
 	}
 
-	msg, err = q.SetMessageProcessing(ctx, msg.ID)
+	msg, err = q.SetMessageProcessing(ctx, sqlc.SetMessageProcessingParams{ID: msg.ID, ClaimID: claimID})
 	if err != nil {
 		return sqlc.DialogsMessage{}, false, fmt.Errorf("set message processing: %w", err)
 	}
@@ -207,8 +255,7 @@ func (s *Message) ReportDelivery(ctx context.Context, id uuid.UUID, result dialo
 	return nil
 }
 
-// publish отправляет сообщение в очередь, ошибка только пишется в лог: сообщение уже сохранено и уйдёт при повторной отправке.
-func (s *Message) publish(ctx context.Context, msg sqlc.DialogsMessage) {
+func (s *Message) publish(ctx context.Context, msg sqlc.DialogsMessage) error {
 	var (
 		queue string
 		body  any
@@ -221,21 +268,15 @@ func (s *Message) publish(ctx context.Context, msg sqlc.DialogsMessage) {
 		queue = mq.QueueInbound
 		body = mq.InboundMessage{MessageID: msg.ID.String()}
 	default:
-		return
+		return nil
 	}
 	b, err := json.Marshal(body)
-	if err == nil {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), publishTimeout)
-		defer cancel()
-		err = s.publisher.Publish(ctx, queue, b)
-	}
 	if err != nil {
-		s.log.WarnContext(ctx, "publish message failed",
-			slog.String("messaging.destination.name", queue),
-			slog.String("messaging.message.id", msg.ID.String()),
-			slog.String("exception.message", err.Error()),
-		)
+		return err
 	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), publishTimeout)
+	defer cancel()
+	return s.publisher.Publish(ctx, queue, b)
 }
 
 func messageDto(row sqlc.DialogsMessage) dialogsapi.MessageDto {

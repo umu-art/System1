@@ -290,7 +290,7 @@ func startExecutor(t *testing.T, dsn string) *httptest.Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	httpServer := httptest.NewServer(executor.NewServer(db, "test"))
+	httpServer := httptest.NewServer(executor.NewServer(db, "test", nil))
 	t.Cleanup(func() {
 		httpServer.Close()
 		db.Close()

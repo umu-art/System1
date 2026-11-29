@@ -3,6 +3,11 @@ package main
 import (
 	"context"
 	"log"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"golang.org/x/sync/errgroup"
 
 	"system1/scenario/internal/executor"
 	"system1/scenario/internal/workflowhttp"
@@ -15,11 +20,25 @@ func main() {
 }
 
 func start() error {
-	db, err := workflowhttp.OpenDB(context.Background())
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	db, err := workflowhttp.OpenDB(ctx)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
 
-	return workflowhttp.Serve(executor.NewServer(db, workflowhttp.Env("S1_ENV", "local")))
+	group, ctx := errgroup.WithContext(ctx)
+	var messaging *executor.Messaging
+	if rabbitURL := os.Getenv("RABBITMQ_URL"); rabbitURL != "" {
+		messaging, err = executor.NewMessaging(db, os.Getenv("DIALOGS_URL"), rabbitURL)
+		if err != nil {
+			return err
+		}
+		group.Go(func() error { return messaging.Run(ctx) })
+	}
+	server := executor.NewServer(db, workflowhttp.Env("S1_ENV", "local"), messaging)
+	group.Go(func() error { return workflowhttp.ServeContext(ctx, server) })
+	return group.Wait()
 }

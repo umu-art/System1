@@ -50,6 +50,7 @@ paths:
       summary: Запустить сохранённый воркфлоу
       description: >-
         Исполнитель сохраняет снимок графа и исполняет его до ожидания события или завершения.
+        С dialogId и clientId запуск обменивается текстами с участником личного диалога через s1-dialogs.
         Повтор того же запроса с тем же runId возвращает текущее состояние запуска.
       requestBody:
         required: true
@@ -63,11 +64,13 @@ paths:
         '400':
           description: Некорректные параметры запроса.
         '404':
-          description: Воркфлоу или входной блок недоступен.
+          description: Воркфлоу, входной блок или участник диалога недоступен.
         '409':
           description: С этим runId уже сохранён запуск с другими параметрами.
         '422':
           description: Блок не является входом или граф не может быть исполнен.
+        '503':
+          description: Обмен с сервисом диалогов недоступен.
 
   /api/workflow/runs/{runId}:
     parameters:
@@ -96,7 +99,8 @@ paths:
       operationId: acceptWorkflowRunEvent
       summary: Продолжить ожидающий запуск
       description: >-
-        Передайте сообщение или статус платежа, который ожидает текущий блок.
+        Передайте текст для запуска без диалога или статус платежа, который ожидает текущий блок.
+        Текст для запуска с диалогом поступает из s1-dialogs.
         Повтор уже принятого события с тем же содержимым возвращает текущее состояние.
       requestBody:
         required: true
@@ -153,6 +157,14 @@ components:
           type: string
           minLength: 1
           description: ID входного блока command со scope entry либо wait_message.
+        dialogId:
+          type: string
+          format: uuid
+          description: Личный диалог сервиса сценария. Передаётся вместе с clientId.
+        clientId:
+          type: string
+          format: uuid
+          description: Участник диалога. Передаётся вместе с dialogId.
 
     WorkflowRunEventRequest:
       type: object

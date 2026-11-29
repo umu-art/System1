@@ -354,7 +354,10 @@ paths:
         - message
       operationId: createMessage
       summary: Сохранить сообщение диалога
-      description: Сохраняет сообщение в диалоге — входящее от клиента (его передаёт шлюз каналов) или ответ сервиса (его передаёт движок). 
+      description: >-
+        Сохраняет входящее сообщение или ответ сервиса. При повторе с тем же исходящим
+        messageId, dialogId и текстом возвращает сохранённый ответ. Для ответа с messageId
+        успешный статус означает, что его публикацию подтвердил RabbitMQ.
       requestBody:
         required: true
         content:
@@ -368,6 +371,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MessageDto'
+        '409':
+          description: Идентификатор исходящего сообщения уже занят.
+        '500':
+          description: Ошибка сохранения или публикации. Можно повторить запрос с тем же messageId.
     get:
       tags:
         - message
@@ -467,13 +474,16 @@ paths:
         - message
       operationId: takeMessage
       summary: Взять сообщение клиента в обработку
-      description: Движок берёт сообщение клиента, ID которого получил из RabbitMQ. Одно сообщение отдаётся только одному обработчику, сообщения одного клиента в диалоге — по порядку.
+      description: >-
+        Движок берёт сообщение клиента по ID из RabbitMQ. Сообщения клиента в диалоге
+        выдаются по порядку. Обработчик может передать claimId и повторить запрос с тем же
+        ключом после сбоя, пока сообщение находится в обработке.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/MessageRequest'
+              $ref: '#/components/schemas/TakeMessageRequest'
       responses:
         '200':
           description: Сообщение взято в обработку
@@ -484,7 +494,7 @@ paths:
         '404':
           description: Сообщения нет, это не сообщение клиента или его диалог удалён. Обрабатывать не нужно.
         '409':
-          description: Сообщение уже взято в обработку или обработано. Обрабатывать не нужно.
+          description: Сообщение взято другим обработчиком или уже обработано.
         '423':
           description: У этого клиента в диалоге есть более раннее необработанное сообщение. Повторить позже.
 
@@ -494,7 +504,7 @@ paths:
         - message
       operationId: markMessageProcessed
       summary: Отметить сообщение клиента обработанным
-      description: Движок сообщает, что сценарий по сообщению дошёл до терминального состояния. Повторный вызов ничего не меняет.
+      description: Движок сообщает, что обработка входящего сообщения завершена. Повторный вызов ничего не меняет.
       requestBody:
         required: true
         content:
@@ -821,6 +831,10 @@ components:
         - direction
         - text
       properties:
+        messageId:
+          type: string
+          format: uuid
+          description: Идентификатор исходящего сообщения, который движок переиспользует при повторе запроса.
         dialogId:
           type: string
           format: uuid
@@ -862,6 +876,20 @@ components:
           type: string
           description: Идентификатор сообщения на платформе, если отправка удалась.
           example: '4522'
+
+    TakeMessageRequest:
+      type: object
+      required:
+        - messageId
+      properties:
+        messageId:
+          type: string
+          format: uuid
+          description: Идентификатор входящего сообщения.
+        claimId:
+          type: string
+          format: uuid
+          description: Ключ обработчика для повторного получения сообщения после сбоя.
 
     MessageRequest:
       type: object

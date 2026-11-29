@@ -21,11 +21,23 @@ where dialog_id = @dialog_id
   and direction = 'inbound';
 
 -- name: CreateMessage :one
-insert into dialogs.messages (dialog_id, client_id, direction, text, external_id, sent_at, delivery_status,
+insert into dialogs.messages (id, dialog_id, client_id, direction, text, external_id, sent_at, delivery_status,
                               processing_status)
-values (@dialog_id, sqlc.narg(client_id), @direction, @text, sqlc.narg(external_id), sqlc.narg(sent_at),
-        sqlc.narg(delivery_status), sqlc.narg(processing_status))
+values (coalesce(sqlc.narg(id)::uuid, gen_random_uuid()), @dialog_id, sqlc.narg(client_id), @direction,
+        @text, sqlc.narg(external_id), sqlc.narg(sent_at), sqlc.narg(delivery_status), sqlc.narg(processing_status))
+on conflict (id) do nothing
 returning *;
+
+-- name: LockMessage :one
+select *
+from dialogs.messages
+where id = @id
+    for update;
+
+-- name: SetMessagePublished :exec
+update dialogs.messages
+set published_at = now()
+where id = @id;
 
 -- name: TouchDialogLastMessage :exec
 update dialogs.dialogs
@@ -59,6 +71,7 @@ select exists (select 1
 -- name: SetMessageProcessing :one
 update dialogs.messages
 set processing_status = 'processing',
+    claim_id          = sqlc.narg(claim_id),
     taken_at          = now(),
     updated           = now()
 where id = @id

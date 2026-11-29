@@ -25,6 +25,11 @@ type block struct {
 
 type graph map[string]block
 
+type participant struct {
+	DialogID string
+	ClientID string
+}
+
 type run struct {
 	ID         string
 	WorkflowID string
@@ -33,6 +38,7 @@ type run struct {
 	Status     string
 	Variables  runVariables
 	Graph      graph
+	Recipient  participant
 	Data       runState
 }
 
@@ -155,6 +161,9 @@ func (r *run) execute(id, kind string, p parameters, eventText string) (string, 
 		r.Data.PaymentID = paymentID
 		r.Status = waitingPayment
 	case "send_message":
+		if r.Recipient.DialogID != "" && strings.TrimSpace(p.Text) == "" {
+			return "", errors.New("Dialog messages require text")
+		}
 		message, err := r.message(p, eventText)
 		if err != nil {
 			return "", err

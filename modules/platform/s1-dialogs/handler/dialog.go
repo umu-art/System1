@@ -48,8 +48,20 @@ func (h *Dialog) CreateDialog(c echo.Context) error {
 	return c.JSON(http.StatusCreated, dto)
 }
 
-func (h *Dialog) GetDialog(_ echo.Context) error {
-	return apperr.NotImplemented()
+func (h *Dialog) GetDialog(c echo.Context) error {
+	id, err := parseUUID("id", c.QueryParam("id"))
+	if err != nil {
+		return err
+	}
+	serviceID, err := parseUUID("serviceId", c.QueryParam("serviceId"))
+	if err != nil {
+		return err
+	}
+	dto, err := h.svc.Get(c.Request().Context(), id, serviceID)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, dto)
 }
 
 func (h *Dialog) DeleteDialog(_ echo.Context) error {
