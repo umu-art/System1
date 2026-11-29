@@ -131,6 +131,10 @@ func (f *fakeTelegram) DeleteWebhook(_ context.Context, _ string) error {
 	return f.deleteWebhookErr
 }
 
+func (f *fakeTelegram) GetUpdates(_ context.Context, _ string, _ int64) ([]telegram.Update, error) {
+	return nil, nil
+}
+
 func (f *fakeQueries) GetChannel(_ context.Context, id uuid.UUID) (sqlc.GetChannelRow, error) {
 	if f.err != nil {
 		return sqlc.GetChannelRow{}, f.err

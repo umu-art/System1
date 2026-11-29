@@ -20,20 +20,38 @@ const APIURL = "https://api.telegram.org"
 
 const timeout = 3 * time.Second
 
+// pollSeconds — сколько секунд Telegram держит запрос getUpdates, если новых сообщений нет.
+const pollSeconds = 25
+
+// pollMargin — запас сверх pollSeconds, чтобы клиент не обрывал long polling раньше Telegram.
+const pollMargin = 10 * time.Second
+
+const pollTimeout = pollSeconds*time.Second + pollMargin
+
 // Bot — бот, которому принадлежит токен.
 type Bot struct {
 	ID       int64  `json:"id"`
 	Username string `json:"username"`
 }
 
+// Update — событие бота, полученное через getUpdates.
+type Update struct {
+	UpdateID int64 `json:"update_id"`
+}
+
 // Client вызывает Bot API Telegram, токен не попадает в возвращаемые ошибки.
 type Client struct {
 	baseURL string
 	http    *http.Client
+	poll    *http.Client
 }
 
 func New(baseURL string) *Client {
-	return &Client{baseURL: strings.TrimRight(baseURL, "/"), http: httpx.NewClient(timeout)}
+	return &Client{
+		baseURL: strings.TrimRight(baseURL, "/"),
+		http:    httpx.NewClient(timeout),
+		poll:    httpx.NewClient(pollTimeout),
+	}
 }
 
 type response struct {
@@ -57,7 +75,25 @@ func (c *Client) DeleteWebhook(ctx context.Context, token string) error {
 	return c.call(ctx, token, "deleteWebhook", map[string]any{"drop_pending_updates": false}, nil)
 }
 
+// GetUpdates ждёт новые сообщения и изменения статуса бота начиная с offset и подтверждает все события до него.
+func (c *Client) GetUpdates(ctx context.Context, token string, offset int64) ([]Update, error) {
+	params := map[string]any{
+		"offset":          offset,
+		"timeout":         pollSeconds,
+		"allowed_updates": []string{"message", "my_chat_member"},
+	}
+	var updates []Update
+	if err := c.do(ctx, c.poll, token, "getUpdates", params, &updates); err != nil {
+		return nil, err
+	}
+	return updates, nil
+}
+
 func (c *Client) call(ctx context.Context, token, method string, params, result any) error {
+	return c.do(ctx, c.http, token, method, params, result)
+}
+
+func (c *Client) do(ctx context.Context, hc *http.Client, token, method string, params, result any) error {
 	body, err := json.Marshal(params)
 	if err != nil {
 		return fmt.Errorf("telegram %s: %w", method, err)
@@ -68,7 +104,7 @@ func (c *Client) call(ctx context.Context, token, method string, params, result 
 		return fmt.Errorf("telegram %s: build request failed", method)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.http.Do(req)
+	resp, err := hc.Do(req)
 	if err != nil {
 		return fmt.Errorf("telegram %s: %w", method, withoutURL(err))
 	}

@@ -8,6 +8,7 @@ import (
 	"syscall"
 
 	"github.com/caarlos0/env/v11"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/sync/errgroup"
 
 	"system1/platform/internal/httpx"
@@ -15,6 +16,8 @@ import (
 	"system1/platform/internal/pg"
 	"system1/platform/s1-channels-gateway/dialogs"
 	"system1/platform/s1-channels-gateway/secret"
+	"system1/platform/s1-channels-gateway/service"
+	"system1/platform/s1-channels-gateway/store/sqlc"
 	"system1/platform/s1-channels-gateway/telegram"
 )
 
@@ -43,11 +46,17 @@ func run() error {
 	}
 	defer pool.Close()
 
-	e := newServer(cfg, log, pool, telegram.New(telegram.APIURL), dialogs.New(cfg.DialogsURL), box)
+	tg := telegram.New(telegram.APIURL)
+	e := newServer(cfg, log, pool, tg, dialogs.New(cfg.DialogsURL), box)
+	pollers := service.NewPollers(sqlc.New(pool), tg, box, service.NewInbound().Handle, lockConn(pool), log,
+		service.PollInterval, service.PollRetry)
 
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
 		return httpx.Serve(ctx, e, cfg.Port)
+	})
+	g.Go(func() error {
+		return pollers.Run(ctx)
 	})
 	log.Info("service started", "server.port", cfg.Port)
 
@@ -56,4 +65,16 @@ func run() error {
 	}
 	log.Info("service stopped")
 	return nil
+}
+
+// lockConn забирает соединение из пула насовсем, чтобы блокировка ведущего не уходила вместе с ним другим запросам.
+func lockConn(pool *pgxpool.Pool) service.Connect {
+	return func(ctx context.Context) (sqlc.Querier, func(), error) {
+		c, err := pool.Acquire(ctx)
+		if err != nil {
+			return nil, nil, fmt.Errorf("acquire connection: %w", err)
+		}
+		conn := c.Hijack()
+		return sqlc.New(conn), func() { _ = conn.Close(context.Background()) }, nil
+	}
 }

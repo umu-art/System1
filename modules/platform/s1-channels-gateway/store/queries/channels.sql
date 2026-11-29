@@ -60,6 +60,7 @@ returning id,
 update channels_gateway.channels
 set token        = @token,
     bot_username = @bot_username,
+    status       = 'active',
     updated      = now()
 where id = @id
   and not removed
@@ -85,3 +86,24 @@ set removed = true,
     updated = now()
 where id = @id
   and not removed;
+
+-- name: ListActiveChannels :many
+select id, token
+from channels_gateway.channels
+where status = 'active'
+  and not removed
+  and token is not null;
+
+-- name: DisableChannel :exec
+update channels_gateway.channels
+set status  = 'disabled',
+    updated = now()
+where id = @id
+  and token = @token
+  and not removed;
+
+-- name: TryLockPollers :one
+select pg_try_advisory_lock(@key::bigint);
+
+-- name: Ping :exec
+select 1;

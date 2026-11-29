@@ -84,3 +84,31 @@ func TestErrorWithoutToken(t *testing.T) {
 	require.Error(t, err)
 	require.NotContains(t, err.Error(), "secret-token")
 }
+
+func TestGetUpdates(t *testing.T) {
+	c := server(t, http.StatusOK, `{"ok":true,"result":[{"update_id":7},{"update_id":8}]}`, func(r *http.Request) {
+		require.Equal(t, "/bot"+token+"/getUpdates", r.URL.Path)
+		var params map[string]any
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&params))
+		require.Equal(t, map[string]any{
+			"offset":          float64(7),
+			"timeout":         float64(pollSeconds),
+			"allowed_updates": []any{"message", "my_chat_member"},
+		}, params)
+	})
+
+	updates, err := c.GetUpdates(t.Context(), token, 7)
+
+	require.NoError(t, err)
+	require.Equal(t, []Update{{UpdateID: 7}, {UpdateID: 8}}, updates)
+}
+
+func TestGetUpdatesInvalidToken(t *testing.T) {
+	c := server(t, http.StatusUnauthorized, `{"ok":false,"error_code":401,"description":"Unauthorized"}`, nil)
+
+	_, err := c.GetUpdates(t.Context(), token, 0)
+
+	ae, ok := apperr.As(err)
+	require.True(t, ok)
+	require.Equal(t, apperr.KindInvalid, ae.Kind)
+}
