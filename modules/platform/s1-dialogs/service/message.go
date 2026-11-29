@@ -23,12 +23,12 @@ const publishTimeout = 3 * time.Second
 
 type Message struct {
 	pool      *pgxpool.Pool
-	q         *sqlc.Queries
+	q         sqlc.Querier
 	publisher Publisher
 	log       *slog.Logger
 }
 
-func NewMessage(pool *pgxpool.Pool, q *sqlc.Queries, publisher Publisher, log *slog.Logger) *Message {
+func NewMessage(pool *pgxpool.Pool, q sqlc.Querier, publisher Publisher, log *slog.Logger) *Message {
 	return &Message{pool: pool, q: q, publisher: publisher, log: log}
 }
 
@@ -50,7 +50,7 @@ func (s *Message) Create(ctx context.Context, in MessageInput) (dialogsapi.Messa
 	)
 	err := pg.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		var err error
-		msg, created, err = s.create(ctx, s.q.WithTx(tx), in)
+		msg, created, err = s.create(ctx, sqlc.New(tx), in)
 		return err
 	})
 	if err != nil {
@@ -62,7 +62,7 @@ func (s *Message) Create(ctx context.Context, in MessageInput) (dialogsapi.Messa
 	return messageDto(msg), nil
 }
 
-func (s *Message) create(ctx context.Context, q *sqlc.Queries, in MessageInput) (sqlc.DialogsMessage, bool, error) {
+func (s *Message) create(ctx context.Context, q sqlc.Querier, in MessageInput) (sqlc.DialogsMessage, bool, error) {
 	dialog, err := q.LockDialog(ctx, in.DialogID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return sqlc.DialogsMessage{}, false, apperr.NotFound("dialog not found")
@@ -130,7 +130,7 @@ func (s *Message) Take(ctx context.Context, id uuid.UUID) (dialogsapi.MessageDto
 	)
 	err := pg.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		var err error
-		msg, skipped, err = s.take(ctx, s.q.WithTx(tx), id)
+		msg, skipped, err = s.take(ctx, sqlc.New(tx), id)
 		return err
 	})
 	if err != nil {
@@ -142,7 +142,7 @@ func (s *Message) Take(ctx context.Context, id uuid.UUID) (dialogsapi.MessageDto
 	return messageDto(msg), nil
 }
 
-func (s *Message) take(ctx context.Context, q *sqlc.Queries, id uuid.UUID) (sqlc.DialogsMessage, bool, error) {
+func (s *Message) take(ctx context.Context, q sqlc.Querier, id uuid.UUID) (sqlc.DialogsMessage, bool, error) {
 	msg, err := q.LockInboundMessage(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return sqlc.DialogsMessage{}, false, apperr.NotFound("message not found")
@@ -185,6 +185,22 @@ func (s *Message) MarkProcessed(ctx context.Context, id uuid.UUID) error {
 	n, err := s.q.MarkInboundMessageProcessed(ctx, id)
 	if err != nil {
 		return fmt.Errorf("mark message processed: %w", err)
+	}
+	if n == 0 {
+		return apperr.NotFound("message not found")
+	}
+	return nil
+}
+
+// ReportDelivery сохраняет результат отправки ответа, повторный вызов перезаписывает его.
+func (s *Message) ReportDelivery(ctx context.Context, id uuid.UUID, result dialogsapi.MessageDeliveryResult, externalID *string) error {
+	n, err := s.q.SetMessageDelivery(ctx, sqlc.SetMessageDeliveryParams{
+		ID:             id,
+		DeliveryStatus: ptr(string(result)),
+		ExternalID:     externalID,
+	})
+	if err != nil {
+		return fmt.Errorf("set message delivery: %w", err)
 	}
 	if n == 0 {
 		return apperr.NotFound("message not found")

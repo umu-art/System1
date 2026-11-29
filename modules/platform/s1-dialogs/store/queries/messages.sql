@@ -77,3 +77,11 @@ set processing_status = 'processed',
     updated           = case when processing_status = 'processed' then updated else now() end
 where id = @id
   and direction = 'inbound';
+
+-- name: SetMessageDelivery :execrows
+update dialogs.messages
+set delivery_status = @delivery_status,
+    external_id     = sqlc.narg(external_id),
+    updated         = now()
+where id = @id
+  and direction = 'outbound';

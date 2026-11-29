@@ -86,8 +86,32 @@ func (h *Message) ListMessages(_ echo.Context) error {
 	return apperr.NotImplemented()
 }
 
-func (h *Message) ReportMessageDelivery(_ echo.Context) error {
-	return apperr.NotImplemented()
+func (h *Message) ReportMessageDelivery(c echo.Context) error {
+	var req dialogsapi.MessageDeliveryRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return err
+	}
+	id, err := parseUUID("messageId", req.MessageId)
+	if err != nil {
+		return err
+	}
+	if err := maxLen(field{"externalId", req.ExternalId, 255}); err != nil {
+		return err
+	}
+	var externalID *string
+	switch req.Result {
+	case dialogsapi.MESSAGEDELIVERYRESULT_SENT:
+		if req.ExternalId != "" {
+			externalID = &req.ExternalId
+		}
+	case dialogsapi.MESSAGEDELIVERYRESULT_FAILED:
+	default:
+		return apperr.Invalid("result must be sent or failed")
+	}
+	if err := h.svc.ReportDelivery(c.Request().Context(), id, req.Result, externalID); err != nil {
+		return err
+	}
+	return c.NoContent(http.StatusOK)
 }
 
 func (h *Message) TakeMessage(c echo.Context) error {
