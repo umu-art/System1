@@ -1,60 +1,148 @@
 package handler_test
 
 import (
-	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/labstack/echo/v4"
 	"github.com/stretchr/testify/require"
 
-	dialogsroutes "s1_dialogs_api/handlers"
-	"system1/platform/internal/httpx"
+	dialogsapi "s1_dialogs_api/models"
 	"system1/platform/internal/testutil"
-	"system1/platform/s1-dialogs/handler"
-	"system1/platform/s1-dialogs/service"
 	"system1/platform/s1-dialogs/store/sqlc"
 )
 
-// fakeQueries подменяет базу: запоминает параметры запросов и возвращает заданную ошибку.
-type fakeQueries struct {
-	sqlc.Querier
-	err     error
-	removed []uuid.UUID
-	calls   int
+// withClientAndService задаёт существующего клиента и сервис, возвращает их id.
+func withClientAndService(d *deps) (clientID, serviceID uuid.UUID) {
+	clientID, serviceID = uuid.New(), uuid.New()
+	d.q.clientExists = true
+	d.owners.services[serviceID] = true
+	return clientID, serviceID
 }
 
-func (f *fakeQueries) RemoveDialogs(_ context.Context, ids []uuid.UUID) error {
-	f.calls++
-	f.removed = ids
-	return f.err
-}
-
-func setupDialog(q *fakeQueries) *echo.Echo {
-	e := httpx.New(slog.New(slog.DiscardHandler))
-	dialogsroutes.RouteDialogAPI(e, handler.NewDialog(service.NewDialog(nil, q, nil)))
-	return e
-}
-
-func removeDialogs(t *testing.T, e *echo.Echo, ids any) int {
+func postDialog(t *testing.T, d *deps, body map[string]any) (int, string) {
 	t.Helper()
-	return testutil.Do(t, e, http.MethodPost, "/api/dialogs/dialog/remove-batch", map[string]any{"dialogIds": ids}).Code
+	rec := testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/dialog", body)
+	return rec.Code, rec.Body.String()
+}
+
+func privateDialog(clientID, serviceID uuid.UUID) map[string]any {
+	return map[string]any{"clientId": clientID, "serviceId": serviceID, "type": "private"}
+}
+
+func TestCreateDialog(t *testing.T) {
+	d := newDeps()
+	clientID, serviceID := withClientAndService(d)
+
+	rec := testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/dialog", privateDialog(clientID, serviceID))
+
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	got := testutil.DecodeJSON[dialogsapi.DialogDto](t, rec)
+	require.Equal(t, serviceID.String(), got.ServiceId)
+	require.Equal(t, []string{clientID.String()}, got.ClientIds)
+	require.Equal(t, dialogsapi.DIALOGTYPE_PRIVATE, got.Type)
+	require.Equal(t, dialogsapi.DIALOGSTATUS_ACTIVE, got.Status)
+	require.Equal(t, &sqlc.CreateDialogParams{ServiceID: serviceID, Type: "private"}, d.q.newDialog)
+}
+
+func TestCreateDialogReturnsExisting(t *testing.T) {
+	d := newDeps()
+	clientID, serviceID := withClientAndService(d)
+	d.q.dialog = &sqlc.DialogsDialog{ID: uuid.New(), ServiceID: serviceID, Type: "private", Status: "active", Created: created}
+	d.q.dialogClients = []uuid.UUID{clientID}
+
+	rec := testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/dialog", privateDialog(clientID, serviceID))
+
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	require.Equal(t, d.q.dialog.ID.String(), testutil.DecodeJSON[dialogsapi.DialogDto](t, rec).Id)
+	require.Nil(t, d.q.newDialog)
+}
+
+func TestCreateDialogNotFound(t *testing.T) {
+	t.Run("нет клиента", func(t *testing.T) {
+		d := newDeps()
+		_, serviceID := withClientAndService(d)
+		d.q.clientExists = false
+
+		code, body := postDialog(t, d, privateDialog(uuid.New(), serviceID))
+
+		require.Equal(t, http.StatusNotFound, code, body)
+		require.Nil(t, d.q.newDialog)
+	})
+	t.Run("нет сервиса", func(t *testing.T) {
+		d := newDeps()
+		clientID, _ := withClientAndService(d)
+
+		code, body := postDialog(t, d, privateDialog(clientID, uuid.New()))
+
+		require.Equal(t, http.StatusNotFound, code, body)
+		require.Nil(t, d.q.newDialog)
+	})
+}
+
+func TestCreateDialogGroup(t *testing.T) {
+	d := newDeps()
+	clientID, serviceID := withClientAndService(d)
+
+	code, body := postDialog(t, d, map[string]any{"clientId": clientID, "serviceId": serviceID, "type": "group"})
+
+	require.Equal(t, http.StatusNotImplemented, code, body)
+}
+
+func TestCreateDialogInvalid(t *testing.T) {
+	clientID, serviceID := uuid.New(), uuid.New()
+	for name, body := range map[string]map[string]any{
+		"нет clientId":      {"serviceId": serviceID, "type": "private"},
+		"serviceId не uuid": {"clientId": clientID, "serviceId": "abc", "type": "private"},
+		"неизвестный type":  {"clientId": clientID, "serviceId": serviceID, "type": "channel"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDeps()
+
+			code, resp := postDialog(t, d, body)
+
+			require.Equal(t, http.StatusBadRequest, code, resp)
+			require.Zero(t, d.q.calls)
+		})
+	}
+}
+
+func TestCreateDialogOwnersError(t *testing.T) {
+	d := newDeps()
+	clientID, serviceID := withClientAndService(d)
+	d.owners.err = errors.New("owners unavailable")
+
+	code, _ := postDialog(t, d, privateDialog(clientID, serviceID))
+
+	require.Equal(t, http.StatusInternalServerError, code)
+}
+
+func TestCreateDialogDBError(t *testing.T) {
+	d := newDeps()
+	clientID, serviceID := withClientAndService(d)
+	d.q.err = errors.New("connection refused")
+
+	code, _ := postDialog(t, d, privateDialog(clientID, serviceID))
+
+	require.Equal(t, http.StatusInternalServerError, code)
+}
+
+func removeDialogs(t *testing.T, d *deps, ids any) int {
+	t.Helper()
+	return testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/dialog/remove-batch", map[string]any{"dialogIds": ids}).Code
 }
 
 func TestRemoveDialogs(t *testing.T) {
 	a, b := uuid.New(), uuid.New()
-	q := &fakeQueries{}
-	e := setupDialog(q)
+	d := newDeps()
 
-	rec := testutil.Do(t, e, http.MethodPost, "/api/dialogs/dialog/remove-batch",
+	rec := testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/dialog/remove-batch",
 		map[string]any{"dialogIds": []string{a.String(), b.String()}})
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Empty(t, rec.Body.String())
-	require.Equal(t, []uuid.UUID{a, b}, q.removed)
+	require.Equal(t, []uuid.UUID{a, b}, d.q.removed)
 }
 
 func TestRemoveDialogsMaxBatch(t *testing.T) {
@@ -62,10 +150,10 @@ func TestRemoveDialogsMaxBatch(t *testing.T) {
 	for i := range ids {
 		ids[i] = uuid.NewString()
 	}
-	q := &fakeQueries{}
+	d := newDeps()
 
-	require.Equal(t, http.StatusOK, removeDialogs(t, setupDialog(q), ids))
-	require.Len(t, q.removed, 1000)
+	require.Equal(t, http.StatusOK, removeDialogs(t, d, ids))
+	require.Len(t, d.q.removed, 1000)
 }
 
 func TestRemoveDialogsInvalidRequest(t *testing.T) {
@@ -81,16 +169,23 @@ func TestRemoveDialogsInvalidRequest(t *testing.T) {
 		"not array": "abc",
 	} {
 		t.Run(name, func(t *testing.T) {
-			q := &fakeQueries{}
+			d := newDeps()
 
-			require.Equal(t, http.StatusBadRequest, removeDialogs(t, setupDialog(q), ids))
-			require.Zero(t, q.calls)
+			require.Equal(t, http.StatusBadRequest, removeDialogs(t, d, ids))
+			require.Zero(t, d.q.calls)
 		})
 	}
 }
 
 func TestRemoveDialogsDBError(t *testing.T) {
-	q := &fakeQueries{err: errors.New("connection refused")}
+	d := newDeps()
+	d.q.err = errors.New("connection refused")
 
-	require.Equal(t, http.StatusInternalServerError, removeDialogs(t, setupDialog(q), []string{uuid.NewString()}))
+	require.Equal(t, http.StatusInternalServerError, removeDialogs(t, d, []string{uuid.NewString()}))
+}
+
+func TestNotImplemented(t *testing.T) {
+	rec := testutil.Do(t, newDeps().server(), http.MethodGet, "/api/dialogs/dialog/list", nil)
+
+	require.Equal(t, http.StatusNotImplemented, rec.Code)
 }

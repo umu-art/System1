@@ -27,7 +27,7 @@ curl localhost:8082/readyz
 make check
 ```
 
-`make check` запускает `vet`, `lint` и `go test ./...`. Тесты с тегом `integration` запускает `make test-integration`, им нужен Docker: Postgres они поднимают сами, RabbitMQ и другие сервисы подменяются фейками.
+`make check` запускает `vet`, `lint` и `go test ./...`. Тестам не нужны Docker, база и другие сервисы: их подменяют фейки.
 
 ## Переменные
 

@@ -11,7 +11,7 @@ FLYWAY = docker run --rm \
 	-locations=filesystem:/flyway/sql
 
 .DEFAULT_GOAL := help
-.PHONY: help gen run run-dialogs run-gateway run-owners check vet lint test test-integration db-up db-down migrate info validate seed db-reset psql
+.PHONY: help gen run run-dialogs run-gateway run-owners check vet lint test db-up db-down migrate info validate seed db-reset psql
 
 GO_VERSION := $(shell sed -n 's/^go //p' go.mod)
 GOLANGCI_LINT := github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.5.0
@@ -44,11 +44,8 @@ vet: ## Run go vet
 lint: ## Run golangci-lint
 	GOTOOLCHAIN=go$(GO_VERSION) go run $(GOLANGCI_LINT) run ./...
 
-test: ## Run unit tests
+test: ## Run all tests
 	go test ./...
-
-test-integration: ## Run unit and integration tests, needs Docker
-	go test -tags integration ./...
 
 db-up: ## Start local Postgres and RabbitMQ
 	docker compose up -d --wait
