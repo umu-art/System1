@@ -40,3 +40,10 @@ from dialogs.dialog_clients
 where dialog_id = @dialog_id
   and not removed
 order by created, client_id;
+
+-- name: RemoveDialogs :exec
+update dialogs.dialogs
+set removed = true,
+    updated = now()
+where id = any (@ids::uuid[])
+  and not removed;

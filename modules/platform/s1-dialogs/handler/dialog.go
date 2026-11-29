@@ -1,8 +1,10 @@
 package handler
 
 import (
+	"fmt"
 	"net/http"
 
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 
 	dialogsapi "s1_dialogs_api/models"
@@ -10,6 +12,8 @@ import (
 	"system1/platform/internal/httpx"
 	"system1/platform/s1-dialogs/service"
 )
+
+const maxRemoveDialogs = 1000
 
 type Dialog struct {
 	svc *service.Dialog
@@ -64,6 +68,24 @@ func (h *Dialog) MarkDialogClientUnblocked(_ echo.Context) error {
 	return apperr.NotImplemented()
 }
 
-func (h *Dialog) RemoveDialogs(_ echo.Context) error {
-	return apperr.NotImplemented()
+func (h *Dialog) RemoveDialogs(c echo.Context) error {
+	var req dialogsapi.RemoveDialogsRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return err
+	}
+	if len(req.DialogIds) < 1 || len(req.DialogIds) > maxRemoveDialogs {
+		return apperr.Invalid(fmt.Sprintf("dialogIds must contain from 1 to %d ids", maxRemoveDialogs))
+	}
+	ids := make([]uuid.UUID, len(req.DialogIds))
+	for i, v := range req.DialogIds {
+		id, err := uuid.Parse(v)
+		if err != nil {
+			return apperr.Invalid("dialogIds must contain uuids")
+		}
+		ids[i] = id
+	}
+	if err := h.svc.RemoveBatch(c.Request().Context(), ids); err != nil {
+		return err
+	}
+	return c.NoContent(http.StatusOK)
 }

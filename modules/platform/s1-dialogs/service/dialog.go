@@ -17,11 +17,11 @@ import (
 
 type Dialog struct {
 	pool   *pgxpool.Pool
-	q      *sqlc.Queries
+	q      sqlc.Querier
 	owners Owners
 }
 
-func NewDialog(pool *pgxpool.Pool, q *sqlc.Queries, owners Owners) *Dialog {
+func NewDialog(pool *pgxpool.Pool, q sqlc.Querier, owners Owners) *Dialog {
 	return &Dialog{pool: pool, q: q, owners: owners}
 }
 
@@ -46,7 +46,7 @@ func (s *Dialog) Create(ctx context.Context, clientID, serviceID uuid.UUID, typ 
 		clientIDs []uuid.UUID
 	)
 	err = pg.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		q := s.q.WithTx(tx)
+		q := sqlc.New(tx)
 		sc := sqlc.CreateServiceClientParams{ServiceID: serviceID, ClientID: clientID}
 		if err := q.CreateServiceClient(ctx, sc); err != nil {
 			return fmt.Errorf("create service client: %w", err)
@@ -73,6 +73,14 @@ func (s *Dialog) Create(ctx context.Context, clientID, serviceID uuid.UUID, typ 
 		return dialogsapi.DialogDto{}, pg.MapErr(err)
 	}
 	return dialogDto(dialog, clientIDs), nil
+}
+
+// RemoveBatch мягко удаляет диалоги, уже удалённые и несуществующие пропускает.
+func (s *Dialog) RemoveBatch(ctx context.Context, ids []uuid.UUID) error {
+	if err := s.q.RemoveDialogs(ctx, ids); err != nil {
+		return fmt.Errorf("remove dialogs: %w", err)
+	}
+	return nil
 }
 
 func (s *Dialog) createPrivate(ctx context.Context, q *sqlc.Queries, clientID, serviceID uuid.UUID) (sqlc.DialogsDialog, error) {
