@@ -7,7 +7,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	dialogsapi "s1_dialogs_api/models"
 	"system1/platform/internal/apperr"
@@ -16,13 +15,13 @@ import (
 )
 
 type Dialog struct {
-	pool   *pgxpool.Pool
+	tx     Tx
 	q      sqlc.Querier
 	owners Owners
 }
 
-func NewDialog(pool *pgxpool.Pool, q sqlc.Querier, owners Owners) *Dialog {
-	return &Dialog{pool: pool, q: q, owners: owners}
+func NewDialog(tx Tx, q sqlc.Querier, owners Owners) *Dialog {
+	return &Dialog{tx: tx, q: q, owners: owners}
 }
 
 // Create возвращает неудалённый личный диалог клиента в сервисе, а если его нет — создаёт.
@@ -45,8 +44,7 @@ func (s *Dialog) Create(ctx context.Context, clientID, serviceID uuid.UUID, typ 
 		dialog    sqlc.DialogsDialog
 		clientIDs []uuid.UUID
 	)
-	err = pg.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		q := sqlc.New(tx)
+	err = s.tx(ctx, func(q sqlc.Querier) error {
 		sc := sqlc.CreateServiceClientParams{ServiceID: serviceID, ClientID: clientID}
 		if err := q.CreateServiceClient(ctx, sc); err != nil {
 			return fmt.Errorf("create service client: %w", err)
@@ -83,7 +81,7 @@ func (s *Dialog) RemoveBatch(ctx context.Context, ids []uuid.UUID) error {
 	return nil
 }
 
-func (s *Dialog) createPrivate(ctx context.Context, q *sqlc.Queries, clientID, serviceID uuid.UUID) (sqlc.DialogsDialog, error) {
+func (s *Dialog) createPrivate(ctx context.Context, q sqlc.Querier, clientID, serviceID uuid.UUID) (sqlc.DialogsDialog, error) {
 	dialog, err := q.CreateDialog(ctx, sqlc.CreateDialogParams{
 		ServiceID: serviceID,
 		Type:      string(dialogsapi.DIALOGTYPE_PRIVATE),

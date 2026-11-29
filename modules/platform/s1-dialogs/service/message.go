@@ -10,7 +10,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	dialogsapi "s1_dialogs_api/models"
 	"system1/platform/internal/apperr"
@@ -22,14 +21,14 @@ import (
 const publishTimeout = 3 * time.Second
 
 type Message struct {
-	pool      *pgxpool.Pool
+	tx        Tx
 	q         sqlc.Querier
 	publisher Publisher
 	log       *slog.Logger
 }
 
-func NewMessage(pool *pgxpool.Pool, q sqlc.Querier, publisher Publisher, log *slog.Logger) *Message {
-	return &Message{pool: pool, q: q, publisher: publisher, log: log}
+func NewMessage(tx Tx, q sqlc.Querier, publisher Publisher, log *slog.Logger) *Message {
+	return &Message{tx: tx, q: q, publisher: publisher, log: log}
 }
 
 // MessageInput — проверенные данные нового сообщения.
@@ -48,9 +47,9 @@ func (s *Message) Create(ctx context.Context, in MessageInput) (dialogsapi.Messa
 		msg     sqlc.DialogsMessage
 		created bool
 	)
-	err := pg.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+	err := s.tx(ctx, func(q sqlc.Querier) error {
 		var err error
-		msg, created, err = s.create(ctx, sqlc.New(tx), in)
+		msg, created, err = s.create(ctx, q, in)
 		return err
 	})
 	if err != nil {
@@ -128,9 +127,9 @@ func (s *Message) Take(ctx context.Context, id uuid.UUID) (dialogsapi.MessageDto
 		msg     sqlc.DialogsMessage
 		skipped bool
 	)
-	err := pg.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+	err := s.tx(ctx, func(q sqlc.Querier) error {
 		var err error
-		msg, skipped, err = s.take(ctx, sqlc.New(tx), id)
+		msg, skipped, err = s.take(ctx, q, id)
 		return err
 	})
 	if err != nil {

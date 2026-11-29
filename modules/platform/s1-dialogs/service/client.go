@@ -12,10 +12,10 @@ import (
 )
 
 type Client struct {
-	q *sqlc.Queries
+	q sqlc.Querier
 }
 
-func NewClient(q *sqlc.Queries) *Client {
+func NewClient(q sqlc.Querier) *Client {
 	return &Client{q: q}
 }
 
