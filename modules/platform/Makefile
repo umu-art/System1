@@ -33,7 +33,7 @@ run-dialogs: migrate ## Migrate and run s1-dialogs on port 8080
 run-gateway: migrate ## Migrate and run s1-channels-gateway on port 8081
 	$(ENV) PORT=8081 go run ./s1-channels-gateway
 
-check: vet lint test-integration ## Run all checks before commit
+check: vet lint test ## Run all checks before commit
 
 vet: ## Run go vet
 	go vet ./...

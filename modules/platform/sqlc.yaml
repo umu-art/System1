@@ -34,6 +34,7 @@ sql:
         out: s1-dialogs/store/sqlc
         sql_package: pgx/v5
         emit_pointers_for_null_types: true
+        emit_interface: true
 
   - engine: postgresql
     schema: ../../db/postgres/migrations
@@ -44,3 +45,4 @@ sql:
         out: s1-channels-gateway/store/sqlc
         sql_package: pgx/v5
         emit_pointers_for_null_types: true
+        emit_interface: true
