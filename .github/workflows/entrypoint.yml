@@ -88,12 +88,31 @@ jobs:
           method: kubeconfig
           kubeconfig: ${{ secrets.KUBESECRET }}
 
-      - name: Create migration Job
+      - name: Create migration Job and wait for completion
         shell: bash
         run: |
           namespace=$(yq -r '.namespace' "iac/envs/$STAND/env.yaml")
-          kubectl set image --local -f iac/jobs/s1-flyway-migrations/job.yaml "flyway=$IMAGE" -o yaml |
-            kubectl create -n "$namespace" -f -
+          job=$(kubectl set image --local -f iac/jobs/s1-flyway-migrations/job.yaml "flyway=$IMAGE" -o yaml |
+            kubectl create -n "$namespace" -f - -o name)
+          echo "Waiting for $job in $namespace"
+
+          deadline=$((SECONDS + 300))
+          while (( SECONDS < deadline )); do
+            conditions=$(kubectl get "$job" -n "$namespace" --request-timeout=10s \
+              -o 'jsonpath={range .status.conditions[*]}{.type}={.status}{"\n"}{end}')
+            if grep -qx 'Failed=True' <<< "$conditions"; then
+              echo "::error::$job failed in $namespace"
+              exit 1
+            fi
+            if grep -qx 'Complete=True' <<< "$conditions"; then
+              echo "$job completed in $namespace"
+              exit 0
+            fi
+            sleep 5
+          done
+
+          echo "::error::Timed out waiting for $job in $namespace"
+          exit 1
 
   sync-iac:
     name: Sync IaC (ArgoCD)
