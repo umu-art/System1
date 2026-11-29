@@ -40,12 +40,9 @@ func (h *Channel) CreateChannel(c echo.Context) error {
 	default:
 		return apperr.Invalid("platform must be telegram, whatsapp, vk or max")
 	}
-	token := strings.TrimSpace(req.Token)
-	if token == "" {
-		return apperr.Invalid("token is required")
-	}
-	if len(token) > maxTokenLen {
-		return apperr.Invalid(fmt.Sprintf("token must be at most %d characters", maxTokenLen))
+	token, err := parseToken(req.Token)
+	if err != nil {
+		return err
 	}
 	dto, err := h.svc.Create(c.Request().Context(), serviceID, req.Platform, token)
 	if err != nil {
@@ -66,12 +63,35 @@ func (h *Channel) GetChannel(c echo.Context) error {
 	return c.JSON(http.StatusOK, dto)
 }
 
-func (h *Channel) UpdateChannel(_ echo.Context) error {
-	return apperr.NotImplemented()
+func (h *Channel) UpdateChannel(c echo.Context) error {
+	var req gatewayapi.UpdateChannelRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return err
+	}
+	id, err := parseUUID("id", req.Id)
+	if err != nil {
+		return err
+	}
+	token, err := parseToken(req.Token)
+	if err != nil {
+		return err
+	}
+	dto, err := h.svc.UpdateToken(c.Request().Context(), id, token)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, dto)
 }
 
-func (h *Channel) DeleteChannel(_ echo.Context) error {
-	return apperr.NotImplemented()
+func (h *Channel) DeleteChannel(c echo.Context) error {
+	id, err := httpx.QueryUUID(c, "id")
+	if err != nil {
+		return err
+	}
+	if err := h.svc.Delete(c.Request().Context(), id); err != nil {
+		return err
+	}
+	return c.NoContent(http.StatusNoContent)
 }
 
 func (h *Channel) ListChannels(c echo.Context) error {
@@ -101,6 +121,18 @@ func (h *Channel) ListChannels(c echo.Context) error {
 		return err
 	}
 	return c.JSON(http.StatusOK, dto)
+}
+
+// parseToken убирает пробелы по краям токена и проверяет его длину.
+func parseToken(value string) (string, error) {
+	token := strings.TrimSpace(value)
+	if token == "" {
+		return "", apperr.Invalid("token is required")
+	}
+	if len(token) > maxTokenLen {
+		return "", apperr.Invalid(fmt.Sprintf("token must be at most %d characters", maxTokenLen))
+	}
+	return token, nil
 }
 
 // parseUUID читает обязательное поле тела запроса в формате UUID.

@@ -55,3 +55,33 @@ returning id,
     external_bot_id,
     bot_username,
     status;
+
+-- name: UpdateChannelToken :one
+update channels_gateway.channels
+set token        = @token,
+    bot_username = @bot_username,
+    updated      = now()
+where id = @id
+  and not removed
+returning id,
+    created,
+    updated,
+    service_id,
+    platform,
+    external_bot_id,
+    bot_username,
+    status;
+
+-- name: ListChannelDialogIDs :many
+select distinct dialog_id::uuid
+from channels_gateway.channel_bindings
+where channel_id = @channel_id
+  and dialog_id is not null;
+
+-- name: RemoveChannel :execrows
+update channels_gateway.channels
+set removed = true,
+    token   = null,
+    updated = now()
+where id = @id
+  and not removed;

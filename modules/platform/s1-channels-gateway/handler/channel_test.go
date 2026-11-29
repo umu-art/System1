@@ -43,6 +43,47 @@ type fakeQueries struct {
 	botConnected  bool
 	createErr     error
 	created       *sqlc.CreateChannelParams
+	updateErr     error
+	updated       *sqlc.UpdateChannelTokenParams
+	dialogIDs     []uuid.UUID
+	removedRows   int64
+	removeErr     error
+	removedID     *uuid.UUID
+}
+
+func (f *fakeQueries) ListChannelDialogIDs(_ context.Context, _ uuid.UUID) ([]uuid.UUID, error) {
+	return f.dialogIDs, nil
+}
+
+func (f *fakeQueries) RemoveChannel(_ context.Context, id uuid.UUID) (int64, error) {
+	if f.removeErr != nil {
+		return 0, f.removeErr
+	}
+	f.removedID = &id
+	return f.removedRows, nil
+}
+
+// fakeDialogs подменяет сервис диалогов и запоминает пачки удаляемых диалогов.
+type fakeDialogs struct {
+	err     error
+	batches [][]uuid.UUID
+}
+
+func (f *fakeDialogs) RemoveDialogs(_ context.Context, ids []uuid.UUID) error {
+	f.batches = append(f.batches, ids)
+	return f.err
+}
+
+func (f *fakeQueries) UpdateChannelToken(_ context.Context, arg sqlc.UpdateChannelTokenParams) (sqlc.UpdateChannelTokenRow, error) {
+	if f.updateErr != nil {
+		return sqlc.UpdateChannelTokenRow{}, f.updateErr
+	}
+	f.updated = &arg
+	row := sqlc.UpdateChannelTokenRow(*f.channel)
+	row.BotUsername = arg.BotUsername
+	now := time.Now().UTC()
+	row.Updated = &now
+	return row, nil
 }
 
 func (f *fakeQueries) ServiceExists(_ context.Context, _ uuid.UUID) (bool, error) {
@@ -115,8 +156,12 @@ func setup(q *fakeQueries) *echo.Echo {
 }
 
 func setupWith(q *fakeQueries, tg *fakeTelegram, box *secret.Box) *echo.Echo {
+	return setupFull(q, tg, &fakeDialogs{}, box)
+}
+
+func setupFull(q *fakeQueries, tg *fakeTelegram, dialogs *fakeDialogs, box *secret.Box) *echo.Echo {
 	e := httpx.New(slog.New(slog.DiscardHandler))
-	gatewayroutes.RouteChannelAPI(e, handler.NewChannel(service.NewChannel(q, tg, box)))
+	gatewayroutes.RouteChannelAPI(e, handler.NewChannel(service.NewChannel(q, tg, dialogs, box)))
 	return e
 }
 
@@ -383,4 +428,188 @@ func TestCreateChannelInvalidRequest(t *testing.T) {
 			require.Zero(t, tg.getMeCalls)
 		})
 	}
+}
+
+func updateBody(id uuid.UUID) map[string]any {
+	return map[string]any{"id": id, "token": botToken}
+}
+
+func putChannel(t *testing.T, e *echo.Echo, body any) int {
+	t.Helper()
+	return testutil.Do(t, e, http.MethodPut, "/api/channels-gateway/channel", body).Code
+}
+
+func TestUpdateChannel(t *testing.T) {
+	row := channelRow(uuid.New())
+	q := &fakeQueries{channel: &row}
+	tg := &fakeTelegram{bot: telegram.Bot{ID: 123456, Username: "renamed_bot"}}
+	box := newBox(t)
+	e := setupWith(q, tg, box)
+	body := updateBody(row.ID)
+	body["token"] = " " + botToken + " "
+
+	rec := testutil.Do(t, e, http.MethodPut, "/api/channels-gateway/channel", body)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.NotContains(t, rec.Body.String(), "secret-token")
+	got := testutil.DecodeJSON[gatewayapi.ChannelDto](t, rec)
+	require.Equal(t, row.ID.String(), got.Id)
+	require.Equal(t, "renamed_bot", got.BotUsername)
+
+	require.Equal(t, botToken, tg.token)
+	require.Zero(t, tg.deleteCalls)
+	require.Equal(t, row.ID, q.updated.ID)
+	require.Equal(t, "renamed_bot", q.updated.BotUsername)
+	plain, err := box.Decrypt(q.updated.Token)
+	require.NoError(t, err)
+	require.Equal(t, botToken, plain)
+}
+
+func TestUpdateChannelNotFound(t *testing.T) {
+	tg := &fakeTelegram{}
+	e := setupWith(&fakeQueries{}, tg, newBox(t))
+
+	require.Equal(t, http.StatusNotFound, putChannel(t, e, updateBody(uuid.New())))
+	require.Zero(t, tg.getMeCalls)
+}
+
+func TestUpdateChannelInvalidToken(t *testing.T) {
+	row := channelRow(uuid.New())
+	q := &fakeQueries{channel: &row}
+	e := setupWith(q, &fakeTelegram{getMeErr: apperr.Invalid("invalid token")}, newBox(t))
+
+	require.Equal(t, http.StatusBadRequest, putChannel(t, e, updateBody(row.ID)))
+	require.Nil(t, q.updated)
+}
+
+func TestUpdateChannelAnotherBot(t *testing.T) {
+	row := channelRow(uuid.New())
+	q := &fakeQueries{channel: &row}
+	e := setupWith(q, &fakeTelegram{bot: telegram.Bot{ID: 999, Username: "other_bot"}}, newBox(t))
+
+	rec := testutil.Do(t, e, http.MethodPut, "/api/channels-gateway/channel", updateBody(row.ID))
+
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.Contains(t, rec.Body.String(), "token belongs to another bot")
+	require.Nil(t, q.updated)
+}
+
+func TestUpdateChannelTelegramError(t *testing.T) {
+	row := channelRow(uuid.New())
+	q := &fakeQueries{channel: &row}
+	e := setupWith(q, &fakeTelegram{getMeErr: errors.New("telegram getMe: timeout")}, newBox(t))
+
+	require.Equal(t, http.StatusInternalServerError, putChannel(t, e, updateBody(row.ID)))
+	require.Nil(t, q.updated)
+}
+
+func TestUpdateChannelRemovedMeanwhile(t *testing.T) {
+	row := channelRow(uuid.New())
+	q := &fakeQueries{channel: &row, updateErr: pgx.ErrNoRows}
+	e := setupWith(q, &fakeTelegram{bot: telegram.Bot{ID: 123456}}, newBox(t))
+
+	require.Equal(t, http.StatusNotFound, putChannel(t, e, updateBody(row.ID)))
+}
+
+func TestUpdateChannelInvalidRequest(t *testing.T) {
+	id := uuid.New()
+	for name, change := range map[string]func(map[string]any){
+		"no id":       func(b map[string]any) { delete(b, "id") },
+		"bad id":      func(b map[string]any) { b["id"] = "abc" },
+		"no token":    func(b map[string]any) { delete(b, "token") },
+		"blank token": func(b map[string]any) { b["token"] = "  " },
+		"long token":  func(b map[string]any) { b["token"] = strings.Repeat("a", 256) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			row := channelRow(uuid.New())
+			tg := &fakeTelegram{}
+			e := setupWith(&fakeQueries{channel: &row}, tg, newBox(t))
+			body := updateBody(id)
+			change(body)
+
+			require.Equal(t, http.StatusBadRequest, putChannel(t, e, body))
+			require.Zero(t, tg.getMeCalls)
+		})
+	}
+}
+
+func deleteChannel(t *testing.T, e *echo.Echo, id string) int {
+	t.Helper()
+	return testutil.Do(t, e, http.MethodDelete, "/api/channels-gateway/channel?id="+id, nil).Code
+}
+
+func TestDeleteChannel(t *testing.T) {
+	row := channelRow(uuid.New())
+	dialogIDs := []uuid.UUID{uuid.New(), uuid.New()}
+	q := &fakeQueries{channel: &row, dialogIDs: dialogIDs, removedRows: 1}
+	dialogs := &fakeDialogs{}
+	e := setupFull(q, &fakeTelegram{}, dialogs, nil)
+
+	rec := testutil.Do(t, e, http.MethodDelete, "/api/channels-gateway/channel?id="+row.ID.String(), nil)
+
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	require.Empty(t, rec.Body.String())
+	require.Equal(t, [][]uuid.UUID{dialogIDs}, dialogs.batches)
+	require.Equal(t, row.ID, *q.removedID)
+}
+
+func TestDeleteChannelWithoutDialogs(t *testing.T) {
+	row := channelRow(uuid.New())
+	q := &fakeQueries{channel: &row, removedRows: 1}
+	dialogs := &fakeDialogs{}
+	e := setupFull(q, &fakeTelegram{}, dialogs, nil)
+
+	require.Equal(t, http.StatusNoContent, deleteChannel(t, e, row.ID.String()))
+	require.Empty(t, dialogs.batches)
+	require.NotNil(t, q.removedID)
+}
+
+func TestDeleteChannelDialogsInBatches(t *testing.T) {
+	row := channelRow(uuid.New())
+	ids := make([]uuid.UUID, 2500)
+	for i := range ids {
+		ids[i] = uuid.New()
+	}
+	q := &fakeQueries{channel: &row, dialogIDs: ids, removedRows: 1}
+	dialogs := &fakeDialogs{}
+	e := setupFull(q, &fakeTelegram{}, dialogs, nil)
+
+	require.Equal(t, http.StatusNoContent, deleteChannel(t, e, row.ID.String()))
+	require.Len(t, dialogs.batches, 3)
+	require.Len(t, dialogs.batches[0], 1000)
+	require.Len(t, dialogs.batches[1], 1000)
+	require.Len(t, dialogs.batches[2], 500)
+}
+
+func TestDeleteChannelNotFound(t *testing.T) {
+	dialogs := &fakeDialogs{}
+	e := setupFull(&fakeQueries{}, &fakeTelegram{}, dialogs, nil)
+
+	require.Equal(t, http.StatusNotFound, deleteChannel(t, e, uuid.NewString()))
+	require.Empty(t, dialogs.batches)
+}
+
+func TestDeleteChannelDialogsError(t *testing.T) {
+	row := channelRow(uuid.New())
+	q := &fakeQueries{channel: &row, dialogIDs: []uuid.UUID{uuid.New()}, removedRows: 1}
+	e := setupFull(q, &fakeTelegram{}, &fakeDialogs{err: errors.New("remove dialogs: unexpected status 503")}, nil)
+
+	require.Equal(t, http.StatusInternalServerError, deleteChannel(t, e, row.ID.String()))
+	require.Nil(t, q.removedID)
+}
+
+func TestDeleteChannelRemovedMeanwhile(t *testing.T) {
+	row := channelRow(uuid.New())
+	q := &fakeQueries{channel: &row, removedRows: 0}
+	e := setupFull(q, &fakeTelegram{}, &fakeDialogs{}, nil)
+
+	require.Equal(t, http.StatusNotFound, deleteChannel(t, e, row.ID.String()))
+}
+
+func TestDeleteChannelInvalidID(t *testing.T) {
+	q := &fakeQueries{}
+	e := setupFull(q, &fakeTelegram{}, &fakeDialogs{}, nil)
+
+	require.Equal(t, http.StatusBadRequest, deleteChannel(t, e, "abc"))
+	require.Nil(t, q.removedID)
 }

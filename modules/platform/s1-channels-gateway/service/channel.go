@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/google/uuid"
@@ -16,14 +17,42 @@ import (
 	"system1/platform/s1-channels-gateway/store/sqlc"
 )
 
+// removeBatch — сколько диалогов удаляется одним вызовом сервиса диалогов.
+const removeBatch = 1000
+
 type Channel struct {
-	q   sqlc.Querier
-	tg  Telegram
-	box *secret.Box
+	q       sqlc.Querier
+	tg      Telegram
+	dialogs Dialogs
+	box     *secret.Box
 }
 
-func NewChannel(q sqlc.Querier, tg Telegram, box *secret.Box) *Channel {
-	return &Channel{q: q, tg: tg, box: box}
+func NewChannel(q sqlc.Querier, tg Telegram, dialogs Dialogs, box *secret.Box) *Channel {
+	return &Channel{q: q, tg: tg, dialogs: dialogs, box: box}
+}
+
+// Delete сначала удаляет диалоги канала, потом сам канал с токеном, чтобы после ошибки повторный вызов доделал удаление.
+func (s *Channel) Delete(ctx context.Context, id uuid.UUID) error {
+	if _, err := s.Get(ctx, id); err != nil {
+		return err
+	}
+	ids, err := s.q.ListChannelDialogIDs(ctx, id)
+	if err != nil {
+		return fmt.Errorf("list channel dialogs: %w", err)
+	}
+	for batch := range slices.Chunk(ids, removeBatch) {
+		if err := s.dialogs.RemoveDialogs(ctx, batch); err != nil {
+			return err
+		}
+	}
+	n, err := s.q.RemoveChannel(ctx, id)
+	if err != nil {
+		return fmt.Errorf("remove channel: %w", err)
+	}
+	if n == 0 {
+		return apperr.NotFound("channel not found")
+	}
+	return nil
 }
 
 // Create подключает бота к сервису: проверяет токен, отключает webhook и сохраняет канал с зашифрованным токеном.
@@ -66,6 +95,40 @@ func (s *Channel) Create(ctx context.Context, serviceID uuid.UUID, platform gate
 	})
 	if err != nil {
 		return gatewayapi.ChannelDto{}, fmt.Errorf("create channel: %w", pg.MapErr(err))
+	}
+	return channelDto(sqlc.GetChannelRow(row)), nil
+}
+
+// UpdateToken заменяет токен бота канала новым токеном того же бота.
+func (s *Channel) UpdateToken(ctx context.Context, id uuid.UUID, token string) (gatewayapi.ChannelDto, error) {
+	channel, err := s.q.GetChannel(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return gatewayapi.ChannelDto{}, apperr.NotFound("channel not found")
+	}
+	if err != nil {
+		return gatewayapi.ChannelDto{}, fmt.Errorf("get channel: %w", err)
+	}
+	bot, err := s.tg.GetMe(ctx, token)
+	if err != nil {
+		return gatewayapi.ChannelDto{}, err
+	}
+	if strconv.FormatInt(bot.ID, 10) != channel.ExternalBotID {
+		return gatewayapi.ChannelDto{}, apperr.Invalid("token belongs to another bot")
+	}
+	encrypted, err := s.box.Encrypt(token)
+	if err != nil {
+		return gatewayapi.ChannelDto{}, err
+	}
+	row, err := s.q.UpdateChannelToken(ctx, sqlc.UpdateChannelTokenParams{
+		ID:          id,
+		Token:       encrypted,
+		BotUsername: bot.Username,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return gatewayapi.ChannelDto{}, apperr.NotFound("channel not found")
+	}
+	if err != nil {
+		return gatewayapi.ChannelDto{}, fmt.Errorf("update channel token: %w", err)
 	}
 	return channelDto(sqlc.GetChannelRow(row)), nil
 }

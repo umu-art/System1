@@ -13,6 +13,7 @@ import (
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/logx"
 	"system1/platform/internal/pg"
+	"system1/platform/s1-channels-gateway/dialogs"
 	"system1/platform/s1-channels-gateway/secret"
 	"system1/platform/s1-channels-gateway/telegram"
 )
@@ -42,7 +43,7 @@ func run() error {
 	}
 	defer pool.Close()
 
-	e := newServer(cfg, log, pool, telegram.New(telegram.APIURL), box)
+	e := newServer(cfg, log, pool, telegram.New(telegram.APIURL), dialogs.New(cfg.DialogsURL), box)
 
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {

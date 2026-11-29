@@ -11,7 +11,7 @@ import (
 	"system1/platform/s1-channels-gateway/store/sqlc"
 )
 
-func registerRoutes(e *echo.Echo, pool *pgxpool.Pool, tg service.Telegram, box *secret.Box) {
+func registerRoutes(e *echo.Echo, pool *pgxpool.Pool, tg service.Telegram, dialogs service.Dialogs, box *secret.Box) {
 	q := sqlc.New(pool)
-	gatewayroutes.RouteChannelAPI(e, handler.NewChannel(service.NewChannel(q, tg, box)))
+	gatewayroutes.RouteChannelAPI(e, handler.NewChannel(service.NewChannel(q, tg, dialogs, box)))
 }

@@ -12,9 +12,9 @@ import (
 )
 
 // newServer собирает Echo со всеми маршрутами сервиса, но не запускает его.
-func newServer(cfg Config, log *slog.Logger, pool *pgxpool.Pool, tg service.Telegram, box *secret.Box) *echo.Echo {
+func newServer(cfg Config, log *slog.Logger, pool *pgxpool.Pool, tg service.Telegram, dialogs service.Dialogs, box *secret.Box) *echo.Echo {
 	e := httpx.New(log)
 	httpx.Health(e, serviceName, cfg.Env, pool.Ping)
-	registerRoutes(e, pool, tg, box)
+	registerRoutes(e, pool, tg, dialogs, box)
 	return e
 }
