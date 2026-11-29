@@ -1,0 +1,16 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: s1-owners-route
+spec:
+  parentRefs:
+    - name: system1-gateway
+      namespace: istio-system
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api/owners
+      backendRefs:
+        - name: s1-owners
+          port: 80
