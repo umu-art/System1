@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"system1/platform/internal/apperr"
+	"system1/platform/internal/httpx"
 	"system1/platform/s1-channels-gateway/secret"
 	"system1/platform/s1-channels-gateway/service"
 	"system1/platform/s1-channels-gateway/store/sqlc"
@@ -153,22 +154,34 @@ func (f *fakePolling) cancelledWith(token string) int {
 	return f.cancelled[token]
 }
 
-// fakeHandler запоминает обработанные события и может заданное число раз вернуть ошибку.
+// fakeHandler запоминает обработанные события и может заданное число раз вернуть ошибку err.
 type fakeHandler struct {
-	mu       sync.Mutex
-	failures int
-	attempts []int64
+	mu         sync.Mutex
+	failures   int
+	err        error
+	attempts   []int64
+	requestIDs []string
 }
 
-func (f *fakeHandler) handle(_ context.Context, _ uuid.UUID, u telegram.Update) error {
+func (f *fakeHandler) handle(ctx context.Context, _ uuid.UUID, u telegram.Update) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.attempts = append(f.attempts, u.UpdateID)
+	f.requestIDs = append(f.requestIDs, httpx.RequestID(ctx))
 	if f.failures > 0 {
 		f.failures--
+		if f.err != nil {
+			return f.err
+		}
 		return errors.New("handle failed")
 	}
 	return nil
+}
+
+func (f *fakeHandler) handledRequestIDs() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.requestIDs)
 }
 
 func (f *fakeHandler) handled() []int64 {
@@ -256,6 +269,35 @@ func TestPollersRetrySameUpdateAfterFailure(t *testing.T) {
 
 	require.Eventually(t, func() bool { return slices.Contains(env.tg.callsWith("token-1"), 9) }, waitFor, tick)
 	require.Equal(t, []int64{7, 7, 7, 8}, env.handler.handled())
+}
+
+func TestPollersKeepRequestIDAcrossRetries(t *testing.T) {
+	env := newPollersEnv(t)
+	env.channel(t, "token-1")
+	env.tg.updates["token-1"] = []telegram.Update{{UpdateID: 7}, {UpdateID: 8}}
+	env.handler.failures = 1
+
+	env.run(t)
+
+	require.Eventually(t, func() bool { return slices.Contains(env.tg.callsWith("token-1"), 9) }, waitFor, tick)
+	ids := env.handler.handledRequestIDs()
+	require.Len(t, ids, 3)
+	require.NotEmpty(t, ids[0])
+	require.Equal(t, ids[0], ids[1])
+	require.NotEqual(t, ids[1], ids[2])
+}
+
+func TestPollersSkipUpdateWithPermanentError(t *testing.T) {
+	env := newPollersEnv(t)
+	env.channel(t, "token-1")
+	env.tg.updates["token-1"] = []telegram.Update{{UpdateID: 7}, {UpdateID: 8}}
+	env.handler.failures = 1
+	env.handler.err = apperr.Invalid("create message: status 400")
+
+	env.run(t)
+
+	require.Eventually(t, func() bool { return slices.Contains(env.tg.callsWith("token-1"), 9) }, waitFor, tick)
+	require.Equal(t, []int64{7, 8}, env.handler.handled())
 }
 
 func TestPollersStopRemovedChannel(t *testing.T) {

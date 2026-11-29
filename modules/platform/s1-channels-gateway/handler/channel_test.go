@@ -65,6 +65,7 @@ func (f *fakeQueries) RemoveChannel(_ context.Context, id uuid.UUID) (int64, err
 
 // fakeDialogs подменяет сервис диалогов и запоминает пачки удаляемых диалогов.
 type fakeDialogs struct {
+	service.Dialogs
 	err     error
 	batches [][]uuid.UUID
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"system1/platform/internal/apperr"
+	"system1/platform/internal/httpx"
 	"system1/platform/s1-channels-gateway/secret"
 	"system1/platform/s1-channels-gateway/store/sqlc"
 	"system1/platform/s1-channels-gateway/telegram"
@@ -192,14 +193,22 @@ func (p *Pollers) poll(ctx context.Context, id uuid.UUID, encrypted []byte, toke
 }
 
 // handleUntilDone повторяет обработку события, пока она не пройдёт, и возвращает false, если ctx отменили раньше.
+// Ошибку apperr повтор не исправит, такое событие пропускается.
 func (p *Pollers) handleUntilDone(ctx context.Context, log *slog.Logger, id uuid.UUID, u telegram.Update) bool {
+	requestID := uuid.NewString()
+	ctx = httpx.WithRequestID(ctx, requestID)
+	log = log.With(slog.Int64("telegram.update_id", u.UpdateID), slog.String("http.request.header.x-request-id", requestID))
 	for {
 		err := p.handle(ctx, id, u)
 		if err == nil {
 			return true
 		}
+		if _, ok := apperr.As(err); ok {
+			log.Warn("update skipped", slog.String("exception.message", err.Error()))
+			return true
+		}
 		if ctx.Err() == nil {
-			log.Warn("handle update failed", slog.Int64("telegram.update_id", u.UpdateID), slog.String("exception.message", err.Error()))
+			log.Warn("handle update failed", slog.String("exception.message", err.Error()))
 		}
 		if !sleep(ctx, p.retry) {
 			return false

@@ -47,8 +47,10 @@ func run() error {
 	defer pool.Close()
 
 	tg := telegram.New(telegram.APIURL)
-	e := newServer(cfg, log, pool, tg, dialogs.New(cfg.DialogsURL), box)
-	pollers := service.NewPollers(sqlc.New(pool), tg, box, service.NewInbound().Handle, lockConn(pool), log,
+	dc := dialogs.New(cfg.DialogsURL)
+	q := sqlc.New(pool)
+	e := newServer(cfg, log, pool, tg, dc, box)
+	pollers := service.NewPollers(q, tg, box, service.NewInbound(q, dc).Handle, lockConn(pool), log,
 		service.PollInterval, service.PollRetry)
 
 	g, ctx := errgroup.WithContext(ctx)

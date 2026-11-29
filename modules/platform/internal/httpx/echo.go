@@ -26,8 +26,7 @@ func New(log *slog.Logger) *echo.Echo {
 	e.Use(
 		middleware.RequestIDWithConfig(middleware.RequestIDConfig{
 			RequestIDHandler: func(c echo.Context, id string) {
-				ctx := context.WithValue(c.Request().Context(), requestIDKey{}, id)
-				c.SetRequest(c.Request().WithContext(ctx))
+				c.SetRequest(c.Request().WithContext(WithRequestID(c.Request().Context(), id)))
 			},
 		}),
 		requestLogger(log),
@@ -41,6 +40,11 @@ func New(log *slog.Logger) *echo.Echo {
 		middleware.ContextTimeout(requestTimeout),
 	)
 	return e
+}
+
+// WithRequestID кладёт в контекст X-Request-ID, который HTTP-клиент передаст в вызовы других сервисов.
+func WithRequestID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, requestIDKey{}, id)
 }
 
 // RequestID возвращает X-Request-ID текущего запроса.

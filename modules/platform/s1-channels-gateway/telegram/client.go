@@ -34,9 +34,37 @@ type Bot struct {
 	Username string `json:"username"`
 }
 
+// ChatPrivate — тип личного чата пользователя с ботом.
+const ChatPrivate = "private"
+
 // Update — событие бота, полученное через getUpdates.
 type Update struct {
-	UpdateID int64 `json:"update_id"`
+	UpdateID int64    `json:"update_id"`
+	Message  *Message `json:"message"`
+}
+
+// Message — новое сообщение в чате с ботом.
+type Message struct {
+	MessageID int64  `json:"message_id"`
+	From      *User  `json:"from"`
+	Chat      Chat   `json:"chat"`
+	Date      int64  `json:"date"`
+	Text      string `json:"text"`
+}
+
+// User — пользователь или бот Telegram.
+type User struct {
+	ID           int64  `json:"id"`
+	IsBot        bool   `json:"is_bot"`
+	FirstName    string `json:"first_name"`
+	LastName     string `json:"last_name"`
+	LanguageCode string `json:"language_code"`
+}
+
+// Chat — чат, в котором пришло сообщение.
+type Chat struct {
+	ID   int64  `json:"id"`
+	Type string `json:"type"`
 }
 
 // Client вызывает Bot API Telegram, токен не попадает в возвращаемые ошибки.
