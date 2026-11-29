@@ -4,21 +4,70 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	gatewayapi "s1_channels_gateway_api/models"
 	"system1/platform/internal/apperr"
+	"system1/platform/internal/pg"
+	"system1/platform/s1-channels-gateway/secret"
 	"system1/platform/s1-channels-gateway/store/sqlc"
 )
 
 type Channel struct {
-	q sqlc.Querier
+	q   sqlc.Querier
+	tg  Telegram
+	box *secret.Box
 }
 
-func NewChannel(q sqlc.Querier) *Channel {
-	return &Channel{q: q}
+func NewChannel(q sqlc.Querier, tg Telegram, box *secret.Box) *Channel {
+	return &Channel{q: q, tg: tg, box: box}
+}
+
+// Create подключает бота к сервису: проверяет токен, отключает webhook и сохраняет канал с зашифрованным токеном.
+func (s *Channel) Create(ctx context.Context, serviceID uuid.UUID, platform gatewayapi.ChannelPlatform, token string) (gatewayapi.ChannelDto, error) {
+	if platform != gatewayapi.CHANNELPLATFORM_TELEGRAM {
+		return gatewayapi.ChannelDto{}, apperr.NotImplemented()
+	}
+	exists, err := s.q.ServiceExists(ctx, serviceID)
+	if err != nil {
+		return gatewayapi.ChannelDto{}, fmt.Errorf("check service: %w", err)
+	}
+	if !exists {
+		return gatewayapi.ChannelDto{}, apperr.NotFound("service not found")
+	}
+	bot, err := s.tg.GetMe(ctx, token)
+	if err != nil {
+		return gatewayapi.ChannelDto{}, err
+	}
+	botID := strconv.FormatInt(bot.ID, 10)
+	connected, err := s.q.BotConnected(ctx, sqlc.BotConnectedParams{Platform: string(platform), ExternalBotID: botID})
+	if err != nil {
+		return gatewayapi.ChannelDto{}, fmt.Errorf("check bot: %w", err)
+	}
+	if connected {
+		return gatewayapi.ChannelDto{}, apperr.Conflict("bot already connected")
+	}
+	if err := s.tg.DeleteWebhook(ctx, token); err != nil {
+		return gatewayapi.ChannelDto{}, err
+	}
+	encrypted, err := s.box.Encrypt(token)
+	if err != nil {
+		return gatewayapi.ChannelDto{}, err
+	}
+	row, err := s.q.CreateChannel(ctx, sqlc.CreateChannelParams{
+		ServiceID:     serviceID,
+		Platform:      string(platform),
+		Token:         encrypted,
+		ExternalBotID: botID,
+		BotUsername:   bot.Username,
+	})
+	if err != nil {
+		return gatewayapi.ChannelDto{}, fmt.Errorf("create channel: %w", pg.MapErr(err))
+	}
+	return channelDto(sqlc.GetChannelRow(row)), nil
 }
 
 // Get возвращает неудалённый канал.

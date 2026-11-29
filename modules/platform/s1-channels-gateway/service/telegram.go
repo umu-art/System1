@@ -1,0 +1,13 @@
+package service
+
+import (
+	"context"
+
+	"system1/platform/s1-channels-gateway/telegram"
+)
+
+// Telegram — вызовы Bot API, которые нужны шлюзу.
+type Telegram interface {
+	GetMe(ctx context.Context, token string) (telegram.Bot, error)
+	DeleteWebhook(ctx context.Context, token string) error
+}

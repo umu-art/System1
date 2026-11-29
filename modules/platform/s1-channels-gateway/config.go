@@ -5,4 +5,6 @@ type Config struct {
 	Env         string `env:"S1_ENV" envDefault:"local"`
 	LogLevel    string `env:"LOG_LEVEL" envDefault:"info"`
 	DatabaseURL string `env:"DATABASE_URL,required"`
+	// TokenKey — ключ шифрования токенов ботов, 32 байта в base64.
+	TokenKey string `env:"CHANNEL_TOKEN_KEY,required"`
 }

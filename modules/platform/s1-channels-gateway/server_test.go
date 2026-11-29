@@ -16,7 +16,7 @@ import (
 
 func setup(t *testing.T) *echo.Echo {
 	t.Helper()
-	return newServer(Config{Env: "test"}, slog.New(slog.DiscardHandler), testutil.Pool(t))
+	return newServer(Config{Env: "test"}, slog.New(slog.DiscardHandler), testutil.Pool(t), nil, nil)
 }
 
 func TestReadyz(t *testing.T) {

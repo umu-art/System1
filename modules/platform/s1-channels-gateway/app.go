@@ -13,6 +13,8 @@ import (
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/logx"
 	"system1/platform/internal/pg"
+	"system1/platform/s1-channels-gateway/secret"
+	"system1/platform/s1-channels-gateway/telegram"
 )
 
 const serviceName = "s1-channels-gateway"
@@ -30,13 +32,17 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	box, err := secret.New(cfg.TokenKey)
+	if err != nil {
+		return fmt.Errorf("load config: %w", err)
+	}
 	pool, err := pg.NewPool(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
 
-	e := newServer(cfg, log, pool)
+	e := newServer(cfg, log, pool, telegram.New(telegram.APIURL), box)
 
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {

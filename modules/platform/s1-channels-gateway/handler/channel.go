@@ -1,9 +1,12 @@
 package handler
 
 import (
+	"fmt"
 	"math"
 	"net/http"
+	"strings"
 
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 
 	gatewayapi "s1_channels_gateway_api/models"
@@ -11,6 +14,8 @@ import (
 	"system1/platform/internal/httpx"
 	"system1/platform/s1-channels-gateway/service"
 )
+
+const maxTokenLen = 255
 
 type Channel struct {
 	svc *service.Channel
@@ -20,8 +25,33 @@ func NewChannel(svc *service.Channel) *Channel {
 	return &Channel{svc: svc}
 }
 
-func (h *Channel) CreateChannel(_ echo.Context) error {
-	return apperr.NotImplemented()
+func (h *Channel) CreateChannel(c echo.Context) error {
+	var req gatewayapi.CreateChannelRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return err
+	}
+	serviceID, err := parseUUID("serviceId", req.ServiceId)
+	if err != nil {
+		return err
+	}
+	switch req.Platform {
+	case gatewayapi.CHANNELPLATFORM_TELEGRAM, gatewayapi.CHANNELPLATFORM_WHATSAPP,
+		gatewayapi.CHANNELPLATFORM_VK, gatewayapi.CHANNELPLATFORM_MAX:
+	default:
+		return apperr.Invalid("platform must be telegram, whatsapp, vk or max")
+	}
+	token := strings.TrimSpace(req.Token)
+	if token == "" {
+		return apperr.Invalid("token is required")
+	}
+	if len(token) > maxTokenLen {
+		return apperr.Invalid(fmt.Sprintf("token must be at most %d characters", maxTokenLen))
+	}
+	dto, err := h.svc.Create(c.Request().Context(), serviceID, req.Platform, token)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusCreated, dto)
 }
 
 func (h *Channel) GetChannel(c echo.Context) error {
@@ -71,4 +101,16 @@ func (h *Channel) ListChannels(c echo.Context) error {
 		return err
 	}
 	return c.JSON(http.StatusOK, dto)
+}
+
+// parseUUID читает обязательное поле тела запроса в формате UUID.
+func parseUUID(name, value string) (uuid.UUID, error) {
+	if value == "" {
+		return uuid.Nil, apperr.Invalid(name + " is required")
+	}
+	id, err := uuid.Parse(value)
+	if err != nil {
+		return uuid.Nil, apperr.Invalid(name + " must be a uuid")
+	}
+	return id, nil
 }
