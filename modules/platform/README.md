@@ -26,17 +26,19 @@ curl localhost:8081/readyz
 make check
 ```
 
-`make check` запускает `vet`, `lint` и все тесты. Интеграционным тестам нужен Docker, Postgres они поднимают сами, RabbitMQ в них подменяется фейком.
+`make check` запускает `vet`, `lint` и `go test ./...`. Тесты с тегом `integration` запускает `make test-integration`, им нужен Docker: Postgres они поднимают сами, RabbitMQ и другие сервисы подменяются фейками.
 
 ## Переменные
 
 | Переменная | По умолчанию | Что это |
 |---|---|---|
-| `PORT` | `8080` | Порт HTTP-сервера |
+| `PORT` | `8080` | Порт HTTP-сервера, `make run` даёт `s1-dialogs` порт `8080`, `s1-channels-gateway` — `8081` |
 | `S1_ENV` | `local` | Окружение |
 | `LOG_LEVEL` | `info` | Уровень логов: `debug`, `info`, `warn`, `error` |
 | `DATABASE_URL` | — | Строка подключения к Postgres, обязательная |
 | `OWNERS_URL` | — | Адрес сервиса владельцев для `s1-dialogs`, обязательная |
-| `RABBITMQ_URL` | — | Строка подключения к RabbitMQ для `s1-dialogs`, обязательная |
+| `RABBITMQ_URL` | — | Строка подключения к RabbitMQ, обязательная |
+| `DIALOGS_URL` | — | Адрес сервиса диалогов для `s1-channels-gateway`, обязательная |
+| `CHANNEL_TOKEN_KEY` | — | Ключ шифрования токенов ботов для `s1-channels-gateway`, 32 байта в base64, обязательная |
 
 Локальные значения лежат в `local.env`, личные — в `.env`.
