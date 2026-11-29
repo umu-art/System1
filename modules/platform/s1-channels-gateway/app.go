@@ -24,7 +24,7 @@ import (
 
 const serviceName = "s1-channels-gateway"
 
-// run собирает зависимости, запускает сервис и останавливает его по сигналу.
+// run собирает зависимости, запускает сервис и останавливает его по сигналу
 func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
