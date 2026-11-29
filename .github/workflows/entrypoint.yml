@@ -26,6 +26,10 @@ jobs:
             name: s1-owners
             script: go
 
+          - module: modules/platform
+            name: s1-channels-gateway
+            script: go
+
           - module: modules/scenario
             name: s1-workflow
             script: go
