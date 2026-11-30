@@ -64,7 +64,12 @@ func (o *Outbound) consume(ctx context.Context, to route) {
 		err := o.consumer.Consume(ctx, mq.QueueOutbound, OutboundPrefetch, func(d mq.Delivery) {
 			o.dispatch(ctx, d, to)
 		})
-		if err != nil && ctx.Err() == nil {
+		switch {
+		case err == nil || ctx.Err() != nil:
+		case errors.Is(err, mq.ErrNotConnected):
+			// Разрыв соединения уже записан в лог mq, здесь только ждём переподключения.
+			o.log.Debug("consume replies waiting for rabbitmq")
+		default:
 			o.log.Warn("consume replies failed", slog.String("exception.message", err.Error()))
 		}
 		sleep(ctx, o.retry)

@@ -56,12 +56,16 @@ func (s *Message) Create(ctx context.Context, in MessageInput) (dialogsapi.Messa
 	if err != nil {
 		return dialogsapi.MessageDto{}, err
 	}
-	s.log.DebugContext(ctx, logx.EventMessageCreated,
+	attrs := []slog.Attr{
 		slog.String("messaging.message.id", msg.ID.String()),
 		slog.String("dialog.id", msg.DialogID.String()),
 		slog.String("message.direction", msg.Direction),
 		slog.Bool("message.duplicate", !created),
-	)
+	}
+	if msg.ClientID != nil {
+		attrs = append(attrs, slog.String("client.id", msg.ClientID.String()))
+	}
+	s.log.LogAttrs(ctx, slog.LevelDebug, logx.EventMessageCreated, attrs...)
 	if created {
 		s.publish(ctx, msg)
 	}

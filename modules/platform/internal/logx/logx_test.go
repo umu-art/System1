@@ -29,6 +29,23 @@ func TestHandlerAddsContextAttrs(t *testing.T) {
 	}
 }
 
+func TestHandlerKeepsContextOrder(t *testing.T) {
+	var buf bytes.Buffer
+	log := slog.New(NewHandler(slog.NewJSONHandler(&buf, nil)))
+	ctx := With(t.Context(), slog.String("channel.id", "c"))
+	ctx = With(ctx, slog.String("client.id", "u"))
+	ctx = With(ctx, slog.String("dialog.id", "d"))
+
+	log.InfoContext(ctx, "event")
+
+	line := buf.String()
+	channel := strings.Index(line, `"channel.id"`)
+	client := strings.Index(line, `"client.id"`)
+	dialog := strings.Index(line, `"dialog.id"`)
+	require.Less(t, channel, client)
+	require.Less(t, client, dialog)
+}
+
 func TestHandlerWithoutContextAttrs(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(NewHandler(slog.NewJSONHandler(&buf, nil)))

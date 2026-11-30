@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 )
 
 // New создаёт JSON-логгер в stdout, каждая запись помечена сервисом и окружением и дополнена полями из ctx.
@@ -54,14 +55,17 @@ func (h *Handler) Handle(ctx context.Context, r slog.Record) error {
 		seen[a.Key] = struct{}{}
 		return true
 	})
-	// Поздние поля ctx перекрывают ранние с тем же ключом.
+	// Поздние поля ctx перекрывают ранние с тем же ключом, в запись поля идут в порядке добавления в ctx.
+	picked := make([]slog.Attr, 0, len(attrs))
 	for i := len(attrs) - 1; i >= 0; i-- {
 		if _, ok := seen[attrs[i].Key]; ok {
 			continue
 		}
 		seen[attrs[i].Key] = struct{}{}
-		r.AddAttrs(attrs[i])
+		picked = append(picked, attrs[i])
 	}
+	slices.Reverse(picked)
+	r.AddAttrs(picked...)
 	return h.Handler.Handle(ctx, r)
 }
 
