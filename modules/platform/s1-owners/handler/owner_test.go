@@ -35,6 +35,7 @@ type fakeOwners struct {
 	create *sqlc.CreateOwnerParams
 	row    sqlc.GetOwnerRow
 	id     uuid.UUID
+	update *sqlc.UpdateOwnerParams
 }
 
 func (f *fakeOwners) CreateOwner(_ context.Context, arg sqlc.CreateOwnerParams) (sqlc.CreateOwnerRow, error) {
@@ -57,6 +58,18 @@ func (f *fakeOwners) GetOwner(_ context.Context, id uuid.UUID) (sqlc.GetOwnerRow
 	f.calls++
 	f.id = id
 	return f.row, f.err
+}
+
+func (f *fakeOwners) UpdateOwner(_ context.Context, arg sqlc.UpdateOwnerParams) (sqlc.UpdateOwnerRow, error) {
+	f.calls++
+	f.update = &arg
+	if f.err != nil {
+		return sqlc.UpdateOwnerRow{}, f.err
+	}
+	row := f.row
+	row.FirstName = arg.FirstName
+	row.LastName = arg.LastName
+	return sqlc.UpdateOwnerRow(row), nil
 }
 
 func setupOwner(q *fakeOwners) *echo.Echo {
@@ -208,4 +221,45 @@ func TestGetOwnerDBError(t *testing.T) {
 
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 	require.NotContains(t, rec.Body.String(), "connection refused")
+}
+
+func TestUpdateOwner(t *testing.T) {
+	q := &fakeOwners{row: newOwnerRow()}
+	req := ownersapi.UpdateOwnerRequest{Id: q.row.ID.String(), FirstName: " Пётр ", LastName: "Иванов"}
+
+	rec := testutil.Do(t, setupOwner(q), http.MethodPut, ownerPath, req)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, sqlc.UpdateOwnerParams{ID: q.row.ID, FirstName: "Пётр", LastName: "Иванов"}, *q.update)
+	dto := testutil.DecodeJSON[ownersapi.OwnerDto](t, rec)
+	require.Equal(t, "Пётр", dto.FirstName)
+	require.Equal(t, "Иванов", dto.LastName)
+	require.Equal(t, q.row.Username, dto.Username)
+}
+
+func TestUpdateOwnerInvalid(t *testing.T) {
+	for name, req := range map[string]ownersapi.UpdateOwnerRequest{
+		"missing id":       {FirstName: "Пётр", LastName: "Иванов"},
+		"bad id":           {Id: "abc", FirstName: "Пётр", LastName: "Иванов"},
+		"blank first name": {Id: uuid.NewString(), FirstName: " ", LastName: "Иванов"},
+		"long last name":   {Id: uuid.NewString(), FirstName: "Пётр", LastName: strings.Repeat("я", 256)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			q := &fakeOwners{}
+
+			rec := testutil.Do(t, setupOwner(q), http.MethodPut, ownerPath, req)
+
+			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			require.Zero(t, q.calls)
+		})
+	}
+}
+
+func TestUpdateOwnerNotFound(t *testing.T) {
+	q := &fakeOwners{err: pgx.ErrNoRows}
+	req := ownersapi.UpdateOwnerRequest{Id: uuid.NewString(), FirstName: "Пётр", LastName: "Иванов"}
+
+	rec := testutil.Do(t, setupOwner(q), http.MethodPut, ownerPath, req)
+
+	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
 }

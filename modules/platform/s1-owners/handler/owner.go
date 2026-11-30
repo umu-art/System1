@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 
 	ownersapi "s1_owners_api/models"
@@ -74,8 +75,28 @@ func (h *Owner) GetOwner(c echo.Context) error {
 	return c.JSON(http.StatusOK, dto)
 }
 
-func (h *Owner) UpdateOwner(_ echo.Context) error {
-	return apperr.NotImplemented()
+func (h *Owner) UpdateOwner(c echo.Context) error {
+	var req ownersapi.UpdateOwnerRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return err
+	}
+	id, err := parseUUID("id", req.Id)
+	if err != nil {
+		return err
+	}
+	firstName, err := parseName("firstName", req.FirstName)
+	if err != nil {
+		return err
+	}
+	lastName, err := parseName("lastName", req.LastName)
+	if err != nil {
+		return err
+	}
+	dto, err := h.svc.Update(c.Request().Context(), id, firstName, lastName)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, dto)
 }
 
 func (h *Owner) DeleteOwner(_ echo.Context) error {
@@ -84,6 +105,18 @@ func (h *Owner) DeleteOwner(_ echo.Context) error {
 
 func (h *Owner) ListOwners(_ echo.Context) error {
 	return apperr.NotImplemented()
+}
+
+// parseUUID читает обязательное поле тела запроса в формате UUID.
+func parseUUID(name, value string) (uuid.UUID, error) {
+	if value == "" {
+		return uuid.Nil, apperr.Invalid(name + " is required")
+	}
+	id, err := uuid.Parse(value)
+	if err != nil {
+		return uuid.Nil, apperr.Invalid(name + " must be a uuid")
+	}
+	return id, nil
 }
 
 // parseName убирает пробелы по краям имени и проверяет его длину.

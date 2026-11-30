@@ -71,6 +71,18 @@ func (s *Owner) Get(ctx context.Context, id uuid.UUID) (ownersapi.OwnerDto, erro
 	return ownerDto(row), nil
 }
 
+// Update заменяет имя и фамилию неудалённого владельца.
+func (s *Owner) Update(ctx context.Context, id uuid.UUID, firstName, lastName string) (ownersapi.OwnerDto, error) {
+	row, err := s.q.UpdateOwner(ctx, sqlc.UpdateOwnerParams{ID: id, FirstName: firstName, LastName: lastName})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ownersapi.OwnerDto{}, apperr.NotFound("owner not found")
+	}
+	if err != nil {
+		return ownersapi.OwnerDto{}, fmt.Errorf("update owner: %w", err)
+	}
+	return ownerDto(sqlc.GetOwnerRow(row)), nil
+}
+
 func ownerDto(row sqlc.GetOwnerRow) ownersapi.OwnerDto {
 	return ownersapi.OwnerDto{
 		Id:        row.ID.String(),
