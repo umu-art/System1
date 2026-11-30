@@ -36,6 +36,11 @@ type fakeQueries struct {
 	update *sqlc.UpdateServiceParams
 	// removed — сколько сервисов «удаляет» RemoveService.
 	removed int64
+	list    *sqlc.ListServicesParams
+	rows    []sqlc.OwnersService
+	total   int64
+	// countOwner — ownerId, с которым вызван CountServices.
+	countOwner *uuid.UUID
 }
 
 func (f *fakeQueries) GetService(_ context.Context, id uuid.UUID) (sqlc.OwnersService, error) {
@@ -75,6 +80,17 @@ func (f *fakeQueries) RemoveService(_ context.Context, id uuid.UUID) (int64, err
 	f.calls++
 	f.id = id
 	return f.removed, f.err
+}
+
+func (f *fakeQueries) ListServices(_ context.Context, arg sqlc.ListServicesParams) ([]sqlc.OwnersService, error) {
+	f.calls++
+	f.list = &arg
+	return f.rows, f.err
+}
+
+func (f *fakeQueries) CountServices(_ context.Context, ownerID *uuid.UUID) (int64, error) {
+	f.countOwner = ownerID
+	return f.total, f.err
 }
 
 func setupService(q *fakeQueries) *echo.Echo {
@@ -323,6 +339,73 @@ func TestDeleteServiceDBError(t *testing.T) {
 	q := &fakeQueries{err: errors.New("connection refused")}
 
 	rec := testutil.Do(t, setupService(q), http.MethodDelete, servicePath+"?id="+uuid.NewString(), nil)
+
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+	require.NotContains(t, rec.Body.String(), "connection refused")
+}
+
+func TestListServices(t *testing.T) {
+	row := sqlc.OwnersService{
+		ID:      uuid.New(),
+		OwnerID: uuid.New(),
+		Name:    "Дед Мороз",
+		Created: time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC),
+	}
+	q := &fakeQueries{rows: []sqlc.OwnersService{row}, total: 41}
+
+	rec := testutil.Do(t, setupService(q), http.MethodGet,
+		servicePath+"/list?ownerId="+row.OwnerID.String()+"&page=2&size=10", nil)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, sqlc.ListServicesParams{OwnerID: &row.OwnerID, Skip: 20, Size: 10}, *q.list)
+	require.Equal(t, &row.OwnerID, q.countOwner)
+	require.Equal(t, ownersapi.ServicePageDto{
+		Items: []ownersapi.ServiceDto{{
+			Id:      row.ID.String(),
+			OwnerId: row.OwnerID.String(),
+			Name:    row.Name,
+			Created: row.Created,
+		}},
+		Page:  2,
+		Size:  10,
+		Total: 41,
+	}, testutil.DecodeJSON[ownersapi.ServicePageDto](t, rec))
+}
+
+func TestListServicesDefaults(t *testing.T) {
+	q := &fakeQueries{}
+
+	rec := testutil.Do(t, setupService(q), http.MethodGet, servicePath+"/list", nil)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, sqlc.ListServicesParams{Skip: 0, Size: 20}, *q.list)
+	require.Nil(t, q.countOwner)
+	require.JSONEq(t, `{"items":[],"page":0,"size":20,"total":0}`, rec.Body.String())
+}
+
+func TestListServicesInvalid(t *testing.T) {
+	for name, query := range map[string]string{
+		"bad owner":     "ownerId=abc",
+		"negative page": "page=-1",
+		"zero size":     "size=0",
+		"big size":      "size=101",
+		"not a number":  "page=abc",
+	} {
+		t.Run(name, func(t *testing.T) {
+			q := &fakeQueries{}
+
+			rec := testutil.Do(t, setupService(q), http.MethodGet, servicePath+"/list?"+query, nil)
+
+			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			require.Zero(t, q.calls)
+		})
+	}
+}
+
+func TestListServicesDBError(t *testing.T) {
+	q := &fakeQueries{err: errors.New("connection refused")}
+
+	rec := testutil.Do(t, setupService(q), http.MethodGet, servicePath+"/list", nil)
 
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 	require.NotContains(t, rec.Body.String(), "connection refused")

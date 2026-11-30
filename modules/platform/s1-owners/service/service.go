@@ -77,6 +77,27 @@ func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
+// List возвращает страницу неудалённых сервисов, новые первыми; ownerID == nil — сервисы всех владельцев.
+func (s *Service) List(ctx context.Context, ownerID *uuid.UUID, page, size int32) (ownersapi.ServicePageDto, error) {
+	rows, err := s.q.ListServices(ctx, sqlc.ListServicesParams{
+		OwnerID: ownerID,
+		Skip:    int64(page) * int64(size),
+		Size:    size,
+	})
+	if err != nil {
+		return ownersapi.ServicePageDto{}, fmt.Errorf("list services: %w", err)
+	}
+	total, err := s.q.CountServices(ctx, ownerID)
+	if err != nil {
+		return ownersapi.ServicePageDto{}, fmt.Errorf("count services: %w", err)
+	}
+	items := make([]ownersapi.ServiceDto, len(rows))
+	for i, row := range rows {
+		items[i] = serviceDto(row)
+	}
+	return ownersapi.ServicePageDto{Items: items, Page: page, Size: size, Total: int32(total)}, nil
+}
+
 func serviceDto(row sqlc.OwnersService) ownersapi.ServiceDto {
 	dto := ownersapi.ServiceDto{
 		Id:      row.ID.String(),

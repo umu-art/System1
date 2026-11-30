@@ -30,3 +30,17 @@ set removed = true,
     updated = now()
 where id = @id
   and not removed;
+
+-- name: ListServices :many
+select *
+from owners.services
+where not removed
+  and (sqlc.narg(owner_id)::uuid is null or owner_id = sqlc.narg(owner_id))
+order by created desc, id desc
+limit @size::int offset @skip::bigint;
+
+-- name: CountServices :one
+select count(*)
+from owners.services
+where not removed
+  and (sqlc.narg(owner_id)::uuid is null or owner_id = sqlc.narg(owner_id));
