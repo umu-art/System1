@@ -33,6 +33,22 @@ func (s *Service) Get(ctx context.Context, id uuid.UUID) (ownersapi.ServiceDto, 
 	return serviceDto(row), nil
 }
 
+// Create создаёт сервис неудалённого владельца, пустое описание сохраняется как NULL.
+func (s *Service) Create(ctx context.Context, ownerID uuid.UUID, name, description string) (ownersapi.ServiceDto, error) {
+	row, err := s.q.CreateService(ctx, sqlc.CreateServiceParams{
+		OwnerID:     ownerID,
+		Name:        name,
+		Description: nullable(description),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ownersapi.ServiceDto{}, apperr.Unprocessable("owner not found")
+	}
+	if err != nil {
+		return ownersapi.ServiceDto{}, fmt.Errorf("create service: %w", err)
+	}
+	return serviceDto(row), nil
+}
+
 func serviceDto(row sqlc.OwnersService) ownersapi.ServiceDto {
 	dto := ownersapi.ServiceDto{
 		Id:      row.ID.String(),
@@ -44,4 +60,12 @@ func serviceDto(row sqlc.OwnersService) ownersapi.ServiceDto {
 		dto.Description = *row.Description
 	}
 	return dto
+}
+
+// nullable превращает пустую строку в NULL.
+func nullable(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
