@@ -24,11 +24,12 @@ type Channel struct {
 	q       sqlc.Querier
 	tg      Telegram
 	dialogs Dialogs
+	owners  Owners
 	box     *secret.Box
 }
 
-func NewChannel(q sqlc.Querier, tg Telegram, dialogs Dialogs, box *secret.Box) *Channel {
-	return &Channel{q: q, tg: tg, dialogs: dialogs, box: box}
+func NewChannel(q sqlc.Querier, tg Telegram, dialogs Dialogs, owners Owners, box *secret.Box) *Channel {
+	return &Channel{q: q, tg: tg, dialogs: dialogs, owners: owners, box: box}
 }
 
 // Delete сначала удаляет диалоги канала, потом сам канал с токеном, чтобы после ошибки повторный вызов доделал удаление.
@@ -60,12 +61,8 @@ func (s *Channel) Create(ctx context.Context, serviceID uuid.UUID, platform gate
 	if platform != gatewayapi.CHANNELPLATFORM_TELEGRAM {
 		return gatewayapi.ChannelDto{}, apperr.NotImplemented()
 	}
-	exists, err := s.q.ServiceExists(ctx, serviceID)
-	if err != nil {
-		return gatewayapi.ChannelDto{}, fmt.Errorf("check service: %w", err)
-	}
-	if !exists {
-		return gatewayapi.ChannelDto{}, apperr.NotFound("service not found")
+	if _, err := s.owners.GetService(ctx, serviceID); err != nil {
+		return gatewayapi.ChannelDto{}, err
 	}
 	bot, err := s.tg.GetMe(ctx, token)
 	if err != nil {

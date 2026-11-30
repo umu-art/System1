@@ -16,6 +16,7 @@ import (
 	"system1/platform/internal/mq"
 	"system1/platform/internal/pg"
 	"system1/platform/s1-channels-gateway/dialogs"
+	"system1/platform/s1-channels-gateway/owners"
 	"system1/platform/s1-channels-gateway/secret"
 	"system1/platform/s1-channels-gateway/service"
 	"system1/platform/s1-channels-gateway/store/sqlc"
@@ -51,7 +52,7 @@ func run() error {
 	dc := dialogs.New(cfg.DialogsURL, log)
 	rabbit := mq.New(cfg.RabbitMQURL, log, mq.QueueOutbound)
 	q := sqlc.New(pool)
-	e := newServer(cfg, log, pool, tg, dc, box)
+	e := newServer(cfg, log, pool, tg, dc, owners.New(cfg.OwnersURL, log), box)
 	out := service.NewOutbound(q, tg, dc, rabbit, log, service.PollRetry)
 	pollers := service.NewPollers(q, tg, box, service.NewInbound(q, dc, log).Handle, out, lockConn(pool), log,
 		service.PollInterval, service.PollRetry)

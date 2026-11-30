@@ -34,9 +34,6 @@ where service_id = @service_id
   and not removed
   and (sqlc.narg('status')::varchar is null or status = sqlc.narg('status'));
 
--- name: ServiceExists :one
-select exists(select 1 from owners.services where id = @id and not removed);
-
 -- name: BotConnected :one
 select exists(select 1
               from channels_gateway.channels
