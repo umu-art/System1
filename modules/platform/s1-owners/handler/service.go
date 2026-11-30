@@ -76,8 +76,15 @@ func (h *Service) UpdateService(c echo.Context) error {
 	return c.JSON(http.StatusOK, dto)
 }
 
-func (h *Service) DeleteService(_ echo.Context) error {
-	return apperr.NotImplemented()
+func (h *Service) DeleteService(c echo.Context) error {
+	id, err := httpx.QueryUUID(c, "id")
+	if err != nil {
+		return err
+	}
+	if err := h.svc.Delete(c.Request().Context(), id); err != nil {
+		return err
+	}
+	return c.NoContent(http.StatusNoContent)
 }
 
 func (h *Service) ListServices(_ echo.Context) error {

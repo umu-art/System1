@@ -34,6 +34,8 @@ type fakeQueries struct {
 	calls  int
 	create *sqlc.CreateServiceParams
 	update *sqlc.UpdateServiceParams
+	// removed — сколько сервисов «удаляет» RemoveService.
+	removed int64
 }
 
 func (f *fakeQueries) GetService(_ context.Context, id uuid.UUID) (sqlc.OwnersService, error) {
@@ -67,6 +69,12 @@ func (f *fakeQueries) UpdateService(_ context.Context, arg sqlc.UpdateServicePar
 	row.Name = arg.Name
 	row.Description = arg.Description
 	return row, nil
+}
+
+func (f *fakeQueries) RemoveService(_ context.Context, id uuid.UUID) (int64, error) {
+	f.calls++
+	f.id = id
+	return f.removed, f.err
 }
 
 func setupService(q *fakeQueries) *echo.Echo {
@@ -279,6 +287,42 @@ func TestUpdateServiceDBError(t *testing.T) {
 	req := ownersapi.UpdateServiceRequest{Id: uuid.NewString(), Name: "Дед Мороз"}
 
 	rec := testutil.Do(t, setupService(q), http.MethodPut, servicePath, req)
+
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+	require.NotContains(t, rec.Body.String(), "connection refused")
+}
+
+func TestDeleteService(t *testing.T) {
+	q := &fakeQueries{removed: 1}
+	id := uuid.New()
+
+	rec := testutil.Do(t, setupService(q), http.MethodDelete, servicePath+"?id="+id.String(), nil)
+
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	require.Equal(t, id, q.id)
+}
+
+func TestDeleteServiceNotFound(t *testing.T) {
+	q := &fakeQueries{removed: 0}
+
+	rec := testutil.Do(t, setupService(q), http.MethodDelete, servicePath+"?id="+uuid.NewString(), nil)
+
+	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+}
+
+func TestDeleteServiceInvalidID(t *testing.T) {
+	q := &fakeQueries{}
+
+	rec := testutil.Do(t, setupService(q), http.MethodDelete, servicePath+"?id=abc", nil)
+
+	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	require.Zero(t, q.calls)
+}
+
+func TestDeleteServiceDBError(t *testing.T) {
+	q := &fakeQueries{err: errors.New("connection refused")}
+
+	rec := testutil.Do(t, setupService(q), http.MethodDelete, servicePath+"?id="+uuid.NewString(), nil)
 
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 	require.NotContains(t, rec.Body.String(), "connection refused")

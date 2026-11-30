@@ -65,6 +65,18 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, name, description st
 	return serviceDto(row), nil
 }
 
+// Delete мягко удаляет неудалённый сервис.
+func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
+	n, err := s.q.RemoveService(ctx, id)
+	if err != nil {
+		return fmt.Errorf("remove service: %w", err)
+	}
+	if n == 0 {
+		return apperr.NotFound("service not found")
+	}
+	return nil
+}
+
 func serviceDto(row sqlc.OwnersService) ownersapi.ServiceDto {
 	dto := ownersapi.ServiceDto{
 		Id:      row.ID.String(),

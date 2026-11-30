@@ -23,3 +23,10 @@ set name        = @name,
 where id = @id
   and not removed
 returning *;
+
+-- name: RemoveService :execrows
+update owners.services
+set removed = true,
+    updated = now()
+where id = @id
+  and not removed;
