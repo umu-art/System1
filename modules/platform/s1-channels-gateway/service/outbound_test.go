@@ -15,6 +15,7 @@ import (
 
 	dialogsapi "s1_dialogs_api/models"
 	"system1/platform/internal/apperr"
+	"system1/platform/internal/httpx"
 	"system1/platform/internal/mq"
 	"system1/platform/s1-channels-gateway/store/sqlc"
 	"system1/platform/s1-channels-gateway/telegram"
@@ -50,15 +51,17 @@ func (f *fakePolling) sentMessages() []sendCall {
 // fakeReports подменяет сервис диалогов: запоминает результаты отправки и отдаёт по очереди ошибки из errs.
 type fakeReports struct {
 	fakeInboundDialogs
-	mu      sync.Mutex
-	errs    []error
-	reports []dialogsapi.MessageDeliveryRequest
+	mu         sync.Mutex
+	errs       []error
+	reports    []dialogsapi.MessageDeliveryRequest
+	requestIDs []string
 }
 
-func (f *fakeReports) ReportMessageDelivery(_ context.Context, req dialogsapi.MessageDeliveryRequest) error {
+func (f *fakeReports) ReportMessageDelivery(ctx context.Context, req dialogsapi.MessageDeliveryRequest) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reports = append(f.reports, req)
+	f.requestIDs = append(f.requestIDs, httpx.RequestID(ctx))
 	if len(f.errs) > 0 {
 		err := f.errs[0]
 		f.errs = f.errs[1:]
@@ -73,15 +76,23 @@ func (f *fakeReports) got() []dialogsapi.MessageDeliveryRequest {
 	return slices.Clone(f.reports)
 }
 
-// fakeDelivery — сообщение очереди, запоминает, подтвердили его или вернули.
-type fakeDelivery struct {
-	body     []byte
-	mu       sync.Mutex
-	acked    bool
-	requeued bool
+func (f *fakeReports) gotRequestIDs() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.requestIDs)
 }
 
-func (d *fakeDelivery) Body() []byte { return d.body }
+// fakeDelivery — сообщение очереди, запоминает, подтвердили его или вернули.
+type fakeDelivery struct {
+	body      []byte
+	requestID string
+	mu        sync.Mutex
+	acked     bool
+	requeued  bool
+}
+
+func (d *fakeDelivery) Body() []byte      { return d.body }
+func (d *fakeDelivery) RequestID() string { return d.requestID }
 
 func (d *fakeDelivery) Ack() error {
 	d.mu.Lock()
@@ -180,6 +191,21 @@ func TestOutboundSendReplyThroughChannelBot(t *testing.T) {
 		{token: "token-1", chatID: 100, text: "Чем помочь?"},
 	}, env.tg.sentMessages())
 	require.Equal(t, []dialogsapi.MessageDeliveryRequest{sent(first, "1001"), sent(second, "1002")}, env.reports.got())
+}
+
+func TestOutboundContinuesRequestID(t *testing.T) {
+	env := newPollersEnv(t)
+	channelID, _ := env.channel(t, "token-1")
+	dialogID := env.dialog(channelID, 100)
+	env.run(t)
+
+	body, err := json.Marshal(mq.OutboundMessage{MessageID: uuid.NewString(), DialogID: dialogID.String(), Text: "Здравствуйте"})
+	require.NoError(t, err)
+	d := &fakeDelivery{body: body, requestID: "req-1"}
+	env.consumer.deliveries <- d
+
+	require.Eventually(t, d.isAcked, waitFor, tick)
+	require.Equal(t, []string{"req-1"}, env.reports.gotRequestIDs())
 }
 
 func TestOutboundWithoutLockDoNotConsume(t *testing.T) {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -24,8 +25,8 @@ type Client struct {
 	http    *http.Client
 }
 
-func New(baseURL string) *Client {
-	return &Client{baseURL: strings.TrimRight(baseURL, "/"), http: httpx.NewClient(timeout)}
+func New(baseURL string, log *slog.Logger) *Client {
+	return &Client{baseURL: strings.TrimRight(baseURL, "/"), http: httpx.NewClient("dialogs", timeout, log)}
 }
 
 // RemoveDialogs мягко удаляет диалоги, повторный вызов с теми же id безопасен.

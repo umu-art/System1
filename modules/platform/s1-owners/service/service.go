@@ -33,6 +33,71 @@ func (s *Service) Get(ctx context.Context, id uuid.UUID) (ownersapi.ServiceDto, 
 	return serviceDto(row), nil
 }
 
+// Create создаёт сервис неудалённого владельца, пустое описание сохраняется как NULL.
+func (s *Service) Create(ctx context.Context, ownerID uuid.UUID, name, description string) (ownersapi.ServiceDto, error) {
+	row, err := s.q.CreateService(ctx, sqlc.CreateServiceParams{
+		OwnerID:     ownerID,
+		Name:        name,
+		Description: nullable(description),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ownersapi.ServiceDto{}, apperr.Unprocessable("owner not found")
+	}
+	if err != nil {
+		return ownersapi.ServiceDto{}, fmt.Errorf("create service: %w", err)
+	}
+	return serviceDto(row), nil
+}
+
+// Update заменяет название и описание неудалённого сервиса, без описания оно становится NULL.
+func (s *Service) Update(ctx context.Context, id uuid.UUID, name, description string) (ownersapi.ServiceDto, error) {
+	row, err := s.q.UpdateService(ctx, sqlc.UpdateServiceParams{
+		ID:          id,
+		Name:        name,
+		Description: nullable(description),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ownersapi.ServiceDto{}, apperr.NotFound("service not found")
+	}
+	if err != nil {
+		return ownersapi.ServiceDto{}, fmt.Errorf("update service: %w", err)
+	}
+	return serviceDto(row), nil
+}
+
+// Delete мягко удаляет неудалённый сервис.
+func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
+	n, err := s.q.RemoveService(ctx, id)
+	if err != nil {
+		return fmt.Errorf("remove service: %w", err)
+	}
+	if n == 0 {
+		return apperr.NotFound("service not found")
+	}
+	return nil
+}
+
+// List возвращает страницу неудалённых сервисов, новые первыми; ownerID == nil — сервисы всех владельцев.
+func (s *Service) List(ctx context.Context, ownerID *uuid.UUID, page, size int32) (ownersapi.ServicePageDto, error) {
+	rows, err := s.q.ListServices(ctx, sqlc.ListServicesParams{
+		OwnerID: ownerID,
+		Skip:    int64(page) * int64(size),
+		Size:    size,
+	})
+	if err != nil {
+		return ownersapi.ServicePageDto{}, fmt.Errorf("list services: %w", err)
+	}
+	total, err := s.q.CountServices(ctx, ownerID)
+	if err != nil {
+		return ownersapi.ServicePageDto{}, fmt.Errorf("count services: %w", err)
+	}
+	items := make([]ownersapi.ServiceDto, len(rows))
+	for i, row := range rows {
+		items[i] = serviceDto(row)
+	}
+	return ownersapi.ServicePageDto{Items: items, Page: page, Size: size, Total: int32(total)}, nil
+}
+
 func serviceDto(row sqlc.OwnersService) ownersapi.ServiceDto {
 	dto := ownersapi.ServiceDto{
 		Id:      row.ID.String(),
@@ -44,4 +109,12 @@ func serviceDto(row sqlc.OwnersService) ownersapi.ServiceDto {
 		dto.Description = *row.Description
 	}
 	return dto
+}
+
+// nullable превращает пустую строку в NULL.
+func nullable(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }

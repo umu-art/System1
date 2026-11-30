@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 
+	ownersapi "s1_owners_api/models"
 	"system1/platform/internal/apperr"
 	"system1/platform/internal/httpx"
 	"system1/platform/s1-channels-gateway/secret"
@@ -39,6 +40,7 @@ type fakeDB struct {
 	pingErr  error
 	connects int
 	disabled []sqlc.DisableChannelParams
+	removed  []uuid.UUID
 	chats    map[uuid.UUID]sqlc.GetDialogChatRow
 	chatErr  error
 }
@@ -107,6 +109,46 @@ func (f *fakeDB) disabledCalls() []sqlc.DisableChannelParams {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.disabled)
+}
+
+// fakeOwners подменяет сервис владельцев: сервисы из removed удалены, err — ответ при сбое.
+type fakeOwners struct {
+	mu      sync.Mutex
+	removed map[uuid.UUID]bool
+	err     error
+}
+
+func (f *fakeOwners) GetService(_ context.Context, id uuid.UUID) (ownersapi.ServiceDto, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return ownersapi.ServiceDto{}, f.err
+	}
+	if f.removed[id] {
+		return ownersapi.ServiceDto{}, apperr.NotFound("service not found")
+	}
+	return ownersapi.ServiceDto{Id: id.String()}, nil
+}
+
+func (f *fakeOwners) set(fn func(f *fakeOwners)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	fn(f)
+}
+
+// remove удаляет канал из активных, как Channel.Delete, и запоминает, какие каналы удалены.
+func (f *fakeDB) remove(_ context.Context, id uuid.UUID) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.removed = append(f.removed, id)
+	f.active = slices.DeleteFunc(f.active, func(r sqlc.ListActiveChannelsRow) bool { return r.ID == id })
+	return nil
+}
+
+func (f *fakeDB) removedCalls() []uuid.UUID {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.removed)
 }
 
 type getUpdatesCall struct {
@@ -212,6 +254,7 @@ type pollersEnv struct {
 	db       *fakeDB
 	tg       *fakePolling
 	handler  *fakeHandler
+	owners   *fakeOwners
 	box      *secret.Box
 	consumer *fakeConsumer
 	reports  *fakeReports
@@ -228,6 +271,7 @@ func newPollersEnv(t *testing.T) *pollersEnv {
 		db:       &fakeDB{locked: true, chats: map[uuid.UUID]sqlc.GetDialogChatRow{}},
 		tg:       newFakePolling(),
 		handler:  &fakeHandler{},
+		owners:   &fakeOwners{removed: map[uuid.UUID]bool{}},
 		box:      box,
 		consumer: newFakeConsumer(),
 		reports:  &fakeReports{},
@@ -237,11 +281,17 @@ func newPollersEnv(t *testing.T) *pollersEnv {
 // channel добавляет активный канал с токеном и возвращает его id и зашифрованный токен.
 func (e *pollersEnv) channel(t *testing.T, token string) (uuid.UUID, []byte) {
 	t.Helper()
+	return e.serviceChannel(t, uuid.New(), token)
+}
+
+// serviceChannel добавляет активный канал сервиса serviceID.
+func (e *pollersEnv) serviceChannel(t *testing.T, serviceID uuid.UUID, token string) (uuid.UUID, []byte) {
+	t.Helper()
 	id := uuid.New()
 	encrypted, err := e.box.Encrypt(token)
 	require.NoError(t, err)
 	e.db.set(func(f *fakeDB) {
-		f.active = append(f.active, sqlc.ListActiveChannelsRow{ID: id, Token: encrypted})
+		f.active = append(f.active, sqlc.ListActiveChannelsRow{ID: id, ServiceID: serviceID, Token: encrypted})
 	})
 	return id, encrypted
 }
@@ -251,7 +301,7 @@ func (e *pollersEnv) run(t *testing.T) {
 	t.Helper()
 	log := slog.New(slog.DiscardHandler)
 	out := service.NewOutbound(e.db, e.tg, e.reports, e.consumer, log, tick)
-	p := service.NewPollers(e.db, e.tg, e.box, e.handler.handle, out, e.db.connect, log, tick, tick)
+	p := service.NewPollers(e.db, e.tg, e.box, e.handler.handle, out, e.owners, e.db.remove, e.db.connect, log, tick, tick)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- p.Run(ctx) }()
@@ -339,6 +389,38 @@ func TestPollersStopRemovedChannel(t *testing.T) {
 
 	require.Eventually(t, func() bool { return env.tg.cancelledWith("token-1") == 1 }, waitFor, tick)
 	require.Never(t, func() bool { return len(env.tg.callsWith("token-1")) > 1 }, quiet, tick)
+}
+
+func TestPollersRemoveChannelsOfRemovedService(t *testing.T) {
+	env := newPollersEnv(t)
+	removedService, liveService := uuid.New(), uuid.New()
+	id1, _ := env.serviceChannel(t, removedService, "token-1")
+	id2, _ := env.serviceChannel(t, removedService, "token-2")
+	env.serviceChannel(t, liveService, "token-3")
+	env.run(t)
+	require.Eventually(t, func() bool {
+		return len(env.tg.callsWith("token-1")) == 1 && len(env.tg.callsWith("token-2")) == 1 && len(env.tg.callsWith("token-3")) == 1
+	}, waitFor, tick)
+
+	env.owners.set(func(f *fakeOwners) { f.removed[removedService] = true })
+
+	require.Eventually(t, func() bool {
+		return env.tg.cancelledWith("token-1") == 1 && env.tg.cancelledWith("token-2") == 1
+	}, waitFor, tick)
+	require.ElementsMatch(t, []uuid.UUID{id1, id2}, env.db.removedCalls())
+	require.Never(t, func() bool { return env.tg.cancelledWith("token-3") > 0 }, quiet, tick)
+}
+
+func TestPollersKeepPollingWhenOwnersFails(t *testing.T) {
+	env := newPollersEnv(t)
+	env.channel(t, "token-1")
+	env.owners.err = errors.New("owners unavailable")
+
+	env.run(t)
+
+	require.Eventually(t, func() bool { return len(env.tg.callsWith("token-1")) == 1 }, waitFor, tick)
+	require.Never(t, func() bool { return env.tg.cancelledWith("token-1") > 0 }, quiet, tick)
+	require.Empty(t, env.db.removedCalls())
 }
 
 func TestPollersRestartWithNewToken(t *testing.T) {

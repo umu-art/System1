@@ -12,6 +12,7 @@ import (
 
 	dialogsapi "s1_dialogs_api/models"
 	"system1/platform/internal/apperr"
+	"system1/platform/internal/testutil"
 	"system1/platform/s1-channels-gateway/service"
 	"system1/platform/s1-channels-gateway/store/sqlc"
 	"system1/platform/s1-channels-gateway/telegram"
@@ -128,7 +129,7 @@ func newInboundEnv() *inboundEnv {
 	channelID, serviceID := uuid.New(), uuid.New()
 	db := &fakeBindings{services: map[uuid.UUID]uuid.UUID{channelID: serviceID}, bindings: map[bindingKey]*sqlc.GetBindingRow{}}
 	dialogs := &fakeInboundDialogs{removed: map[string]bool{}}
-	return &inboundEnv{db: db, dialogs: dialogs, inbound: service.NewInbound(db, dialogs), channelID: channelID, serviceID: serviceID}
+	return &inboundEnv{db: db, dialogs: dialogs, inbound: service.NewInbound(db, dialogs, testutil.DiscardLog()), channelID: channelID, serviceID: serviceID}
 }
 
 func (e *inboundEnv) handle(t *testing.T, u telegram.Update) error {

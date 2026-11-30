@@ -16,6 +16,7 @@ import (
 	"system1/platform/internal/mq"
 	"system1/platform/internal/pg"
 	"system1/platform/s1-channels-gateway/dialogs"
+	"system1/platform/s1-channels-gateway/owners"
 	"system1/platform/s1-channels-gateway/secret"
 	"system1/platform/s1-channels-gateway/service"
 	"system1/platform/s1-channels-gateway/store/sqlc"
@@ -47,13 +48,15 @@ func run() error {
 	}
 	defer pool.Close()
 
-	tg := telegram.New(telegram.APIURL)
-	dc := dialogs.New(cfg.DialogsURL)
+	tg := telegram.New(telegram.APIURL, log)
+	dc := dialogs.New(cfg.DialogsURL, log)
 	rabbit := mq.New(cfg.RabbitMQURL, log, mq.QueueOutbound)
 	q := sqlc.New(pool)
-	e := newServer(cfg, log, pool, tg, dc, box)
+	oc := owners.New(cfg.OwnersURL, log)
+	e := newServer(cfg, log, pool, tg, dc, oc, box)
 	out := service.NewOutbound(q, tg, dc, rabbit, log, service.PollRetry)
-	pollers := service.NewPollers(q, tg, box, service.NewInbound(q, dc).Handle, out, lockConn(pool), log,
+	remove := service.NewChannel(q, tg, dc, oc, box).Delete
+	pollers := service.NewPollers(q, tg, box, service.NewInbound(q, dc, log).Handle, out, oc, remove, lockConn(pool), log,
 		service.PollInterval, service.PollRetry)
 
 	g, ctx := errgroup.WithContext(ctx)

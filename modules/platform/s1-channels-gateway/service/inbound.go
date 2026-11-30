@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 
 	dialogsapi "s1_dialogs_api/models"
 	"system1/platform/internal/apperr"
+	"system1/platform/internal/logx"
 	"system1/platform/s1-channels-gateway/store/sqlc"
 	"system1/platform/s1-channels-gateway/telegram"
 )
@@ -25,21 +27,25 @@ const maxLanguageLen = 10
 type Inbound struct {
 	q       sqlc.Querier
 	dialogs Dialogs
+	log     *slog.Logger
 }
 
-func NewInbound(q sqlc.Querier, dialogs Dialogs) *Inbound {
-	return &Inbound{q: q, dialogs: dialogs}
+func NewInbound(q sqlc.Querier, dialogs Dialogs, log *slog.Logger) *Inbound {
+	return &Inbound{q: q, dialogs: dialogs, log: log}
 }
 
 // Handle сохраняет текстовое сообщение из личного чата и пропускает остальные события.
 // Каждый шаг дописывает в связь только недостающее, поэтому повтор после ошибки продолжает с места остановки.
 func (s *Inbound) Handle(ctx context.Context, channelID uuid.UUID, u telegram.Update) error {
+	s.log.DebugContext(ctx, logx.EventInboundReceived)
 	m := u.Message
 	if !supported(m) {
+		s.ignored(ctx, "unsupported update")
 		return nil
 	}
 	channel, err := s.q.GetChannel(ctx, channelID)
 	if errors.Is(err, pgx.ErrNoRows) {
+		s.ignored(ctx, "channel not found")
 		return nil
 	}
 	if err != nil {
@@ -53,10 +59,12 @@ func (s *Inbound) Handle(ctx context.Context, channelID uuid.UUID, u telegram.Up
 	if err != nil {
 		return err
 	}
+	ctx = logx.With(ctx, slog.String("client.id", clientID.String()))
 	dialogID, err := s.dialog(ctx, b, clientID, channel.ServiceID)
 	if err != nil {
 		return err
 	}
+	ctx = logx.With(ctx, slog.String("dialog.id", dialogID.String()))
 	err = s.save(ctx, dialogID, clientID, m)
 	if ae, ok := apperr.As(err); !ok || ae.Kind != apperr.KindNotFound {
 		return err
@@ -70,7 +78,12 @@ func (s *Inbound) Handle(ctx context.Context, channelID uuid.UUID, u telegram.Up
 	if err != nil {
 		return err
 	}
+	ctx = logx.With(ctx, slog.String("dialog.id", dialogID.String()))
 	return s.save(ctx, dialogID, clientID, m)
+}
+
+func (s *Inbound) ignored(ctx context.Context, reason string) {
+	s.log.DebugContext(ctx, logx.EventInboundIgnored, slog.String("reason", reason))
 }
 
 // binding находит связь пользователя в чате с клиентом и диалогом, при первом сообщении создаёт пустую.

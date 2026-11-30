@@ -13,6 +13,7 @@ import (
 
 	dialogsapi "s1_dialogs_api/models"
 	"system1/platform/internal/apperr"
+	"system1/platform/internal/logx"
 	"system1/platform/internal/mq"
 	"system1/platform/internal/pg"
 	"system1/platform/s1-dialogs/store/sqlc"
@@ -55,6 +56,16 @@ func (s *Message) Create(ctx context.Context, in MessageInput) (dialogsapi.Messa
 	if err != nil {
 		return dialogsapi.MessageDto{}, err
 	}
+	attrs := []slog.Attr{
+		slog.String("messaging.message.id", msg.ID.String()),
+		slog.String("dialog.id", msg.DialogID.String()),
+		slog.String("message.direction", msg.Direction),
+		slog.Bool("message.duplicate", !created),
+	}
+	if msg.ClientID != nil {
+		attrs = append(attrs, slog.String("client.id", msg.ClientID.String()))
+	}
+	s.log.LogAttrs(ctx, slog.LevelDebug, logx.EventMessageCreated, attrs...)
 	if created {
 		s.publish(ctx, msg)
 	}
@@ -136,8 +147,10 @@ func (s *Message) Take(ctx context.Context, id uuid.UUID) (dialogsapi.MessageDto
 		return dialogsapi.MessageDto{}, err
 	}
 	if skipped {
+		s.log.DebugContext(ctx, logx.EventMessageProcessed, slog.String("messaging.message.id", id.String()), slog.String("reason", "client not served"))
 		return dialogsapi.MessageDto{}, apperr.Conflict("service does not serve this client")
 	}
+	s.log.DebugContext(ctx, logx.EventMessageTaken, slog.String("messaging.message.id", id.String()))
 	return messageDto(msg), nil
 }
 
@@ -188,6 +201,7 @@ func (s *Message) MarkProcessed(ctx context.Context, id uuid.UUID) error {
 	if n == 0 {
 		return apperr.NotFound("message not found")
 	}
+	s.log.DebugContext(ctx, logx.EventMessageProcessed, slog.String("messaging.message.id", id.String()))
 	return nil
 }
 
@@ -204,6 +218,10 @@ func (s *Message) ReportDelivery(ctx context.Context, id uuid.UUID, result dialo
 	if n == 0 {
 		return apperr.NotFound("message not found")
 	}
+	s.log.DebugContext(ctx, logx.EventDeliveryUpdated,
+		slog.String("messaging.message.id", id.String()),
+		slog.String("message.delivery.result", string(result)),
+	)
 	return nil
 }
 
@@ -227,7 +245,7 @@ func (s *Message) publish(ctx context.Context, msg sqlc.DialogsMessage) {
 	if err == nil {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), publishTimeout)
 		defer cancel()
-		err = s.publisher.Publish(ctx, queue, b)
+		err = s.publisher.Publish(ctx, queue, msg.ID.String(), b)
 	}
 	if err != nil {
 		s.log.WarnContext(ctx, "publish message failed",

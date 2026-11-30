@@ -11,6 +11,7 @@ const (
 	KindForbidden
 	KindNotFound
 	KindConflict
+	KindUnprocessable
 	KindLocked
 	KindNotImplemented
 )
@@ -56,6 +57,11 @@ func NotFound(message string) error {
 
 func Conflict(message string) error {
 	return &Error{Kind: KindConflict, Message: message}
+}
+
+// Unprocessable — запрос корректен, но ссылается на сущность, которой нет.
+func Unprocessable(message string) error {
+	return &Error{Kind: KindUnprocessable, Message: message}
 }
 
 func Locked(message string) error {

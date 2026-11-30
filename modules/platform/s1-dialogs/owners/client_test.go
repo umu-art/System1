@@ -11,6 +11,7 @@ import (
 
 	ownersapi "s1_owners_api/models"
 	"system1/platform/internal/apperr"
+	"system1/platform/internal/testutil"
 )
 
 func TestGetService(t *testing.T) {
@@ -22,7 +23,7 @@ func TestGetService(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	got, err := New(srv.URL+"/").GetService(t.Context(), id)
+	got, err := New(srv.URL+"/", testutil.DiscardLog()).GetService(t.Context(), id)
 
 	require.NoError(t, err)
 	require.Equal(t, id.String(), got.Id)
@@ -45,7 +46,7 @@ func TestGetServiceErrors(t *testing.T) {
 			}))
 			t.Cleanup(srv.Close)
 
-			_, err := New(srv.URL).GetService(t.Context(), uuid.New())
+			_, err := New(srv.URL, testutil.DiscardLog()).GetService(t.Context(), uuid.New())
 
 			require.Error(t, err)
 			ae, ok := apperr.As(err)

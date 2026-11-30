@@ -50,3 +50,12 @@ func MapErr(err error) error {
 	}
 	return err
 }
+
+// UniqueViolation возвращает имя нарушенного ограничения уникальности, если err — такая ошибка.
+func UniqueViolation(err error) (string, bool) {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == codeUniqueViolation {
+		return pgErr.ConstraintName, true
+	}
+	return "", false
+}
