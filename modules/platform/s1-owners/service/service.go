@@ -49,6 +49,22 @@ func (s *Service) Create(ctx context.Context, ownerID uuid.UUID, name, descripti
 	return serviceDto(row), nil
 }
 
+// Update заменяет название и описание неудалённого сервиса, без описания оно становится NULL.
+func (s *Service) Update(ctx context.Context, id uuid.UUID, name, description string) (ownersapi.ServiceDto, error) {
+	row, err := s.q.UpdateService(ctx, sqlc.UpdateServiceParams{
+		ID:          id,
+		Name:        name,
+		Description: nullable(description),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ownersapi.ServiceDto{}, apperr.NotFound("service not found")
+	}
+	if err != nil {
+		return ownersapi.ServiceDto{}, fmt.Errorf("update service: %w", err)
+	}
+	return serviceDto(row), nil
+}
+
 func serviceDto(row sqlc.OwnersService) ownersapi.ServiceDto {
 	dto := ownersapi.ServiceDto{
 		Id:      row.ID.String(),

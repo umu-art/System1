@@ -14,3 +14,12 @@ where exists (select 1
                 and not removed
               for share)
 returning *;
+
+-- name: UpdateService :one
+update owners.services
+set name        = @name,
+    description = sqlc.narg(description),
+    updated     = now()
+where id = @id
+  and not removed
+returning *;

@@ -33,6 +33,7 @@ type fakeQueries struct {
 	id     uuid.UUID
 	calls  int
 	create *sqlc.CreateServiceParams
+	update *sqlc.UpdateServiceParams
 }
 
 func (f *fakeQueries) GetService(_ context.Context, id uuid.UUID) (sqlc.OwnersService, error) {
@@ -54,6 +55,18 @@ func (f *fakeQueries) CreateService(_ context.Context, arg sqlc.CreateServicePar
 		Name:        arg.Name,
 		Description: arg.Description,
 	}, nil
+}
+
+func (f *fakeQueries) UpdateService(_ context.Context, arg sqlc.UpdateServiceParams) (sqlc.OwnersService, error) {
+	f.calls++
+	f.update = &arg
+	if f.err != nil {
+		return sqlc.OwnersService{}, f.err
+	}
+	row := f.row
+	row.Name = arg.Name
+	row.Description = arg.Description
+	return row, nil
 }
 
 func setupService(q *fakeQueries) *echo.Echo {
@@ -199,6 +212,73 @@ func TestCreateServiceDBError(t *testing.T) {
 	req := ownersapi.CreateServiceRequest{OwnerId: uuid.NewString(), Name: "Дед Мороз"}
 
 	rec := testutil.Do(t, setupService(q), http.MethodPost, servicePath, req)
+
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+	require.NotContains(t, rec.Body.String(), "connection refused")
+}
+
+func TestUpdateService(t *testing.T) {
+	description := "Старое описание"
+	q := &fakeQueries{row: sqlc.OwnersService{ID: uuid.New(), OwnerID: uuid.New(), Name: "Сервис", Description: &description}}
+	req := ownersapi.UpdateServiceRequest{Id: q.row.ID.String(), Name: " Дед Мороз ", Description: " Поздравления "}
+
+	rec := testutil.Do(t, setupService(q), http.MethodPut, servicePath, req)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	newDescription := "Поздравления"
+	require.Equal(t, sqlc.UpdateServiceParams{ID: q.row.ID, Name: "Дед Мороз", Description: &newDescription}, *q.update)
+	require.Equal(t, ownersapi.ServiceDto{
+		Id:          q.row.ID.String(),
+		OwnerId:     q.row.OwnerID.String(),
+		Name:        "Дед Мороз",
+		Description: "Поздравления",
+	}, testutil.DecodeJSON[ownersapi.ServiceDto](t, rec))
+}
+
+func TestUpdateServiceClearsDescription(t *testing.T) {
+	description := "Старое описание"
+	q := &fakeQueries{row: sqlc.OwnersService{ID: uuid.New(), OwnerID: uuid.New(), Name: "Сервис", Description: &description}}
+	req := ownersapi.UpdateServiceRequest{Id: q.row.ID.String(), Name: "Сервис"}
+
+	rec := testutil.Do(t, setupService(q), http.MethodPut, servicePath, req)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Nil(t, q.update.Description)
+	require.NotContains(t, rec.Body.String(), "description")
+}
+
+func TestUpdateServiceInvalid(t *testing.T) {
+	for name, req := range map[string]ownersapi.UpdateServiceRequest{
+		"missing id": {Name: "Дед Мороз"},
+		"bad id":     {Id: "abc", Name: "Дед Мороз"},
+		"blank name": {Id: uuid.NewString(), Name: "  "},
+		"long name":  {Id: uuid.NewString(), Name: strings.Repeat("я", 1025)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			q := &fakeQueries{}
+
+			rec := testutil.Do(t, setupService(q), http.MethodPut, servicePath, req)
+
+			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			require.Zero(t, q.calls)
+		})
+	}
+}
+
+func TestUpdateServiceNotFound(t *testing.T) {
+	q := &fakeQueries{err: pgx.ErrNoRows}
+	req := ownersapi.UpdateServiceRequest{Id: uuid.NewString(), Name: "Дед Мороз"}
+
+	rec := testutil.Do(t, setupService(q), http.MethodPut, servicePath, req)
+
+	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+}
+
+func TestUpdateServiceDBError(t *testing.T) {
+	q := &fakeQueries{err: errors.New("connection refused")}
+	req := ownersapi.UpdateServiceRequest{Id: uuid.NewString(), Name: "Дед Мороз"}
+
+	rec := testutil.Do(t, setupService(q), http.MethodPut, servicePath, req)
 
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 	require.NotContains(t, rec.Body.String(), "connection refused")

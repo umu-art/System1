@@ -56,8 +56,24 @@ func (h *Service) CreateService(c echo.Context) error {
 	return c.JSON(http.StatusCreated, dto)
 }
 
-func (h *Service) UpdateService(_ echo.Context) error {
-	return apperr.NotImplemented()
+func (h *Service) UpdateService(c echo.Context) error {
+	var req ownersapi.UpdateServiceRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return err
+	}
+	id, err := parseUUID("id", req.Id)
+	if err != nil {
+		return err
+	}
+	name, err := parseServiceName(req.Name)
+	if err != nil {
+		return err
+	}
+	dto, err := h.svc.Update(c.Request().Context(), id, name, strings.TrimSpace(req.Description))
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, dto)
 }
 
 func (h *Service) DeleteService(_ echo.Context) error {
