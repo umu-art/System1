@@ -40,6 +40,9 @@ type fakeOwners struct {
 	removed         int64
 	removedServices []uuid.UUID
 	inTx            bool
+	list            *sqlc.ListOwnersParams
+	rows            []sqlc.ListOwnersRow
+	total           int64
 }
 
 func (f *fakeOwners) CreateOwner(_ context.Context, arg sqlc.CreateOwnerParams) (sqlc.CreateOwnerRow, error) {
@@ -88,6 +91,16 @@ func (f *fakeOwners) RemoveOwnerServices(_ context.Context, ownerID uuid.UUID) e
 	}
 	f.removedServices = append(f.removedServices, ownerID)
 	return nil
+}
+
+func (f *fakeOwners) ListOwners(_ context.Context, arg sqlc.ListOwnersParams) ([]sqlc.ListOwnersRow, error) {
+	f.calls++
+	f.list = &arg
+	return f.rows, f.err
+}
+
+func (f *fakeOwners) CountOwners(context.Context) (int64, error) {
+	return f.total, f.err
 }
 
 // fakeTx выполняет fn сразу на фейке базы и отмечает, что запросы идут внутри транзакции.
@@ -327,4 +340,55 @@ func TestDeleteOwnerDBError(t *testing.T) {
 
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 	require.NotContains(t, rec.Body.String(), "connection refused")
+}
+
+func TestListOwners(t *testing.T) {
+	row := newOwnerRow()
+	q := &fakeOwners{rows: []sqlc.ListOwnersRow{sqlc.ListOwnersRow(row)}, total: 41}
+
+	rec := testutil.Do(t, setupOwner(q), http.MethodGet, ownerPath+"/list?page=2&size=10", nil)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, sqlc.ListOwnersParams{Skip: 20, Size: 10}, *q.list)
+	require.Equal(t, ownersapi.OwnerPageDto{
+		Items: []ownersapi.OwnerDto{{
+			Id:        row.ID.String(),
+			Username:  row.Username,
+			FirstName: row.FirstName,
+			LastName:  row.LastName,
+			Email:     row.Email,
+			Created:   row.Created,
+		}},
+		Page:  2,
+		Size:  10,
+		Total: 41,
+	}, testutil.DecodeJSON[ownersapi.OwnerPageDto](t, rec))
+}
+
+func TestListOwnersDefaults(t *testing.T) {
+	q := &fakeOwners{}
+
+	rec := testutil.Do(t, setupOwner(q), http.MethodGet, ownerPath+"/list", nil)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, sqlc.ListOwnersParams{Skip: 0, Size: 20}, *q.list)
+	require.JSONEq(t, `{"items":[],"page":0,"size":20,"total":0}`, rec.Body.String())
+}
+
+func TestListOwnersInvalid(t *testing.T) {
+	for name, query := range map[string]string{
+		"negative page": "page=-1",
+		"zero size":     "size=0",
+		"big size":      "size=101",
+		"not a number":  "page=abc",
+	} {
+		t.Run(name, func(t *testing.T) {
+			q := &fakeOwners{}
+
+			rec := testutil.Do(t, setupOwner(q), http.MethodGet, ownerPath+"/list?"+query, nil)
+
+			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			require.Zero(t, q.calls)
+		})
+	}
 }

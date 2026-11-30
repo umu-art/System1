@@ -2,6 +2,7 @@ package handler
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"net/mail"
 	"regexp"
@@ -23,6 +24,10 @@ const (
 	minPasswordLen = 8
 	// maxPasswordLen — предел bcrypt: байты после 72-го не учитываются.
 	maxPasswordLen = 72
+
+	defaultPage     = 0
+	defaultPageSize = 20
+	maxPageSize     = 100
 )
 
 var usernamePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{3,32}$`)
@@ -110,8 +115,20 @@ func (h *Owner) DeleteOwner(c echo.Context) error {
 	return c.NoContent(http.StatusNoContent)
 }
 
-func (h *Owner) ListOwners(_ echo.Context) error {
-	return apperr.NotImplemented()
+func (h *Owner) ListOwners(c echo.Context) error {
+	page, err := httpx.QueryInt(c, "page", defaultPage, 0, math.MaxInt32)
+	if err != nil {
+		return err
+	}
+	size, err := httpx.QueryInt(c, "size", defaultPageSize, 1, maxPageSize)
+	if err != nil {
+		return err
+	}
+	dto, err := h.svc.List(c.Request().Context(), page, size)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, dto)
 }
 
 // parseUUID читает обязательное поле тела запроса в формате UUID.

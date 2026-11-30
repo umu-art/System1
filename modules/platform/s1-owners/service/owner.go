@@ -101,6 +101,26 @@ func (s *Owner) Delete(ctx context.Context, id uuid.UUID) error {
 	})
 }
 
+// List возвращает страницу неудалённых владельцев, новые первыми.
+func (s *Owner) List(ctx context.Context, page, size int32) (ownersapi.OwnerPageDto, error) {
+	rows, err := s.q.ListOwners(ctx, sqlc.ListOwnersParams{
+		Skip: int64(page) * int64(size),
+		Size: size,
+	})
+	if err != nil {
+		return ownersapi.OwnerPageDto{}, fmt.Errorf("list owners: %w", err)
+	}
+	total, err := s.q.CountOwners(ctx)
+	if err != nil {
+		return ownersapi.OwnerPageDto{}, fmt.Errorf("count owners: %w", err)
+	}
+	items := make([]ownersapi.OwnerDto, len(rows))
+	for i, row := range rows {
+		items[i] = ownerDto(sqlc.GetOwnerRow(row))
+	}
+	return ownersapi.OwnerPageDto{Items: items, Page: page, Size: size, Total: int32(total)}, nil
+}
+
 func ownerDto(row sqlc.GetOwnerRow) ownersapi.OwnerDto {
 	return ownersapi.OwnerDto{
 		Id:        row.ID.String(),
