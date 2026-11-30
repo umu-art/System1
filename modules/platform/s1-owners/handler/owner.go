@@ -62,8 +62,16 @@ func (h *Owner) CreateOwner(c echo.Context) error {
 	return c.JSON(http.StatusCreated, dto)
 }
 
-func (h *Owner) GetOwner(_ echo.Context) error {
-	return apperr.NotImplemented()
+func (h *Owner) GetOwner(c echo.Context) error {
+	id, err := httpx.QueryUUID(c, "id")
+	if err != nil {
+		return err
+	}
+	dto, err := h.svc.Get(c.Request().Context(), id)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, dto)
 }
 
 func (h *Owner) UpdateOwner(_ echo.Context) error {

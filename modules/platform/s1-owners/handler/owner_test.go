@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/labstack/echo/v4"
 	"github.com/stretchr/testify/require"
@@ -32,6 +33,8 @@ type fakeOwners struct {
 	err    error
 	calls  int
 	create *sqlc.CreateOwnerParams
+	row    sqlc.GetOwnerRow
+	id     uuid.UUID
 }
 
 func (f *fakeOwners) CreateOwner(_ context.Context, arg sqlc.CreateOwnerParams) (sqlc.CreateOwnerRow, error) {
@@ -48,6 +51,12 @@ func (f *fakeOwners) CreateOwner(_ context.Context, arg sqlc.CreateOwnerParams) 
 		LastName:  arg.LastName,
 		Email:     arg.Email,
 	}, nil
+}
+
+func (f *fakeOwners) GetOwner(_ context.Context, id uuid.UUID) (sqlc.GetOwnerRow, error) {
+	f.calls++
+	f.id = id
+	return f.row, f.err
 }
 
 func setupOwner(q *fakeOwners) *echo.Echo {
@@ -135,6 +144,67 @@ func TestCreateOwnerDBError(t *testing.T) {
 	q := &fakeOwners{err: errors.New("connection refused")}
 
 	rec := testutil.Do(t, setupOwner(q), http.MethodPost, ownerPath, newOwnerRequest())
+
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+	require.NotContains(t, rec.Body.String(), "connection refused")
+}
+
+func newOwnerRow() sqlc.GetOwnerRow {
+	return sqlc.GetOwnerRow{
+		ID:        uuid.New(),
+		Created:   time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC),
+		Username:  "ded_moroz",
+		FirstName: "Иван",
+		LastName:  "Петров",
+		Email:     "ivan@example.com",
+	}
+}
+
+func TestGetOwner(t *testing.T) {
+	q := &fakeOwners{row: newOwnerRow()}
+
+	rec := testutil.Do(t, setupOwner(q), http.MethodGet, ownerPath+"?id="+q.row.ID.String(), nil)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, q.row.ID, q.id)
+	require.Equal(t, ownersapi.OwnerDto{
+		Id:        q.row.ID.String(),
+		Username:  q.row.Username,
+		FirstName: q.row.FirstName,
+		LastName:  q.row.LastName,
+		Email:     q.row.Email,
+		Created:   q.row.Created,
+	}, testutil.DecodeJSON[ownersapi.OwnerDto](t, rec))
+}
+
+func TestGetOwnerNotFound(t *testing.T) {
+	q := &fakeOwners{err: pgx.ErrNoRows}
+
+	rec := testutil.Do(t, setupOwner(q), http.MethodGet, ownerPath+"?id="+uuid.NewString(), nil)
+
+	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+}
+
+func TestGetOwnerInvalidID(t *testing.T) {
+	for name, id := range map[string]string{
+		"missing":  "",
+		"not uuid": "abc",
+	} {
+		t.Run(name, func(t *testing.T) {
+			q := &fakeOwners{}
+
+			rec := testutil.Do(t, setupOwner(q), http.MethodGet, ownerPath+"?id="+id, nil)
+
+			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			require.Zero(t, q.calls)
+		})
+	}
+}
+
+func TestGetOwnerDBError(t *testing.T) {
+	q := &fakeOwners{err: errors.New("connection refused")}
+
+	rec := testutil.Do(t, setupOwner(q), http.MethodGet, ownerPath+"?id="+uuid.NewString(), nil)
 
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 	require.NotContains(t, rec.Body.String(), "connection refused")

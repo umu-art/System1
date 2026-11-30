@@ -2,7 +2,11 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"golang.org/x/crypto/bcrypt"
 
@@ -52,10 +56,22 @@ func (s *Owner) Create(ctx context.Context, req ownersapi.CreateOwnerRequest) (o
 	if err != nil {
 		return ownersapi.OwnerDto{}, fmt.Errorf("create owner: %w", pg.MapErr(err))
 	}
+	return ownerDto(sqlc.GetOwnerRow(row)), nil
+}
+
+// Get возвращает неудалённого владельца.
+func (s *Owner) Get(ctx context.Context, id uuid.UUID) (ownersapi.OwnerDto, error) {
+	row, err := s.q.GetOwner(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ownersapi.OwnerDto{}, apperr.NotFound("owner not found")
+	}
+	if err != nil {
+		return ownersapi.OwnerDto{}, fmt.Errorf("get owner: %w", err)
+	}
 	return ownerDto(row), nil
 }
 
-func ownerDto(row sqlc.CreateOwnerRow) ownersapi.OwnerDto {
+func ownerDto(row sqlc.GetOwnerRow) ownersapi.OwnerDto {
 	return ownersapi.OwnerDto{
 		Id:        row.ID.String(),
 		Username:  row.Username,
