@@ -25,11 +25,12 @@ const (
 )
 
 type Owner struct {
-	q sqlc.Querier
+	tx Tx
+	q  sqlc.Querier
 }
 
-func NewOwner(q sqlc.Querier) *Owner {
-	return &Owner{q: q}
+func NewOwner(tx Tx, q sqlc.Querier) *Owner {
+	return &Owner{tx: tx, q: q}
 }
 
 // Create регистрирует владельца, пароль сохраняется только в виде хэша.
@@ -81,6 +82,23 @@ func (s *Owner) Update(ctx context.Context, id uuid.UUID, firstName, lastName st
 		return ownersapi.OwnerDto{}, fmt.Errorf("update owner: %w", err)
 	}
 	return ownerDto(sqlc.GetOwnerRow(row)), nil
+}
+
+// Delete в одной транзакции мягко удаляет владельца и все его сервисы.
+func (s *Owner) Delete(ctx context.Context, id uuid.UUID) error {
+	return s.tx(ctx, func(q sqlc.Querier) error {
+		n, err := q.RemoveOwner(ctx, id)
+		if err != nil {
+			return fmt.Errorf("remove owner: %w", err)
+		}
+		if n == 0 {
+			return apperr.NotFound("owner not found")
+		}
+		if err := q.RemoveOwnerServices(ctx, id); err != nil {
+			return fmt.Errorf("remove owner services: %w", err)
+		}
+		return nil
+	})
 }
 
 func ownerDto(row sqlc.GetOwnerRow) ownersapi.OwnerDto {

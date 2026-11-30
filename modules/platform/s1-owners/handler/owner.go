@@ -99,8 +99,15 @@ func (h *Owner) UpdateOwner(c echo.Context) error {
 	return c.JSON(http.StatusOK, dto)
 }
 
-func (h *Owner) DeleteOwner(_ echo.Context) error {
-	return apperr.NotImplemented()
+func (h *Owner) DeleteOwner(c echo.Context) error {
+	id, err := httpx.QueryUUID(c, "id")
+	if err != nil {
+		return err
+	}
+	if err := h.svc.Delete(c.Request().Context(), id); err != nil {
+		return err
+	}
+	return c.NoContent(http.StatusNoContent)
 }
 
 func (h *Owner) ListOwners(_ echo.Context) error {

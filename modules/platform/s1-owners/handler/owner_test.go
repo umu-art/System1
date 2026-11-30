@@ -36,6 +36,10 @@ type fakeOwners struct {
 	row    sqlc.GetOwnerRow
 	id     uuid.UUID
 	update *sqlc.UpdateOwnerParams
+	// removed — сколько владельцев «удаляет» RemoveOwner.
+	removed         int64
+	removedServices []uuid.UUID
+	inTx            bool
 }
 
 func (f *fakeOwners) CreateOwner(_ context.Context, arg sqlc.CreateOwnerParams) (sqlc.CreateOwnerRow, error) {
@@ -72,9 +76,32 @@ func (f *fakeOwners) UpdateOwner(_ context.Context, arg sqlc.UpdateOwnerParams) 
 	return sqlc.UpdateOwnerRow(row), nil
 }
 
+func (f *fakeOwners) RemoveOwner(_ context.Context, id uuid.UUID) (int64, error) {
+	f.calls++
+	f.id = id
+	return f.removed, f.err
+}
+
+func (f *fakeOwners) RemoveOwnerServices(_ context.Context, ownerID uuid.UUID) error {
+	if !f.inTx {
+		return errors.New("remove services outside transaction")
+	}
+	f.removedServices = append(f.removedServices, ownerID)
+	return nil
+}
+
+// fakeTx выполняет fn сразу на фейке базы и отмечает, что запросы идут внутри транзакции.
+func fakeTx(q *fakeOwners) service.Tx {
+	return func(_ context.Context, fn func(q sqlc.Querier) error) error {
+		q.inTx = true
+		defer func() { q.inTx = false }()
+		return fn(q)
+	}
+}
+
 func setupOwner(q *fakeOwners) *echo.Echo {
 	e := httpx.New(slog.New(slog.DiscardHandler))
-	ownersroutes.RouteOwnerAPI(e, handler.NewOwner(service.NewOwner(q)))
+	ownersroutes.RouteOwnerAPI(e, handler.NewOwner(service.NewOwner(fakeTx(q), q)))
 	return e
 }
 
@@ -262,4 +289,42 @@ func TestUpdateOwnerNotFound(t *testing.T) {
 	rec := testutil.Do(t, setupOwner(q), http.MethodPut, ownerPath, req)
 
 	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+}
+
+func TestDeleteOwner(t *testing.T) {
+	q := &fakeOwners{removed: 1}
+	id := uuid.New()
+
+	rec := testutil.Do(t, setupOwner(q), http.MethodDelete, ownerPath+"?id="+id.String(), nil)
+
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	require.Equal(t, id, q.id)
+	require.Equal(t, []uuid.UUID{id}, q.removedServices)
+}
+
+func TestDeleteOwnerNotFound(t *testing.T) {
+	q := &fakeOwners{removed: 0}
+
+	rec := testutil.Do(t, setupOwner(q), http.MethodDelete, ownerPath+"?id="+uuid.NewString(), nil)
+
+	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+	require.Empty(t, q.removedServices)
+}
+
+func TestDeleteOwnerInvalidID(t *testing.T) {
+	q := &fakeOwners{}
+
+	rec := testutil.Do(t, setupOwner(q), http.MethodDelete, ownerPath+"?id=abc", nil)
+
+	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	require.Zero(t, q.calls)
+}
+
+func TestDeleteOwnerDBError(t *testing.T) {
+	q := &fakeOwners{err: errors.New("connection refused")}
+
+	rec := testutil.Do(t, setupOwner(q), http.MethodDelete, ownerPath+"?id="+uuid.NewString(), nil)
+
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+	require.NotContains(t, rec.Body.String(), "connection refused")
 }
