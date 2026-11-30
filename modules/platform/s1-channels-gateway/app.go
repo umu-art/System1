@@ -52,9 +52,11 @@ func run() error {
 	dc := dialogs.New(cfg.DialogsURL, log)
 	rabbit := mq.New(cfg.RabbitMQURL, log, mq.QueueOutbound)
 	q := sqlc.New(pool)
-	e := newServer(cfg, log, pool, tg, dc, owners.New(cfg.OwnersURL, log), box)
+	oc := owners.New(cfg.OwnersURL, log)
+	e := newServer(cfg, log, pool, tg, dc, oc, box)
 	out := service.NewOutbound(q, tg, dc, rabbit, log, service.PollRetry)
-	pollers := service.NewPollers(q, tg, box, service.NewInbound(q, dc, log).Handle, out, lockConn(pool), log,
+	remove := service.NewChannel(q, tg, dc, oc, box).Delete
+	pollers := service.NewPollers(q, tg, box, service.NewInbound(q, dc, log).Handle, out, oc, remove, lockConn(pool), log,
 		service.PollInterval, service.PollRetry)
 
 	g, ctx := errgroup.WithContext(ctx)

@@ -85,7 +85,7 @@ where id = @id
   and not removed;
 
 -- name: ListActiveChannels :many
-select id, token
+select id, service_id, token
 from channels_gateway.channels
 where status = 'active'
   and not removed

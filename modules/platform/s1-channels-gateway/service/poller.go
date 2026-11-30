@@ -33,21 +33,27 @@ type Connect func(ctx context.Context) (sqlc.Querier, func(), error)
 // HandleUpdate обрабатывает одно событие канала.
 type HandleUpdate func(ctx context.Context, channelID uuid.UUID, update telegram.Update) error
 
+// RemoveChannel удаляет канал вместе с его диалогами, повторный вызов безопасен.
+type RemoveChannel func(ctx context.Context, id uuid.UUID) error
+
 // Pollers, пока этот экземпляр держит блокировку ведущего, опрашивает Telegram по всем активным каналам и отправляет через них ответы.
+// Каналы удалённых сервисов Pollers удаляет.
 type Pollers struct {
 	q        sqlc.Querier
 	tg       Telegram
 	box      *secret.Box
 	handle   HandleUpdate
 	out      *Outbound
+	owners   Owners
+	remove   RemoveChannel
 	connect  Connect
 	log      *slog.Logger
 	interval time.Duration
 	retry    time.Duration
 }
 
-func NewPollers(q sqlc.Querier, tg Telegram, box *secret.Box, handle HandleUpdate, out *Outbound, connect Connect, log *slog.Logger, interval, retry time.Duration) *Pollers {
-	return &Pollers{q: q, tg: tg, box: box, handle: handle, out: out, connect: connect, log: log, interval: interval, retry: retry}
+func NewPollers(q sqlc.Querier, tg Telegram, box *secret.Box, handle HandleUpdate, out *Outbound, owners Owners, remove RemoveChannel, connect Connect, log *slog.Logger, interval, retry time.Duration) *Pollers {
+	return &Pollers{q: q, tg: tg, box: box, handle: handle, out: out, owners: owners, remove: remove, connect: connect, log: log, interval: interval, retry: retry}
 }
 
 // poll — запущенные опрос и отправка ответов одного канала.
@@ -178,6 +184,7 @@ func (p *Pollers) reconcile(ctx context.Context, ch *channels) error {
 	if err != nil {
 		return fmt.Errorf("list active channels: %w", err)
 	}
+	rows = p.dropRemovedServices(ctx, rows)
 	active := make(map[uuid.UUID][]byte, len(rows))
 	for _, row := range rows {
 		active[row.ID] = row.Token
@@ -203,6 +210,36 @@ func (p *Pollers) reconcile(ctx context.Context, ch *channels) error {
 		running[id] = p.start(ctx, id, encrypted, token)
 	}
 	return nil
+}
+
+// dropRemovedServices удаляет каналы удалённых сервисов и возвращает остальные.
+// Пока сервис владельцев отвечает ошибкой, каналы остаются: его сбой не должен останавливать опрос.
+func (p *Pollers) dropRemovedServices(ctx context.Context, rows []sqlc.ListActiveChannelsRow) []sqlc.ListActiveChannelsRow {
+	removed := map[uuid.UUID]bool{}
+	kept := rows[:0]
+	for _, row := range rows {
+		gone, checked := removed[row.ServiceID]
+		if !checked {
+			_, err := p.owners.GetService(ctx, row.ServiceID)
+			ae, ok := apperr.As(err)
+			gone = ok && ae.Kind == apperr.KindNotFound
+			if err != nil && !gone && ctx.Err() == nil {
+				p.log.Warn("get service failed", slog.String("service.id", row.ServiceID.String()), slog.String("exception.message", err.Error()))
+			}
+			removed[row.ServiceID] = gone
+		}
+		if !gone {
+			kept = append(kept, row)
+			continue
+		}
+		log := p.log.With(slog.String("channel.id", row.ID.String()), slog.String("service.id", row.ServiceID.String()))
+		if err := p.remove(ctx, row.ID); err != nil {
+			log.Warn("remove channel failed", slog.String("exception.message", err.Error()))
+			continue
+		}
+		log.Info("channel removed: service removed")
+	}
+	return kept
 }
 
 func (p *Pollers) start(ctx context.Context, id uuid.UUID, encrypted []byte, token string) *poll {
