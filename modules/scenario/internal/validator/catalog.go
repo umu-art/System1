@@ -1,7 +1,6 @@
 package validator
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -13,8 +12,9 @@ import (
 )
 
 type Catalog struct {
-	dto     models.WorkflowBlockCatalogDto
-	schemas map[string]*jsonschema.Schema
+	dto      models.WorkflowBlockCatalogDto
+	manifest models.WorkflowManifestDto
+	schemas  map[string]*jsonschema.Schema
 }
 
 func LoadCatalog(path string) (*Catalog, error) {
@@ -54,6 +54,10 @@ func LoadCatalog(path string) (*Catalog, error) {
 		if err != nil {
 			return nil, fmt.Errorf("decode schema for %s: %w", entry.Type, err)
 		}
+		descriptor, ok := schema.(map[string]any)
+		if !ok || entry.Description == "" {
+			return nil, fmt.Errorf("incomplete descriptor for %s", entry.Type)
+		}
 		if err := compiler.AddResource("metadata.json", schema); err != nil {
 			return nil, fmt.Errorf("load schema for %s: %w", entry.Type, err)
 		}
@@ -63,6 +67,9 @@ func LoadCatalog(path string) (*Catalog, error) {
 		}
 
 		catalog.schemas[entry.Type] = compiled
+		catalog.manifest.BlockTypes = append(catalog.manifest.BlockTypes, models.WorkflowManifestTypeDto{
+			Type: entry.Type, Description: entry.Description, Schema: descriptor,
+		})
 		catalog.dto.BlockTypes = append(catalog.dto.BlockTypes, models.WorkflowBlockTypeDto{
 			Type: entry.Type, Description: entry.Description, Schema: entry.Schema,
 		})
@@ -78,31 +85,28 @@ func (c *Catalog) validate(block models.WorkflowBlockDto) error {
 	case !ok:
 		return fmt.Errorf("block %q has unknown type %q", block.Id, block.Type)
 	}
-	metadata, err := jsonschema.UnmarshalJSON(strings.NewReader(block.Metadata))
-	if err != nil || !json.Valid([]byte(block.Metadata)) {
-		return fmt.Errorf("block %q metadata is invalid JSON", block.Id)
+	if block.Metadata == nil {
+		return fmt.Errorf("block %q requires a metadata object", block.Id)
 	}
-	if err := schema.Validate(metadata); err != nil {
+	if err := schema.Validate(block.Metadata); err != nil {
 		return fmt.Errorf("block %q metadata: %w", block.Id, err)
 	}
 	return nil
 }
 
-func transitions(metadata string) ([]string, error) {
-	var fields struct {
-		Next        string
-		OnError     string
-		Default     string
-		OnSucceeded string
-		OnCanceled  string
-		Cases       []struct{ Next string }
+func transitions(metadata map[string]any) []string {
+	var targets []string
+	for _, key := range []string{"next", "onError", "default", "onSucceeded", "onCanceled"} {
+		if target, ok := metadata[key].(string); ok {
+			targets = append(targets, target)
+		}
 	}
-	if err := json.Unmarshal([]byte(metadata), &fields); err != nil {
-		return nil, err
+	cases, _ := metadata["cases"].([]any)
+	for _, item := range cases {
+		branch, _ := item.(map[string]any)
+		if target, ok := branch["next"].(string); ok {
+			targets = append(targets, target)
+		}
 	}
-	targets := []string{fields.Next, fields.OnError, fields.Default, fields.OnSucceeded, fields.OnCanceled}
-	for _, candidate := range fields.Cases {
-		targets = append(targets, candidate.Next)
-	}
-	return targets, nil
+	return targets
 }

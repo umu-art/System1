@@ -1,11 +1,11 @@
-sources: "s1-workflow.yaml"
-target: s1-workflow-api
+sources: "s1-workflow-engine.yaml"
+target: s1-workflow-engine-api
 generatorName: go-echo-server
 templateDir: config/go-echo-server-templates
 
 additionalProperties:
   serverPort: '80'
-  packageName: 's1_workflow_api'
+  packageName: 's1_workflow_engine_api'
 
 globalProperties:
   apis: ''

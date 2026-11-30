@@ -17,7 +17,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	dialogsapi "s1_dialogs_api/models"
-	"s1_workflow_api/models"
+	"s1_workflow_engine_api/models"
 )
 
 const (
@@ -98,6 +98,9 @@ func (m *Messaging) consume(ctx context.Context) error {
 	if err := channel.Qos(1, 0, false); err != nil {
 		return err
 	}
+	if err := channel.Confirm(false); err != nil {
+		return err
+	}
 	deliveries, err := channel.Consume(inboundQueue, "", false, false, false, false, nil)
 	if err != nil {
 		return err
@@ -118,16 +121,34 @@ func (m *Messaging) consume(ctx context.Context) error {
 			} else if err := m.receiveMessage(ctx, id); err != nil {
 				slog.Warn("workflow inbound message will be retried", "message_id", id, "error", err)
 				pause(ctx, retryDelay)
-				if err := delivery.Nack(false, true); err != nil {
+				if ctx.Err() != nil {
+					return nil
+				}
+				if err := retryInbound(ctx, channel, delivery.Body); err != nil {
 					return err
 				}
-				continue
 			}
 			if err := delivery.Ack(false); err != nil {
 				return err
 			}
 		}
 	}
+}
+
+// RabbitMQ может вернуть nack в начало очереди: при HTTP 423 сначала должна пройти более ранняя реплика.
+func retryInbound(ctx context.Context, channel *amqp.Channel, body []byte) error {
+	confirm, err := channel.PublishWithDeferredConfirmWithContext(ctx, "", inboundQueue, false, false, amqp.Publishing{
+		ContentType: "application/json", DeliveryMode: amqp.Persistent, Body: body,
+	})
+	if err != nil {
+		return err
+	}
+	if ok, err := confirm.WaitContext(ctx); err != nil {
+		return err
+	} else if !ok {
+		return errors.New("RabbitMQ did not confirm the workflow retry")
+	}
+	return nil
 }
 
 func (m *Messaging) receiveMessage(ctx context.Context, id uuid.UUID) error {
@@ -168,30 +189,14 @@ func (m *Messaging) applyMessage(ctx context.Context, message dialogsapi.Message
 		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
-		current, err := scanRun(tx.QueryRow(ctx, `SELECT `+runColumns+`
-			FROM workflow.runs r JOIN owners.services s ON s.id = r.service_id
-			CROSS JOIN LATERAL (SELECT r.snapshot -> r.current_block_id AS block) b
-			WHERE r.dialog_id = $1 AND r.client_id = $2 AND r.status = 'waiting_message' AND NOT s.removed
-			  AND (b.block ->> 'type' = 'wait_message'
-			       OR (b.block ->> 'type' = 'command' AND b.block -> 'metadata' ->> 'command' = $3))
-			ORDER BY (b.block ->> 'type' = 'command') DESC,
-				COALESCE((b.block -> 'metadata' ->> 'priority')::numeric, 0) DESC,
-				COALESCE(r.updated, r.created) DESC, r.id
-			LIMIT 1 FOR UPDATE OF r`, message.DialogId, message.ClientId, message.Text))
-		if errors.Is(err, pgx.ErrNoRows) {
+		current, err := routeMessage(ctx, tx, message, eventID)
+		if errors.Is(err, pgx.ErrNoRows) || current == nil && err == nil {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		sent := len(current.Data.Messages)
-		if err := current.accept(models.WorkflowRunEventRequest{EventId: eventID, Text: message.Text}); err != nil {
-			return err
-		}
-		err = saveProgress(ctx, tx, current, sent, nil)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
+		_, err = tx.Exec(ctx, "UPDATE workflow.inbound_messages SET run_id = $2 WHERE id = $1", message.Id, current.ID)
 		return err
 	})
 }
@@ -202,7 +207,7 @@ func enqueueReplies(ctx context.Context, tx pgx.Tx, current *run, sent int) erro
 	}
 	texts := make([]string, 0, len(current.Data.Messages)-sent)
 	for _, message := range current.Data.Messages[sent:] {
-		texts = append(texts, message["text"].(string))
+		texts = append(texts, message.Text)
 	}
 	_, err := tx.Exec(ctx, `
 		INSERT INTO workflow.outbound_messages (run_id, sequence, text)
@@ -228,7 +233,7 @@ func (m *Messaging) sendReply(ctx context.Context) (bool, error) {
 				WHERE earlier.run_id = o.run_id AND earlier.sequence < o.sequence
 			)
 			ORDER BY o.next_attempt, o.run_id, o.sequence
-			LIMIT 1 FOR UPDATE OF o SKIP LOCKED`).Scan(&runID, &sequence, &reply.DialogId, &reply.Text, &removed)
+			LIMIT 1 FOR NO KEY UPDATE OF r, o SKIP LOCKED`).Scan(&runID, &sequence, &reply.DialogId, &reply.Text, &removed)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -239,18 +244,28 @@ func (m *Messaging) sendReply(ctx context.Context) (bool, error) {
 		reply.Direction = dialogsapi.MESSAGEDIRECTION_OUTBOUND
 		reply.MessageId = uuid.NewSHA1(runID, []byte("s1-workflow:outbound:"+strconv.Itoa(sequence))).String()
 
-		if !removed {
+		dialogsStatus := models.REJECTED
+		if removed {
+			slog.Warn("workflow reply discarded for a removed service", "run_id", runID, "sequence", sequence, "message_id", reply.MessageId)
+		} else {
 			status, err := m.dialogs.request(ctx, http.MethodPost, "/api/dialogs/message", reply, http.StatusCreated, nil)
 			switch {
 			case err == nil && status == http.StatusCreated:
+				dialogsStatus = models.ACCEPTED
 			case err == nil && (status == http.StatusNotFound || status == http.StatusConflict):
-				slog.Warn("workflow reply declined by dialogs", "message_id", reply.MessageId, "status", status)
+				slog.Warn("workflow reply declined by dialogs", "run_id", runID, "sequence", sequence, "message_id", reply.MessageId, "status", status)
 			default:
 				slog.Warn("workflow reply will be retried", "message_id", reply.MessageId, "status", status, "error", err)
 				_, err = tx.Exec(ctx, `UPDATE workflow.outbound_messages SET next_attempt = now() + $3::integer * interval '1 second'
 					WHERE run_id = $1 AND sequence = $2`, runID, sequence, int(sendRetry/time.Second))
 				return err
 			}
+		}
+		_, err = tx.Exec(ctx, `UPDATE workflow.runs
+			SET state = jsonb_set(state, ARRAY['messages', ($2::integer - 1)::text, 'dialogsStatus'], to_jsonb($3::text))
+			WHERE id = $1`, runID, sequence, string(dialogsStatus))
+		if err != nil {
+			return err
 		}
 		_, err = tx.Exec(ctx, "DELETE FROM workflow.outbound_messages WHERE run_id = $1 AND sequence = $2", runID, sequence)
 		return err

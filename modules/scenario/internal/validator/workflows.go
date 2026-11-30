@@ -54,6 +54,61 @@ func (h *handler) CreateWorkflow(c echo.Context) error {
 	return c.JSON(http.StatusCreated, workflow)
 }
 
+func (h *handler) PublishWorkflowGraph(c echo.Context) error {
+	workflowID, err := workflowhttp.UUID(c.Param("workflowId"), "workflowId")
+	if err != nil {
+		return err
+	}
+	var body models.PublishWorkflowGraphRequest
+	if err := workflowhttp.ReadJSON(c, &body); err != nil {
+		return err
+	}
+	serviceID, err := workflowhttp.UUID(body.ServiceId, "serviceId")
+	if err != nil {
+		return err
+	}
+	if err := h.validateBatch(body.Blocks); err != nil {
+		return blockResponse(c, err, http.StatusOK)
+	}
+	ctx := c.Request().Context()
+	userID := workflowhttp.TemporaryUserID(ctx)
+	err = pgx.BeginFunc(ctx, h.db, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			INSERT INTO workflow_validator.workflows AS w (id, service_id)
+			SELECT $1, id FROM owners.services WHERE id = $2 AND owner_id = $3 AND NOT removed
+			ON CONFLICT (id) DO UPDATE SET updated = now()
+			WHERE w.service_id = excluded.service_id`, workflowID, serviceID, userID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			var accessible bool
+			err := tx.QueryRow(ctx, `
+				SELECT EXISTS (SELECT 1 FROM workflow_validator.workflows w
+					JOIN owners.services current_service ON current_service.id = w.service_id
+					JOIN owners.services requested ON requested.id = $2
+					WHERE w.id = $1 AND current_service.owner_id = $3 AND requested.owner_id = $3
+					AND NOT current_service.removed AND NOT requested.removed)`,
+				workflowID, serviceID, userID).Scan(&accessible)
+			if err != nil {
+				return err
+			}
+			if accessible {
+				return echo.NewHTTPError(http.StatusConflict, "Workflow belongs to another service")
+			}
+			return echo.NewHTTPError(http.StatusNotFound, "Workflow or service not found")
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM workflow_validator.blocks WHERE workflow_id = $1", workflowID); err != nil {
+			return err
+		}
+		return writeBlocks(ctx, tx, workflowID, serviceID, body.Blocks, nil)
+	})
+	if err != nil {
+		return blockResponse(c, err, http.StatusOK)
+	}
+	return c.JSON(http.StatusOK, models.WorkflowDto{WorkflowId: workflowID, ServiceId: serviceID})
+}
+
 func (h *handler) ListWorkflows(c echo.Context) error {
 	rows, err := h.db.Query(c.Request().Context(), `
 		SELECT w.id::text, w.service_id::text FROM workflow_validator.workflows w
@@ -97,14 +152,23 @@ func (h *handler) UpdateWorkflow(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	workflow, err := scanWorkflow(h.db.QueryRow(c.Request().Context(), `
-		UPDATE workflow_validator.workflows w SET service_id = $3, updated = now()
-		WHERE w.id = $1
-		  AND EXISTS (SELECT 1 FROM owners.services WHERE id = w.service_id AND owner_id = $2 AND NOT removed)
-		  AND EXISTS (SELECT 1 FROM owners.services WHERE id = $3 AND owner_id = $2 AND NOT removed)
-		RETURNING w.id::text, w.service_id::text`, workflowID, workflowhttp.TemporaryUserID(c.Request().Context()), serviceID))
+	ctx := c.Request().Context()
+	var workflow models.WorkflowDto
+	err = pgx.BeginFunc(ctx, h.db, func(tx pgx.Tx) error {
+		var err error
+		workflow, err = scanWorkflow(tx.QueryRow(ctx, `
+			UPDATE workflow_validator.workflows w SET service_id = $3, updated = now()
+			WHERE w.id = $1
+			  AND EXISTS (SELECT 1 FROM owners.services WHERE id = w.service_id AND owner_id = $2 AND NOT removed)
+			  AND EXISTS (SELECT 1 FROM owners.services WHERE id = $3 AND owner_id = $2 AND NOT removed)
+			RETURNING w.id::text, w.service_id::text`, workflowID, workflowhttp.TemporaryUserID(ctx), serviceID))
+		if err != nil {
+			return err
+		}
+		return checkEntryTriggers(ctx, tx, workflowID, serviceID)
+	})
 	if err != nil {
-		return err
+		return blockResponse(c, err, http.StatusOK)
 	}
 	return c.JSON(http.StatusOK, workflow)
 }

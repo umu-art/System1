@@ -11,7 +11,7 @@ require (
 	golang.org/x/sync v0.19.0
 	gopkg.in/yaml.v3 v3.0.1
 	s1_dialogs_api v0.0.0
-	s1_workflow_api v0.0.0
+	s1_workflow_engine_api v0.0.0
 	s1_workflow_validator_api v0.0.0
 )
 
@@ -35,6 +35,6 @@ require (
 
 replace s1_dialogs_api => ../../api/build/s1-dialogs-api
 
-replace s1_workflow_api => ../../api/build/s1-workflow-api
+replace s1_workflow_engine_api => ../../api/build/s1-workflow-engine-api
 
 replace s1_workflow_validator_api => ../../api/build/s1-workflow-validator-api

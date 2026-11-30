@@ -7,13 +7,14 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
 
-	"s1_workflow_api/handlers"
-	"s1_workflow_api/models"
+	"s1_workflow_engine_api/handlers"
+	"s1_workflow_engine_api/models"
 
 	"system1/scenario/internal/workflowhttp"
 )
@@ -27,23 +28,25 @@ type handler struct {
 func NewServer(db *pgxpool.Pool, env string, messaging *Messaging) *echo.Echo {
 	e := workflowhttp.NewServer(db, `SELECT r.current_block_id, r.status, r.variables, r.state,
 		r.dialog_id, r.client_id, s.owner_id, s.removed, w.service_id, b.workflow_id, b.id, b.type, b.metadata,
-		i.id, o.run_id, o.sequence, o.text, o.next_attempt
+		i.id, i.run_id, o.run_id, o.sequence, o.text, o.next_attempt, d.id, d.service_id, d.type, d.removed, d.status
 		FROM workflow.runs r
 		JOIN owners.services s ON s.id = r.service_id
 		CROSS JOIN workflow_validator.workflows w
 		CROSS JOIN workflow_validator.blocks b
+		CROSS JOIN dialogs.dialogs d
 		CROSS JOIN workflow.inbound_messages i
 		CROSS JOIN workflow.outbound_messages o
 		WHERE false`)
 	workflowhttp.SetTemporaryUserID(e, func(path string) bool {
-		return path == "/api/workflow/runs" || strings.HasPrefix(path, "/api/workflow/runs/")
+		return path == "/api/workflow/runs" || strings.HasPrefix(path, "/api/workflow/runs/") ||
+			strings.HasPrefix(path, "/api/workflow/messages/")
 	})
 	handlers.RouteWorkflowAPI(e, &handler{db: db, messaging: messaging, env: env})
 	return e
 }
 
 func (h *handler) GetWorkflowInfo(c echo.Context) error {
-	return c.JSON(http.StatusOK, models.ServiceInfoDto{Service: "s1-workflow", Env: h.env})
+	return c.JSON(http.StatusOK, models.ServiceInfoDto{Service: "s1-workflow-engine", Env: h.env})
 }
 
 func (h *handler) ValidateScenario(c echo.Context) error {
@@ -130,36 +133,45 @@ func (h *handler) start(ctx context.Context, runID, workflowID, entry string, re
 	current.Recipient = recipient
 	current.advance("")
 	err = pgx.BeginFunc(ctx, h.db, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `
-			INSERT INTO workflow.runs (id, workflow_id, entry_block_id, service_id, snapshot,
-				current_block_id, status, variables, state, dialog_id, client_id)
-			SELECT $1, $2, $3, s.id, $5, NULLIF($6, ''), $7, $8, $9, NULLIF($11, '')::uuid, NULLIF($12, '')::uuid
-			FROM owners.services s WHERE s.id = $4 AND s.owner_id = $10 AND NOT s.removed
-			ON CONFLICT (id) DO NOTHING`,
-			current.ID, current.WorkflowID, current.EntryBlock, serviceID, current.Graph,
-			current.BlockID, current.Status, current.Variables, current.Data, workflowhttp.TemporaryUserID(ctx),
-			recipient.DialogID, recipient.ClientID)
+		ownerID := workflowhttp.TemporaryUserID(ctx)
+		inserted, err := insertRun(ctx, tx, current, serviceID, &ownerID)
 		if err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
+		if !inserted {
 			current, err = loadRun(ctx, tx, runID, false)
-			return err
 		}
-		return enqueueReplies(ctx, tx, current, 0)
+		return err
 	})
 	return current, err
 }
+
+func insertRun(ctx context.Context, tx pgx.Tx, current *run, serviceID string, ownerID *string) (bool, error) {
+	tag, err := tx.Exec(ctx, `
+		INSERT INTO workflow.runs (id, workflow_id, entry_block_id, service_id, snapshot,
+			current_block_id, status, variables, state, dialog_id, client_id)
+		SELECT $1, $2, $3, s.id, $5, NULLIF($6, ''), $7, $8, $9, NULLIF($11, '')::uuid, NULLIF($12, '')::uuid
+		FROM owners.services s WHERE s.id = $4 AND ($10::uuid IS NULL OR s.owner_id = $10) AND NOT s.removed
+		ON CONFLICT (id) DO NOTHING`,
+		current.ID, current.WorkflowID, current.EntryBlock, serviceID, current.Graph,
+		current.BlockID, current.Status, current.Variables, current.Data, ownerID,
+		current.Recipient.DialogID, current.Recipient.ClientID)
+	if err != nil || tag.RowsAffected() == 0 {
+		return false, err
+	}
+	return true, enqueueReplies(ctx, tx, current, 0)
+}
+
+const workflowSnapshot = `COALESCE((
+	SELECT jsonb_object_agg(b.id, jsonb_build_object('type', b.type, 'metadata', b.metadata))
+	FROM workflow_validator.blocks b WHERE b.workflow_id = w.id
+), '{}'::jsonb)`
 
 func (h *handler) loadSnapshot(ctx context.Context, workflowID string) (graph, string, error) {
 	var snapshot graph
 	var serviceID string
 	err := h.db.QueryRow(ctx, `
-		SELECT w.service_id::text, COALESCE((
-			SELECT jsonb_object_agg(b.id, jsonb_build_object('type', b.type, 'metadata', b.metadata))
-			FROM workflow_validator.blocks b
-			WHERE b.workflow_id = w.id
-		), '{}'::jsonb)
+		SELECT w.service_id::text, `+workflowSnapshot+`
 		FROM workflow_validator.workflows w
 		JOIN owners.services s ON s.id = w.service_id
 		WHERE w.id = $1 AND s.owner_id = $2 AND NOT s.removed`,
@@ -179,6 +191,23 @@ func (h *handler) GetWorkflowRun(c echo.Context) error {
 		return err
 	}
 	current, err := loadRun(c.Request().Context(), h.db, runID, false)
+	if err != nil {
+		return runError(err)
+	}
+	return c.JSON(http.StatusOK, current.view())
+}
+
+func (h *handler) GetMessageWorkflowRun(c echo.Context) error {
+	id, err := workflowhttp.UUID(c.Param("messageId"), "messageId")
+	if err != nil {
+		return err
+	}
+	ctx := c.Request().Context()
+	current, err := scanRun(h.db.QueryRow(ctx, `SELECT `+runColumns+`
+		FROM workflow.inbound_messages i
+		JOIN workflow.runs r ON r.id = i.run_id
+		JOIN owners.services s ON s.id = r.service_id
+		WHERE i.id = $1 AND s.owner_id = $2 AND NOT s.removed`, id, workflowhttp.TemporaryUserID(ctx)))
 	if err != nil {
 		return runError(err)
 	}
@@ -221,8 +250,15 @@ func (h *handler) AcceptWorkflowRunEvent(c echo.Context) error {
 			}
 			return nil
 		}
+		_, waitKey, err := selectWait(ctx, tx, current.ID, "", participant{}, body)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return echo.NewHTTPError(http.StatusConflict, "Run is not waiting for this event")
+		}
+		if err != nil {
+			return err
+		}
 		sent := len(current.Data.Messages)
-		if err := current.accept(body); err != nil {
+		if err := current.acceptAt(waitKey, body); err != nil {
 			return echo.NewHTTPError(http.StatusConflict, err.Error())
 		}
 		ownerID := workflowhttp.TemporaryUserID(ctx)
@@ -240,7 +276,7 @@ type rowQuerier interface {
 
 const runColumns = `r.id::text, r.workflow_id::text, r.entry_block_id, r.snapshot,
 	COALESCE(r.current_block_id, ''), r.status, r.variables, r.state,
-	COALESCE(r.dialog_id::text, ''), COALESCE(r.client_id::text, '')`
+	COALESCE(r.dialog_id::text, ''), COALESCE(r.client_id::text, ''), COALESCE(r.updated, r.created)`
 
 func loadRun(ctx context.Context, db rowQuerier, id string, lock bool) (*run, error) {
 	query := `SELECT ` + runColumns + `
@@ -258,10 +294,21 @@ func loadRun(ctx context.Context, db rowQuerier, id string, lock bool) (*run, er
 
 func scanRun(row pgx.Row) (*run, error) {
 	var current run
+	var opened time.Time
 	err := row.Scan(&current.ID, &current.WorkflowID, &current.EntryBlock, &current.Graph,
 		&current.BlockID, &current.Status, &current.Variables, &current.Data,
-		&current.Recipient.DialogID, &current.Recipient.ClientID)
-	return &current, err
+		&current.Recipient.DialogID, &current.Recipient.ClientID, &opened)
+	if err != nil {
+		return nil, err
+	}
+	if len(current.Data.Waits) == 0 && (current.Status == waitingMessage || current.Status == waitingPayment) {
+		var p parameters
+		if err := json.Unmarshal(current.Graph[current.BlockID].Metadata, &p); err != nil {
+			return nil, fmt.Errorf("decode saved wait %q: %w", current.BlockID, err)
+		}
+		current.registerWait(current.BlockID, p, opened)
+	}
+	return &current, nil
 }
 
 func saveProgress(ctx context.Context, tx pgx.Tx, current *run, sent int, ownerID *string) error {

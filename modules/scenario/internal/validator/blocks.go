@@ -1,10 +1,13 @@
 package validator
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v4"
@@ -35,18 +38,21 @@ func (h *handler) GetWorkflowBlockMetadata(c echo.Context) error {
 	return c.JSON(http.StatusOK, h.catalog.dto)
 }
 
+func (h *handler) GetWorkflowManifest(c echo.Context) error {
+	return c.JSON(http.StatusOK, h.catalog.manifest)
+}
+
 func (h *handler) GetWorkflowBlock(c echo.Context) error {
 	workflowID, blockID, err := blockIdentifiers(c)
 	if err != nil {
 		return err
 	}
-	var block models.WorkflowBlockDto
-	err = h.db.QueryRow(c.Request().Context(), `
-		SELECT b.id, b.type, b.metadata::text FROM workflow_validator.blocks b
+	block, err := scanBlock(h.db.QueryRow(c.Request().Context(), `
+		SELECT b.id, b.type, b.metadata FROM workflow_validator.blocks b
 		JOIN workflow_validator.workflows w ON w.id = b.workflow_id
 		JOIN owners.services s ON s.id = w.service_id
 		WHERE w.id = $1 AND b.id = $2 AND s.owner_id = $3 AND NOT s.removed`,
-		workflowID, blockID, workflowhttp.TemporaryUserID(c.Request().Context())).Scan(&block.Id, &block.Type, &block.Metadata)
+		workflowID, blockID, workflowhttp.TemporaryUserID(c.Request().Context())))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return echo.NewHTTPError(http.StatusNotFound, "Block not found")
 	}
@@ -122,11 +128,7 @@ func (h *handler) DeleteWorkflowBlock(c echo.Context) error {
 			return err
 		}
 		for _, block := range blocks {
-			targets, err := transitions(block.Metadata)
-			if err != nil {
-				return err
-			}
-			for _, target := range targets {
+			for _, target := range transitions(block.Metadata) {
 				if target == blockID {
 					return validationError(fmt.Sprintf("Block %q references %q", block.Id, blockID))
 				}
@@ -138,16 +140,10 @@ func (h *handler) DeleteWorkflowBlock(c echo.Context) error {
 }
 
 func (h *handler) saveBlocks(ctx context.Context, workflowID string, blocks []models.WorkflowBlockDto, replace bool) error {
-	if len(blocks) == 0 {
-		return validationError("At least one block is required")
+	if err := h.validateBatch(blocks); err != nil {
+		return err
 	}
-	for _, block := range blocks {
-		if err := h.catalog.validate(block); err != nil {
-			return validationError(err.Error())
-		}
-	}
-
-	return h.withWorkflow(ctx, workflowID, func(tx pgx.Tx, _ string) error {
+	return h.withWorkflow(ctx, workflowID, func(tx pgx.Tx, serviceID string) error {
 		rows, err := tx.Query(ctx, "SELECT id FROM workflow_validator.blocks WHERE workflow_id = $1", workflowID)
 		if err != nil {
 			return err
@@ -156,51 +152,104 @@ func (h *handler) saveBlocks(ctx context.Context, workflowID string, blocks []mo
 		if err != nil {
 			return err
 		}
-		ids := make(map[string]bool, len(persisted)+len(blocks))
-		for _, id := range persisted {
-			ids[id] = false
+		if replace && !slices.Contains(persisted, blocks[0].Id) {
+			return echo.NewHTTPError(http.StatusNotFound, "Block not found")
 		}
-		for _, block := range blocks {
-			inBatch, exists := ids[block.Id]
-			if replace && !exists {
-				return echo.NewHTTPError(http.StatusNotFound, "Block not found")
-			}
-			if inBatch {
-				return validationError(fmt.Sprintf("Duplicate block id %q", block.Id))
-			}
-			ids[block.Id] = true
-		}
-		for _, block := range blocks {
-			targets, err := transitions(block.Metadata)
-			if err != nil {
-				return err
-			}
-			for _, target := range targets {
-				if _, exists := ids[target]; target != "" && !exists {
-					return validationError(fmt.Sprintf("Block %q references missing block %q", block.Id, target))
-				}
-			}
-			if _, err := tx.Exec(ctx, `
-				INSERT INTO workflow_validator.blocks (workflow_id, id, type, metadata)
-				VALUES ($1, $2, $3, $4::jsonb)
-				ON CONFLICT (workflow_id, id)
-				DO UPDATE SET type = EXCLUDED.type, metadata = EXCLUDED.metadata`,
-				workflowID, block.Id, block.Type, block.Metadata); err != nil {
-				return err
-			}
-		}
-		return nil
+		return writeBlocks(ctx, tx, workflowID, serviceID, blocks, persisted)
 	})
+}
+
+func (h *handler) validateBatch(blocks []models.WorkflowBlockDto) error {
+	if len(blocks) == 0 {
+		return validationError("At least one block is required")
+	}
+	seen := make(map[string]bool, len(blocks))
+	for _, block := range blocks {
+		if err := h.catalog.validate(block); err != nil {
+			return validationError(err.Error())
+		}
+		if seen[block.Id] {
+			return validationError(fmt.Sprintf("Duplicate block id %q", block.Id))
+		}
+		seen[block.Id] = true
+	}
+	return nil
+}
+
+func writeBlocks(ctx context.Context, tx pgx.Tx, workflowID, serviceID string, blocks []models.WorkflowBlockDto, persisted []string) error {
+	ids := make(map[string]bool, len(persisted)+len(blocks))
+	for _, id := range persisted {
+		ids[id] = true
+	}
+	for _, block := range blocks {
+		ids[block.Id] = true
+	}
+	for _, block := range blocks {
+		for _, target := range transitions(block.Metadata) {
+			if !ids[target] {
+				return validationError(fmt.Sprintf("Block %q references missing block %q", block.Id, target))
+			}
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO workflow_validator.blocks (workflow_id, id, type, metadata)
+			VALUES ($1, $2, $3, $4)
+			ON CONFLICT (workflow_id, id)
+			DO UPDATE SET type = EXCLUDED.type, metadata = EXCLUDED.metadata`,
+			workflowID, block.Id, block.Type, block.Metadata); err != nil {
+			return err
+		}
+	}
+	return checkEntryTriggers(ctx, tx, workflowID, serviceID)
+}
+
+func checkEntryTriggers(ctx context.Context, tx pgx.Tx, workflowID, serviceID string) error {
+	// Публикации разных графов могут одновременно занять один триггер сервиса.
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('workflow.entry:' || $1, 0))", serviceID); err != nil {
+		return err
+	}
+	var kind, command string
+	err := tx.QueryRow(ctx, `
+		SELECT b.type, COALESCE(b.metadata ->> 'command', '')
+		FROM workflow_validator.workflows w
+		JOIN workflow_validator.blocks b ON b.workflow_id = w.id
+		WHERE w.service_id = $1 AND b.type IN ('command', 'wait_message') AND b.metadata ->> 'scope' = 'entry'
+		GROUP BY b.type, b.metadata ->> 'command'
+		HAVING count(*) > 1 AND bool_or(w.id = $2)
+		ORDER BY b.type, b.metadata ->> 'command' LIMIT 1`, serviceID, workflowID).Scan(&kind, &command)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if kind == "command" {
+		return validationError(fmt.Sprintf("Duplicate entry command %q in this service", command))
+	}
+	return validationError("Duplicate wait_message entry in this service")
 }
 
 func listBlocks(ctx context.Context, tx pgx.Tx, workflowID string) ([]models.WorkflowBlockDto, error) {
 	rows, err := tx.Query(ctx, `
-		SELECT id, type, metadata::text FROM workflow_validator.blocks
+		SELECT id, type, metadata FROM workflow_validator.blocks
 		WHERE workflow_id = $1 ORDER BY id`, workflowID)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[models.WorkflowBlockDto])
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (models.WorkflowBlockDto, error) {
+		return scanBlock(row)
+	})
+}
+
+func scanBlock(row pgx.Row) (models.WorkflowBlockDto, error) {
+	var block models.WorkflowBlockDto
+	var metadata []byte
+	if err := row.Scan(&block.Id, &block.Type, &metadata); err != nil {
+		return block, err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(metadata))
+	decoder.UseNumber()
+	err := decoder.Decode(&block.Metadata)
+	return block, err
 }
 
 func blockIdentifiers(c echo.Context) (string, string, error) {

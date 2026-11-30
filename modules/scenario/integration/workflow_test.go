@@ -17,7 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	runapi "s1_workflow_api/models"
+	runapi "s1_workflow_engine_api/models"
 	validatorapi "s1_workflow_validator_api/models"
 
 	"system1/scenario/internal/executor"
@@ -129,12 +129,12 @@ func TestWorkflowServices(t *testing.T) {
 	request(t, engine.URL, "POST", "/api/workflow/runs", "", startBody, nil, 404)
 	request(t, engine.URL, "POST", "/api/workflow/runs", otherOwnerID, startBody, nil, 404)
 	request(t, engine.URL, "POST", "/api/workflow/runs", ownerID, startBody, &state, 200)
-	if state.Status != "waiting_message" || state.BlockId != "voice.wait_text" || len(state.Messages) != 1 {
+	if state.Status != "waiting_message" || state.BlockId != "voice.wait_text" || len(state.Messages) != 1 || state.Messages[0].DialogsStatus != "" {
 		t.Fatalf("run did not wait for text: %+v", state)
 	}
 	var updated validatorapi.WorkflowBlockDto
 	call("PUT", voicePath+"/block?blockId=voice.deliver", validatorapi.UpdateWorkflowBlockRequest{
-		Type: "send_message", Metadata: `{"text":"edited after the run started"}`,
+		Type: "send_message", Metadata: map[string]any{"text": "edited after the run started"},
 	}, &updated, 200)
 	if updated.Id != "voice.deliver" {
 		t.Fatalf("wrong updated block: %+v", updated)
@@ -170,7 +170,7 @@ func TestWorkflowServices(t *testing.T) {
 			request(t, engine.URL, "POST", runPath+"/events", ownerID, event, &completed, 200)
 			media, _ := completed.Results["voice.generate"].(map[string]any)
 			if completed.Status != "completed" || len(completed.Messages) != 3 ||
-				completed.Messages[2]["media"] == nil || media["kind"] != "audio" || media["assetId"] == "" {
+				completed.Messages[2].Media == nil || media["kind"] != "audio" || media["assetId"] == "" {
 				t.Errorf("resumed run did not produce one audio result using the saved graph: %+v", completed)
 			}
 		})
@@ -228,7 +228,7 @@ func TestWorkflowServices(t *testing.T) {
 		EventId: uuid.NewString(), PaymentId: canceledPaymentID, PaymentStatus: "canceled",
 	}, &canceled, 200)
 	if canceled.Status != "completed" || len(canceled.State) != 0 || len(canceled.Messages) != 1 ||
-		canceled.Messages[0]["text"] != "Отмена" {
+		canceled.Messages[0].Text != "Отмена" {
 		t.Fatalf("unexpected canceled run: %+v", canceled)
 	}
 
@@ -335,7 +335,11 @@ func graphBatch(blocks ...validatorapi.WorkflowBlockDto) validatorapi.UpsertWork
 }
 
 func block(id, kind, metadata string) validatorapi.WorkflowBlockDto {
-	return validatorapi.WorkflowBlockDto{Id: id, Type: kind, Metadata: metadata}
+	var params map[string]any
+	if err := json.Unmarshal([]byte(metadata), &params); err != nil {
+		panic(err)
+	}
+	return validatorapi.WorkflowBlockDto{Id: id, Type: kind, Metadata: params}
 }
 
 func request(t *testing.T, base, method, path, userID string, body, result any, status int) {

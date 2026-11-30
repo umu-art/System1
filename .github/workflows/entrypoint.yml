@@ -31,7 +31,7 @@ jobs:
             script: go
 
           - module: modules/scenario
-            name: s1-workflow
+            name: s1-workflow-engine
             script: go
 
           - module: modules/scenario

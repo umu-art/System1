@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: Workflow Blocks Api
-  description: Каталог десяти типов System1. Каждая запись содержит самостоятельную JSON Schema Draft 2020-12 для объекта, полученного из строки metadata.
+  description: Каталог десяти типов System1. Каждая запись содержит самостоятельную JSON Schema Draft 2020-12 для параметров объекта metadata.
   version: 1.0.0
 
 components:
@@ -26,9 +26,9 @@ components:
           minLength: 1
           example: send_message
         metadata:
-          type: string
-          contentMediaType: application/json
-          description: JSON-строка с объектом параметров и переходов блока. Формат объекта задаёт тип блока.
+          type: object
+          additionalProperties: true
+          description: Параметры и переходы блока. Допустимые поля и их значения определяет схема типа в манифесте.
 
     WorkflowBlockTypeDto:
       title: WorkflowBlockTypeDto
@@ -49,7 +49,7 @@ components:
         schema:
           type: string
           contentMediaType: application/json
-          description: JSON-строка со схемой Draft 2020-12 для объекта, полученного при разборе metadata.
+          description: JSON-строка со схемой Draft 2020-12 для объекта metadata.
 
     WorkflowBlockCatalogDto:
       title: WorkflowBlockCatalogDto
@@ -71,7 +71,7 @@ components:
         blockTypes:
           - type: command
             description: >-
-              Принимает команду. entry открывает запуск, run продолжает по кнопке тот запуск, в котором её показали.
+              Принимает текстовую команду из диалога. Команда entry открывает запуск, команда run продолжает ожидающий запуск этого участника.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -80,7 +80,7 @@ components:
                   "command": {"$ref": "#/$defs/commandName", "description": "Имя команды со слешем."},
                   "scope": {
                     "enum": ["entry", "run"],
-                    "description": "entry открывает запуск, run продолжает запуск по кнопке."
+                    "description": "entry открывает запуск, run продолжает ожидающий запуск. Имя каждой внешней команды уникально в сервисе."
                   },
                   "next": {"$ref": "#/$defs/blockId", "description": "ID следующего блока после успешного шага."}
                 },
@@ -101,12 +101,18 @@ components:
 
           - type: wait_message
             description: >-
-              Принимает текст в <id>.result.text. Если блок назначен внешним входом, первая реплика открывает запуск и сразу выполняет next. Возврат в блок открывает ожидание следующей реплики.
+              Принимает текст в <id>.result.text. Внешний вход entry может открыть запуск по первой реплике. При переходе в этот блок внутри графа запуск ожидает следующую реплику.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
                 "properties": {
+                  "scope": {
+                    "type": "string",
+                    "enum": ["entry", "run"],
+                    "default": "run",
+                    "description": "entry разрешает открыть запуск по тексту личного диалога при отсутствии подходящего ожидания. У сервиса один такой вход. run принимает текст в уже открытом запуске."
+                  },
                   "priority": {
                     "type": "integer",
                     "minimum": 0,
@@ -135,13 +141,14 @@ components:
                   }
                 },
                 "examples": [
-                  {"priority": 0, "resetAfterReceive": true, "next": "VIDEO.check"}
+                  {"priority": 0, "resetAfterReceive": true, "next": "VIDEO.check"},
+                  {"scope": "entry", "saveAs": "request", "next": "SUPPORT.reply"}
                 ]
               }
 
           - type: wait_payment
             description: >-
-              Ожидает окончательный статус конкретного платежа. Результат содержит paymentId, status и amount. Ранее полученный статус также завершает ожидание. Повтор уведомления по одной оплате не повторяет переход.
+              Ожидает событие об исходе конкретного платежа через API запуска. Результат содержит paymentId, status и известную сумму. Повтор того же события сохраняет результат первой обработки.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -191,7 +198,7 @@ components:
 
           - type: send_message
             description: >-
-              Отправляет текст или медиа с необязательными кнопками. После подтверждения доставки выполняет next, если он указан.
+              В личном диалоге ставит текст в очередь для s1-dialogs и переходит к next. Кнопки сохраняются в представлении запуска. Шаг с одним медиа в диалоге завершается ошибкой и использует onError, если он задан. В ручном запуске текст, медиа и кнопки доступны в результате API.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -481,7 +488,7 @@ components:
 
           - type: create_invoice
             description: >-
-              Создаёт в ЮKassa одностадийный платёж с перенаправлением. Результат содержит paymentId, paymentUrl и amount. Ссылка на оплату доступна в <id>.result.paymentUrl.
+              В ручном запуске моделирует выставление счёта. Результат содержит тестовые paymentId, paymentUrl, amount и simulated. В запуске с диалогом шаг завершается ошибкой и использует onError, если он задан.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -549,7 +556,7 @@ components:
 
           - type: generate_audio
             description: >-
-              Озвучивает текстовые элементы input по порядку. После сохранения файла <id>.result содержит assetId, kind со значением audio и mimeType.
+              В ручном запуске проверяет элементы input и формирует тестовый результат озвучивания с assetId, kind audio, mimeType и simulated. В запуске с диалогом шаг завершается ошибкой и использует onError, если он задан.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -630,7 +637,7 @@ components:
 
           - type: generate_video
             description: >-
-              Передаёт модели элементы text, img, audio и video по порядку. Один тип может повторяться. После сохранения файла <id>.result содержит assetId, kind со значением video и mimeType.
+              В ручном запуске проверяет элементы text, img, audio и video из input и формирует тестовый результат с assetId, kind video, mimeType и simulated. В запуске с диалогом шаг завершается ошибкой и использует onError, если он задан.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",

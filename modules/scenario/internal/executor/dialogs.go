@@ -42,7 +42,7 @@ func (m *Messaging) checkParticipant(ctx context.Context, recipient participant,
 		return echo.NewHTTPError(http.StatusServiceUnavailable, "Could not check dialog")
 	}
 	if status == http.StatusNotFound || dialog.Id != recipient.DialogID || dialog.ServiceId != serviceID ||
-		dialog.Type != dialogsapi.DIALOGTYPE_PRIVATE || !slices.Contains(dialog.ClientIds, recipient.ClientID) {
+		dialog.Type != dialogsapi.DIALOGTYPE_PRIVATE || dialog.Status != dialogsapi.DIALOGSTATUS_ACTIVE || !slices.Contains(dialog.ClientIds, recipient.ClientID) {
 		return echo.NewHTTPError(http.StatusNotFound, "Dialog participant not found")
 	}
 	return nil

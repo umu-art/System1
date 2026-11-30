@@ -1,23 +1,23 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: s1-workflow
+  name: s1-workflow-engine
   labels:
-    app: s1-workflow
+    app: s1-workflow-engine
 spec:
   replicas: 2
   revisionHistoryLimit: 2
   selector:
     matchLabels:
-      app: s1-workflow
+      app: s1-workflow-engine
   template:
     metadata:
       labels:
-        app: s1-workflow
+        app: s1-workflow-engine
     spec:
       containers:
-        - name: s1-workflow
-          image: ghcr.io/umu-art/s1-workflow
+        - name: s1-workflow-engine
+          image: ghcr.io/umu-art/s1-workflow-engine
           imagePullPolicy: Always
 
           ports:
@@ -32,7 +32,7 @@ spec:
             - configMapRef:
                 name: s1-env
             - secretRef:
-                name: s1-workflow
+                name: s1-workflow-engine
 
           livenessProbe:
             httpGet:

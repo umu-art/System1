@@ -10,7 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"s1_workflow_api/models"
+	"s1_workflow_engine_api/models"
 )
 
 func (r *run) writeVariable(kind, path string, value any) error {
@@ -66,20 +66,20 @@ func (r *run) writeVariable(kind, path string, value any) error {
 	return nil
 }
 
-func (r *run) message(p parameters, eventText string) (map[string]any, error) {
-	message := map[string]any{"blockId": r.BlockID}
+func (r *run) message(p parameters, eventText string) (models.WorkflowRunMessage, error) {
+	message := models.WorkflowRunMessage{BlockId: r.BlockID}
 	if p.Text != "" {
-		message["text"] = p.Text
+		message.Text = p.Text
 	} else {
 		value, err := r.resolve(p.Media, eventText)
 		if err != nil {
-			return nil, err
+			return message, err
 		}
 		media, ok := value.(map[string]any)
 		if !ok || media["kind"] == nil {
-			return nil, errors.New("send_message media reference must resolve to a media object")
+			return message, errors.New("send_message media reference must resolve to a media object")
 		}
-		message["media"] = media
+		message.Media = media
 	}
 
 	if len(p.Buttons) != 0 {
@@ -89,21 +89,21 @@ func (r *run) message(p parameters, eventText string) (map[string]any, error) {
 			if rawURL, exists := spec["url"]; exists {
 				value, err := r.resolve(rawURL, eventText)
 				if err != nil {
-					return nil, err
+					return message, err
 				}
 				link, ok := value.(string)
 				if !ok || link == "" {
-					return nil, errors.New("Button URL reference must resolve to a URL")
+					return message, errors.New("Button URL reference must resolve to a URL")
 				}
 				parsed, err := url.Parse(link)
 				if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http" && parsed.Scheme != "tg") {
-					return nil, errors.New("Button URL must use HTTP, HTTPS or tg")
+					return message, errors.New("Button URL must use HTTP, HTTPS or tg")
 				}
 				button["url"] = link
 			}
 			buttons = append(buttons, button)
 		}
-		message["buttons"] = buttons
+		message.Buttons = buttons
 	}
 	return message, nil
 }
@@ -163,16 +163,12 @@ func (r *run) paymentID(p parameters, eventText string) (string, error) {
 	return id, nil
 }
 
-func (r *run) recordPayment(blockID string, event models.WorkflowRunEventRequest) {
-	var amount any
+func (r *run) invoiceAmount(paymentID string) any {
 	for _, value := range r.Data.Results {
 		invoice, ok := value.(map[string]any)
-		if ok && invoice["paymentId"] == event.PaymentId {
-			amount = invoice["amount"]
-			break
+		if ok && invoice["paymentId"] == paymentID {
+			return invoice["amount"]
 		}
 	}
-	r.Data.Results[blockID] = map[string]any{
-		"paymentId": event.PaymentId, "status": event.PaymentStatus, "amount": amount,
-	}
+	return nil
 }

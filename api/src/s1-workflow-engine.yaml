@@ -1,8 +1,8 @@
 openapi: 3.1.0
 
 info:
-  title: Workflow Api
-  description: Контракт сервиса s1-workflow.
+  title: Workflow Engine API
+  description: Контракт сервиса s1-workflow-engine.
   version: 1.0.0
 
 paths:
@@ -71,6 +71,29 @@ paths:
           description: Блок не является входом или граф не может быть исполнен.
         '503':
           description: Обмен с сервисом диалогов недоступен.
+
+  /api/workflow/messages/{messageId}/run:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/TemporaryUserId'
+      - name: messageId
+        in: path
+        required: true
+        description: Идентификатор входящего сообщения из s1-dialogs.
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags:
+        - workflow
+      operationId: getMessageWorkflowRun
+      summary: Получить запуск, который обработал сообщение диалога
+      responses:
+        '200':
+          $ref: '#/components/responses/WorkflowRun'
+        '400':
+          description: Некорректный идентификатор.
+        '404':
+          description: Сообщение ещё не связано с доступным владельцу запуском.
 
   /api/workflow/runs/{runId}:
     parameters:
@@ -246,5 +269,38 @@ components:
           type: array
           description: Сообщения, сформированные исполнителем в порядке отправки.
           items:
+            $ref: '#/components/schemas/WorkflowRunMessage'
+
+    WorkflowRunMessage:
+      type: object
+      required:
+        - blockId
+      properties:
+        blockId:
+          type: string
+          description: ID блока, сформировавшего сообщение.
+        text:
+          type: string
+        media:
+          type: object
+          additionalProperties: true
+        buttons:
+          type: array
+          items:
             type: object
             additionalProperties: true
+        dialogsStatus:
+          $ref: '#/components/schemas/WorkflowDialogsStatus'
+
+    WorkflowDialogsStatus:
+      type: string
+      enum:
+        - pending
+        - accepted
+        - rejected
+      description: >-
+        Статус передачи текста в s1-dialogs. pending означает ожидание подтверждения, включая повторные попытки.
+        accepted означает, что s1-dialogs вернул HTTP 201 после публикации в исходящую очередь.
+        rejected означает окончательный отказ s1-dialogs или удаление сервиса до отправки.
+        Подтверждение доставки пользователю относится к каналу связи.
+        Поле может отсутствовать у исторических сообщений и при запуске без диалога.

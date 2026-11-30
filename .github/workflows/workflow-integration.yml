@@ -1,0 +1,44 @@
+name: Workflow integration
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/workflow-integration.yml'
+      - 'api/**'
+      - 'db/postgres/**'
+      - 'modules/copilot/**'
+      - 'modules/platform/**'
+      - 'modules/scenario/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+          cache-dependency-path: |
+            modules/platform/go.sum
+            modules/scenario/go.sum
+      - name: Install API and builder dependencies
+        run: |
+          npm install --global @redocly/cli
+          python -m pip install pyyaml build -r modules/copilot/s1-scenario-builder/requirements.txt
+      - name: Run workflow integration with PostgreSQL and RabbitMQ
+        run: bash modules/scenario/integration/run.sh

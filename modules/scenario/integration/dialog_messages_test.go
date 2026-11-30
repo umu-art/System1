@@ -18,7 +18,7 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 
 	dialogsapi "s1_dialogs_api/models"
-	runapi "s1_workflow_api/models"
+	runapi "s1_workflow_engine_api/models"
 	validatorapi "s1_workflow_validator_api/models"
 
 	"system1/scenario/internal/executor"
@@ -40,7 +40,7 @@ func TestWorkflowDialogMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	ownerID, serviceID, _, _ := seedOwner(t, ctx, db)
+	ownerID, serviceID, otherOwner, otherService := seedOwner(t, ctx, db)
 	dialogID, clientID := seedDialog(t, ctx, db, serviceID)
 
 	connection, err := amqp.Dial(rabbitURL)
@@ -67,10 +67,10 @@ func TestWorkflowDialogMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	proxy := httputil.NewSingleHostReverseProxy(upstream)
-	var droppedSend, droppedProcessed atomic.Bool
+	var droppedSend, droppedProcessed, allowRetry atomic.Bool
 	proxy.ModifyResponse = func(response *http.Response) error {
 		if response.Request.Method == http.MethodPost && response.Request.URL.Path == "/api/dialogs/message" &&
-			response.StatusCode == http.StatusCreated && droppedSend.CompareAndSwap(false, true) {
+			response.StatusCode == http.StatusCreated && (!droppedSend.Swap(true) || !allowRetry.Load()) {
 			response.StatusCode = http.StatusBadGateway
 			response.Status = "502 Bad Gateway"
 		}
@@ -85,7 +85,15 @@ func TestWorkflowDialogMessages(t *testing.T) {
 	}))
 	defer dialogs.Close()
 
-	messaging, err := executor.NewMessaging(db, dialogs.URL, rabbitURL)
+	engineDB := db
+	if engineDSN := os.Getenv("TEST_ENGINE_DATABASE_URL"); engineDSN != "" {
+		engineDB, err = pgxpool.New(ctx, engineDSN)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(engineDB.Close)
+	}
+	messaging, err := executor.NewMessaging(engineDB, dialogs.URL, rabbitURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +106,7 @@ func TestWorkflowDialogMessages(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	engine := httptest.NewServer(executor.NewServer(db, "test", messaging))
+	engine := httptest.NewServer(executor.NewServer(engineDB, "test", messaging))
 	defer engine.Close()
 
 	catalog, err := validator.LoadCatalog(repoPath("api", "src", "workflow-blocks.schema.yaml"))
@@ -115,28 +123,33 @@ func TestWorkflowDialogMessages(t *testing.T) {
 		block("wait1", "wait_message", `{"priority":10,"saveAs":"first","next":"reply1"}`),
 		block("reply1", "send_message", `{"text":"Продолжим","next":"wait2"}`),
 		block("wait2", "wait_message", `{"priority":10,"saveAs":"second","next":"reply2"}`),
-		block("reply2", "send_message", `{"text":"Готово"}`),
+		block("reply2", "send_message", `{"text":"Подтвердите","next":"confirm"}`),
+		block("confirm", "command", `{"command":"/start","scope":"run","next":"done"}`),
+		block("done", "send_message", `{"text":"Готово"}`),
+		block("welcome", "wait_message", `{"scope":"entry","saveAs":"greeting","next":"greet"}`),
+		block("greet", "send_message", `{"text":"Принято"}`),
 		block("other", "wait_message", `{"priority":1,"next":"reply2"}`),
 	), nil, 204)
 
-	runID, otherRunID := uuid.NewString(), uuid.NewString()
+	var foreignWorkflow validatorapi.WorkflowDto
+	request(t, editor.URL, "POST", "/v1/workflow", otherOwner, map[string]string{"serviceId": otherService}, &foreignWorkflow, 201)
+	request(t, editor.URL, "POST", "/v1/workflow/"+foreignWorkflow.WorkflowId+"/bulk/block", otherOwner, graphBatch(
+		block("start", "command", `{"command":"/start","scope":"entry","next":"reply"}`),
+		block("reply", "send_message", `{"text":"Чужой сервис"}`),
+	), nil, 204)
+
 	defer func() {
-		if _, err := db.Exec(context.Background(), "DELETE FROM workflow.runs WHERE id IN ($1, $2)", runID, otherRunID); err != nil {
+		if _, err := db.Exec(context.Background(), "DELETE FROM workflow.runs WHERE dialog_id = $1", dialogID); err != nil {
 			t.Error(err)
 		}
 	}()
+	otherRunID := uuid.NewString()
 	start := runapi.StartWorkflowRunRequest{
-		RunId: runID, WorkflowId: workflow.WorkflowId, EntryBlockId: "start", DialogId: dialogID, ClientId: clientID,
+		RunId: otherRunID, WorkflowId: workflow.WorkflowId, EntryBlockId: "other", DialogId: dialogID, ClientId: clientID,
 	}
 	stranger := start
 	stranger.ClientId = uuid.NewString()
 	request(t, engine.URL, "POST", "/api/workflow/runs", ownerID, stranger, nil, 404)
-	request(t, engine.URL, "POST", "/api/workflow/runs", ownerID, start, nil, 200)
-	request(t, engine.URL, "POST", "/api/workflow/runs", ownerID, start, nil, 200)
-	other := start
-	other.RunId = otherRunID
-	other.EntryBlockId = "other"
-	request(t, engine.URL, "POST", "/api/workflow/runs", ownerID, other, nil, 200)
 
 	expectReply := func(wantText string) string {
 		t.Helper()
@@ -168,7 +181,6 @@ func TestWorkflowDialogMessages(t *testing.T) {
 		}
 		return ""
 	}
-	firstReply := expectReply("Начинаем")
 
 	postInbound := func(text string) string {
 		t.Helper()
@@ -184,20 +196,48 @@ func TestWorkflowDialogMessages(t *testing.T) {
 		})
 		return incoming.Id
 	}
+	greetingID := postInbound("Свободный текст")
+	greetingReply := expectReply("Принято")
+	var greeting runapi.WorkflowRunDto
+	request(t, engine.URL, "GET", "/api/workflow/messages/"+greetingID+"/run", ownerID, nil, &greeting, 200)
+	if len(greeting.Messages) != 1 || greeting.Messages[0].DialogsStatus != runapi.PENDING {
+		t.Fatalf("the engine reported the reply as confirmed before receiving HTTP 201: %+v", greeting.Messages)
+	}
+	allowRetry.Store(true)
+	if greeting.Status != "completed" || greeting.Input["greeting"] != "Свободный текст" {
+		t.Fatalf("free text did not execute its registered entry: %+v", greeting)
+	}
+	request(t, engine.URL, "POST", "/api/workflow/runs", ownerID, start, nil, 200)
+	request(t, engine.URL, "POST", "/api/workflow/runs", ownerID, start, nil, 200)
+	entryMessage := postInbound("/start")
+	firstReply := expectReply("Начинаем")
+	lookup := "/api/workflow/messages/" + entryMessage + "/run"
+	request(t, engine.URL, "GET", lookup, otherOwner, nil, nil, 404)
+	var initial runapi.WorkflowRunDto
+	request(t, engine.URL, "GET", lookup, ownerID, nil, &initial, 200)
+	if initial.WorkflowId != workflow.WorkflowId || initial.Status != "waiting_message" || initial.BlockId != "wait1" {
+		t.Fatalf("entry command did not start the service workflow: %+v", initial)
+	}
+	runID := initial.RunId
+	repeated := postInbound("/start")
+	reminderReply := expectReply("Сценарий уже запущен и ожидает сообщение.")
 	first := postInbound("Первое сообщение")
 	secondReply := expectReply("Продолжим")
 	second := postInbound("Второе сообщение")
+	questionReply := expectReply("Подтвердите")
+	confirmation := postInbound("/start")
 	thirdReply := expectReply("Готово")
+	incomingIDs := []string{entryMessage, repeated, first, second, confirmation}
 
 	for {
 		var processed, pending int
 		err := db.QueryRow(ctx, `SELECT
-			(SELECT count(*) FROM dialogs.messages WHERE id IN ($1, $2) AND processing_status = 'processed'),
-			(SELECT count(*) FROM workflow.outbound_messages WHERE run_id = $3)`, first, second, runID).Scan(&processed, &pending)
+			(SELECT count(*) FROM dialogs.messages WHERE id = ANY($1::uuid[]) AND processing_status = 'processed'),
+			(SELECT count(*) FROM workflow.outbound_messages WHERE run_id = $2)`, incomingIDs, runID).Scan(&processed, &pending)
 		if err != nil {
 			t.Fatalf("wait for processing and visible replies: %v", err)
 		}
-		if processed == 2 && pending == 0 {
+		if processed == len(incomingIDs) && pending == 0 {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -209,8 +249,36 @@ func TestWorkflowDialogMessages(t *testing.T) {
 	var state runapi.WorkflowRunDto
 	request(t, engine.URL, "GET", "/api/workflow/runs/"+runID, ownerID, nil, &state, 200)
 	if state.Status != "completed" || state.Input["first"] != "Первое сообщение" ||
-		state.Input["second"] != "Второе сообщение" || len(state.Messages) != 3 {
+		state.Input["second"] != "Второе сообщение" || len(state.Messages) != 5 {
 		t.Fatalf("unexpected run after messages: %+v", state)
+	}
+	for _, reply := range state.Messages {
+		if reply.DialogsStatus != runapi.ACCEPTED {
+			t.Fatalf("dialog reply %q has status %q", reply.Text, reply.DialogsStatus)
+		}
+	}
+	waitForStatus := func(runID string, want runapi.WorkflowDialogsStatus) {
+		t.Helper()
+		for {
+			var run runapi.WorkflowRunDto
+			request(t, engine.URL, "GET", "/api/workflow/runs/"+runID, ownerID, nil, &run, 200)
+			if len(run.Messages) == 1 && run.Messages[0].DialogsStatus == want {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatalf("reply status did not become %q: %+v", want, run.Messages)
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+	}
+	waitForStatus(greeting.RunId, runapi.ACCEPTED)
+	for _, msgID := range incomingIDs {
+		var linked runapi.WorkflowRunDto
+		request(t, engine.URL, "GET", "/api/workflow/messages/"+msgID+"/run", ownerID, nil, &linked, 200)
+		if linked.RunId != runID || linked.Status != "completed" {
+			t.Fatalf("message %s linked to unexpected run: %+v", msgID, linked)
+		}
 	}
 	var otherState runapi.WorkflowRunDto
 	request(t, engine.URL, "GET", "/api/workflow/runs/"+otherRunID, ownerID, nil, &otherState, 200)
@@ -234,7 +302,7 @@ func TestWorkflowDialogMessages(t *testing.T) {
 	if err := row.Err(); err != nil {
 		t.Fatal(err)
 	}
-	expected := []string{firstReply, secondReply, thirdReply}
+	expected := []string{greetingReply, firstReply, reminderReply, secondReply, questionReply, thirdReply}
 	slices.Sort(expected)
 	if !slices.Equal(actual, expected) {
 		t.Fatalf("unexpected saved replies: got %v, want %v", actual, expected)
@@ -244,6 +312,61 @@ func TestWorkflowDialogMessages(t *testing.T) {
 		t.Fatalf("unexpected extra outbound notification with delivery tag %d", duplicate.DeliveryTag)
 	case <-time.After(300 * time.Millisecond):
 	}
+	rejected := start
+	rejected.RunId, rejected.EntryBlockId = uuid.NewString(), "start"
+	// Occupy this reply's stable ID with another text to get a real HTTP 409 from s1-dialogs.
+	conflictingID := uuid.NewSHA1(uuid.MustParse(rejected.RunId), []byte("s1-workflow:outbound:1")).String()
+	request(t, dialogsURL, "POST", "/api/dialogs/message", "", dialogsapi.CreateMessageRequest{
+		DialogId: dialogID, MessageId: conflictingID, Direction: dialogsapi.MESSAGEDIRECTION_OUTBOUND,
+		Text: "Ранее сохранённое сообщение",
+	}, nil, 201)
+	expectReply("Ранее сохранённое сообщение")
+	var pending runapi.WorkflowRunDto
+	request(t, engine.URL, "POST", "/api/workflow/runs", ownerID, rejected, &pending, 200)
+	if len(pending.Messages) != 1 || pending.Messages[0].DialogsStatus != runapi.PENDING {
+		t.Fatalf("new dialog reply was not queued: %+v", pending.Messages)
+	}
+	waitForStatus(rejected.RunId, runapi.REJECTED)
+	request(t, engine.URL, "GET", "/api/workflow/runs/"+rejected.RunId, otherOwner, nil, nil, 404)
+	t.Run("out of order notifications", func(t *testing.T) {
+		otherDialog, otherClient := seedDialog(t, ctx, db, otherService)
+		older, newer := uuid.NewString(), uuid.NewString()
+		_, err := db.Exec(ctx, `INSERT INTO dialogs.messages
+			(id, dialog_id, client_id, direction, text, processing_status, created) VALUES
+			($1, $3, $4, 'inbound', 'first', 'pending', now() - interval '1 second'),
+			($2, $3, $4, 'inbound', 'second', 'pending', now())`, older, newer, otherDialog, otherClient)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if _, err := db.Exec(context.Background(), "DELETE FROM workflow.inbound_messages WHERE id IN ($1, $2)", older, newer); err != nil {
+				t.Error(err)
+			}
+		})
+		for _, id := range []string{newer, older} {
+			payload, err := json.Marshal(dialogsapi.MessageRequest{MessageId: id})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := channel.PublishWithContext(ctx, "", "s1.dialogs.inbound", false, false, amqp.Publishing{
+				ContentType: "application/json", Body: payload,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for {
+			var count int
+			err := db.QueryRow(ctx, `SELECT count(*) FROM dialogs.messages
+				WHERE id IN ($1, $2) AND processing_status = 'processed'`, older, newer).Scan(&count)
+			if err != nil {
+				t.Fatalf("out-of-order notifications blocked the queue: %v", err)
+			}
+			if count == 2 {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	})
 }
 
 func seedDialog(t *testing.T, ctx context.Context, db *pgxpool.Pool, serviceID string) (string, string) {
