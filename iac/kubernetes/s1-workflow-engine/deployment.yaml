@@ -25,14 +25,22 @@ spec:
               containerPort: 8080
 
           env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: s1-workflow-engine
+                  key: DATABASE_URL
+            - name: RABBITMQ_URL
+              valueFrom:
+                secretKeyRef:
+                  name: s1-workflow-engine
+                  key: RABBITMQ_URL
             - name: DIALOGS_URL
               value: http://s1-dialogs
 
           envFrom:
             - configMapRef:
                 name: s1-env
-            - secretRef:
-                name: s1-workflow-engine
 
           livenessProbe:
             httpGet:

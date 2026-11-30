@@ -28,7 +28,7 @@ bash modules/scenario/integration/run.sh
 
 ApplicationSet берёт окружения из [iac/envs](../../iac/envs), базы сервисов — из [iac/kubernetes](../../iac/kubernetes). Для stage используются namespace `system1-stage` и тег `master`, для production — `system1` и `prod`. PR запускает проверки, публикация образов для stage выполняется после push в `master`, для production — по тегу `v*`.
 
-До синхронизации подготовьте в источнике External Secrets ключ `<namespace>/s1-workflow-engine` с `DATABASE_URL` и `RABBITMQ_URL`. Имя Kubernetes Secret совпадает с именем сервиса. В обеих средах манифест задаёт `DIALOGS_URL=http://s1-dialogs` исполнителю и `WORKFLOW_VALIDATOR_URL=http://s1-workflow-validator` копайлоту. Для публикации через копайлот на stage нужен `OPENAI_API_KEY` в его секрете. Валидатор берёт `DATABASE_URL` из своего секрета, каталог включён в образ.
+До синхронизации подготовьте в источнике External Secrets ключ `<namespace>/s1-workflow-engine` с непустыми `DATABASE_URL` и `RABBITMQ_URL`. Имя Kubernetes Secret совпадает с именем сервиса. В обеих средах манифест задаёт `DIALOGS_URL=http://s1-dialogs` исполнителю и `WORKFLOW_VALIDATOR_URL=http://s1-workflow-validator` копайлоту. Для публикации через копайлот на stage нужен `OPENAI_API_KEY` в его секрете. Валидатор берёт `DATABASE_URL` из своего секрета, каталог включён в образ.
 
 - Примените [миграции PostgreSQL](../../db/postgres/migrations) до `V0_0_8__workflow_inbound_run.sql` включительно. Убедитесь в успешном завершении Flyway Job. DSN исполнителя и валидатора должны указывать на одну базу.
 - Валидатору нужны `USAGE` на схемы `owners` и `workflow_validator`, `SELECT` на `owners.services`, `SELECT, INSERT, UPDATE, DELETE` на `workflow_validator.workflows` и `workflow_validator.blocks`.
@@ -45,6 +45,8 @@ kubectl -n system1-stage rollout status deploy/s1-workflow-engine --timeout=120s
 kubectl -n system1-stage auth can-i create pods/portforward
 curl -fsS https://stage.system1.pro/api/workflow/info | jq -e '.service == "s1-workflow-engine" and .env == "stage"'
 ```
+
+Если Pod остался в `CreateContainerConfigError`, выполните `kubectl -n system1-stage describe pod -l app=s1-workflow-engine`. При отсутствующем ключе в секции `Events` указаны его имя и Secret. Исправьте значение в источнике External Secrets и дождитесь синхронизации.
 
 Старый Deployment должен отсутствовать или иметь ноль работающих реплик. Внешний `/api/workflow/info` подтверждает имя и окружение. Внутренние API для проверки графа и запуска доступны через Service на порту 80, который направляет запросы на порт 8080 контейнера.
 
