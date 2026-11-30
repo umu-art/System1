@@ -12,6 +12,6 @@ import (
 
 func registerRoutes(e *echo.Echo, pool *pgxpool.Pool) {
 	q := sqlc.New(pool)
-	ownersroutes.RouteOwnerAPI(e, handler.NewOwner())
+	ownersroutes.RouteOwnerAPI(e, handler.NewOwner(service.NewOwner(q)))
 	ownersroutes.RouteServiceAPI(e, handler.NewService(service.NewService(q)))
 }

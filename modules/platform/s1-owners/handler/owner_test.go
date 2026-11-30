@@ -1,0 +1,141 @@
+package handler_test
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/labstack/echo/v4"
+	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/bcrypt"
+
+	ownersroutes "s1_owners_api/handlers"
+	ownersapi "s1_owners_api/models"
+	"system1/platform/internal/httpx"
+	"system1/platform/internal/testutil"
+	"system1/platform/s1-owners/handler"
+	"system1/platform/s1-owners/service"
+	"system1/platform/s1-owners/store/sqlc"
+)
+
+const ownerPath = "/api/owners/owner"
+
+// fakeOwners подменяет базу владельцев: запоминает аргументы и отдаёт заданную строку или ошибку.
+type fakeOwners struct {
+	sqlc.Querier
+	err    error
+	calls  int
+	create *sqlc.CreateOwnerParams
+}
+
+func (f *fakeOwners) CreateOwner(_ context.Context, arg sqlc.CreateOwnerParams) (sqlc.CreateOwnerRow, error) {
+	f.calls++
+	f.create = &arg
+	if f.err != nil {
+		return sqlc.CreateOwnerRow{}, f.err
+	}
+	return sqlc.CreateOwnerRow{
+		ID:        uuid.New(),
+		Created:   time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC),
+		Username:  arg.Username,
+		FirstName: arg.FirstName,
+		LastName:  arg.LastName,
+		Email:     arg.Email,
+	}, nil
+}
+
+func setupOwner(q *fakeOwners) *echo.Echo {
+	e := httpx.New(slog.New(slog.DiscardHandler))
+	ownersroutes.RouteOwnerAPI(e, handler.NewOwner(service.NewOwner(q)))
+	return e
+}
+
+func newOwnerRequest() ownersapi.CreateOwnerRequest {
+	return ownersapi.CreateOwnerRequest{
+		Username:  "ded_moroz",
+		FirstName: "Иван",
+		LastName:  "Петров",
+		Email:     "ivan@example.com",
+		Password:  "secret-password",
+	}
+}
+
+func TestCreateOwner(t *testing.T) {
+	q := &fakeOwners{}
+	req := newOwnerRequest()
+	req.FirstName = "  Иван "
+
+	rec := testutil.Do(t, setupOwner(q), http.MethodPost, ownerPath, req)
+
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	require.Equal(t, "Иван", q.create.FirstName)
+	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(q.create.PasswordHash), []byte(req.Password)))
+	require.NotContains(t, rec.Body.String(), "password")
+	dto := testutil.DecodeJSON[ownersapi.OwnerDto](t, rec)
+	require.NotEmpty(t, dto.Id)
+	require.Equal(t, ownersapi.OwnerDto{
+		Id:        dto.Id,
+		Username:  "ded_moroz",
+		FirstName: "Иван",
+		LastName:  "Петров",
+		Email:     "ivan@example.com",
+		Created:   time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC),
+	}, dto)
+}
+
+func TestCreateOwnerInvalid(t *testing.T) {
+	for name, change := range map[string]func(r *ownersapi.CreateOwnerRequest){
+		"short username":   func(r *ownersapi.CreateOwnerRequest) { r.Username = "ab" },
+		"username symbols": func(r *ownersapi.CreateOwnerRequest) { r.Username = "ded moroz" },
+		"blank first name": func(r *ownersapi.CreateOwnerRequest) { r.FirstName = "   " },
+		"long last name":   func(r *ownersapi.CreateOwnerRequest) { r.LastName = strings.Repeat("я", 256) },
+		"missing email":    func(r *ownersapi.CreateOwnerRequest) { r.Email = "" },
+		"bad email":        func(r *ownersapi.CreateOwnerRequest) { r.Email = "ivan.example.com" },
+		"email with name":  func(r *ownersapi.CreateOwnerRequest) { r.Email = "Ivan <ivan@example.com>" },
+		"long email":       func(r *ownersapi.CreateOwnerRequest) { r.Email = strings.Repeat("a", 250) + "@x.com" },
+		"short password":   func(r *ownersapi.CreateOwnerRequest) { r.Password = "1234567" },
+		"long password":    func(r *ownersapi.CreateOwnerRequest) { r.Password = strings.Repeat("я", 37) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			q := &fakeOwners{}
+			req := newOwnerRequest()
+			change(&req)
+
+			rec := testutil.Do(t, setupOwner(q), http.MethodPost, ownerPath, req)
+
+			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			require.Zero(t, q.calls)
+		})
+	}
+}
+
+func TestCreateOwnerConflict(t *testing.T) {
+	for constraint, message := range map[string]string{
+		"uk_owners_username": "username already taken",
+		"uk_owners_email":    "email already taken",
+	} {
+		t.Run(constraint, func(t *testing.T) {
+			q := &fakeOwners{err: &pgconn.PgError{Code: "23505", ConstraintName: constraint}}
+
+			rec := testutil.Do(t, setupOwner(q), http.MethodPost, ownerPath, newOwnerRequest())
+
+			require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+			require.Contains(t, rec.Body.String(), message)
+		})
+	}
+}
+
+func TestCreateOwnerDBError(t *testing.T) {
+	q := &fakeOwners{err: errors.New("connection refused")}
+
+	rec := testutil.Do(t, setupOwner(q), http.MethodPost, ownerPath, newOwnerRequest())
+
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+	require.NotContains(t, rec.Body.String(), "connection refused")
+}
