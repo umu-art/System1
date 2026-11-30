@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -18,7 +19,7 @@ import (
 // APIURL — адрес Bot API Telegram.
 const APIURL = "https://api.telegram.org"
 
-const timeout = 3 * time.Second
+const timeout = 10 * time.Second
 
 // pollSeconds — сколько секунд Telegram держит запрос getUpdates, если новых сообщений нет.
 const pollSeconds = 25
@@ -87,11 +88,12 @@ type Client struct {
 	poll    *http.Client
 }
 
-func New(baseURL string) *Client {
+func New(baseURL string, log *slog.Logger) *Client {
 	return &Client{
 		baseURL: strings.TrimRight(baseURL, "/"),
-		http:    httpx.NewClient(timeout),
-		poll:    httpx.NewClient(pollTimeout),
+		http:    httpx.NewExternalClient("telegram", timeout, log),
+		// getUpdates не пишется в лог: long polling повторяется каждые pollSeconds и без новых сообщений.
+		poll: &http.Client{Timeout: pollTimeout},
 	}
 }
 

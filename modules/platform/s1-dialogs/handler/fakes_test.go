@@ -255,7 +255,7 @@ type fakePublisher struct {
 	err  error
 }
 
-func (f *fakePublisher) Publish(_ context.Context, queue string, body []byte) error {
+func (f *fakePublisher) Publish(_ context.Context, queue, _ string, body []byte) error {
 	if f.err != nil {
 		return f.err
 	}

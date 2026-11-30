@@ -1,7 +1,9 @@
 package httpx
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"testing"
@@ -30,6 +32,7 @@ func TestErrorResponses(t *testing.T) {
 		{"wrapped apperr", errorsJoin(apperr.NotFound("gone")), http.StatusNotFound, "gone"},
 		{"echo error", echo.NewHTTPError(http.StatusMethodNotAllowed, "nope"), http.StatusMethodNotAllowed, "nope"},
 		{"plain error", errors.New("connection refused to 10.0.0.1"), http.StatusInternalServerError, internalError},
+		{"deadline exceeded", fmt.Errorf("get me: %w", context.DeadlineExceeded), http.StatusInternalServerError, internalError},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

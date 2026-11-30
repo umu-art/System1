@@ -12,6 +12,7 @@ import (
 
 	"system1/platform/internal/apperr"
 	"system1/platform/internal/httpx"
+	"system1/platform/internal/logx"
 	"system1/platform/s1-channels-gateway/secret"
 	"system1/platform/s1-channels-gateway/store/sqlc"
 	"system1/platform/s1-channels-gateway/telegram"
@@ -223,6 +224,7 @@ func (p *Pollers) start(ctx context.Context, id uuid.UUID, encrypted []byte, tok
 // poll получает события канала и по порядку передаёт их на обработку, пока не отменён ctx или токен не стал недействительным.
 func (p *Pollers) poll(ctx context.Context, id uuid.UUID, encrypted []byte, token string) {
 	log := p.log.With(slog.String("channel.id", id.String()))
+	ctx = logx.With(ctx, slog.String("channel.id", id.String()))
 	var offset int64
 	for ctx.Err() == nil {
 		updates, err := p.tg.GetUpdates(ctx, token, offset)
@@ -255,7 +257,7 @@ func (p *Pollers) poll(ctx context.Context, id uuid.UUID, encrypted []byte, toke
 // Ошибку apperr повтор не исправит, такое событие пропускается.
 func (p *Pollers) handleUntilDone(ctx context.Context, log *slog.Logger, id uuid.UUID, u telegram.Update) bool {
 	requestID := uuid.NewString()
-	ctx = httpx.WithRequestID(ctx, requestID)
+	ctx = logx.With(httpx.WithRequestID(ctx, requestID), slog.Int64("telegram.update_id", u.UpdateID))
 	log = log.With(slog.Int64("telegram.update_id", u.UpdateID), slog.String("http.request.header.x-request-id", requestID))
 	for {
 		err := p.handle(ctx, id, u)

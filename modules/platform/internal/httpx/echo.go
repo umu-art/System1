@@ -8,11 +8,16 @@ import (
 
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
+
+	"system1/platform/internal/logx"
 )
 
 const (
 	bodyLimit      = "1M"
 	requestTimeout = 10 * time.Second
+
+	// requestIDAttr — поле лога с X-Request-ID.
+	requestIDAttr = "http.request.header.x-request-id"
 )
 
 type requestIDKey struct{}
@@ -37,14 +42,19 @@ func New(log *slog.Logger) *echo.Echo {
 			},
 		}),
 		middleware.BodyLimit(bodyLimit),
-		middleware.ContextTimeout(requestTimeout),
+		middleware.ContextTimeoutWithConfig(middleware.ContextTimeoutConfig{
+			Timeout: requestTimeout,
+			// Echo по умолчанию отвечает на таймаут 503, а мы отдаём ошибку общему обработчику.
+			ErrorHandler: func(err error, _ echo.Context) error { return err },
+		}),
 	)
 	return e
 }
 
-// WithRequestID кладёт в контекст X-Request-ID, который HTTP-клиент передаст в вызовы других сервисов.
+// WithRequestID кладёт в контекст X-Request-ID, который HTTP-клиент передаст в вызовы других сервисов, а логгер допишет в записи.
 func WithRequestID(ctx context.Context, id string) context.Context {
-	return context.WithValue(ctx, requestIDKey{}, id)
+	ctx = context.WithValue(ctx, requestIDKey{}, id)
+	return logx.With(ctx, slog.String(requestIDAttr, id))
 }
 
 // RequestID возвращает X-Request-ID текущего запроса.
@@ -71,7 +81,7 @@ func requestLogger(log *slog.Logger) echo.MiddlewareFunc {
 				slog.String("url.path", v.URIPath),
 				slog.Int("http.response.status_code", v.Status),
 				slog.Float64("http.server.request.duration", v.Latency.Seconds()),
-				slog.String("http.request.header.x-request-id", v.RequestID),
+				slog.String(requestIDAttr, v.RequestID),
 			}
 			level := slog.LevelInfo
 			if v.Error != nil {

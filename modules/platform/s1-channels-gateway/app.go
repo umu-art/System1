@@ -47,13 +47,13 @@ func run() error {
 	}
 	defer pool.Close()
 
-	tg := telegram.New(telegram.APIURL)
-	dc := dialogs.New(cfg.DialogsURL)
+	tg := telegram.New(telegram.APIURL, log)
+	dc := dialogs.New(cfg.DialogsURL, log)
 	rabbit := mq.New(cfg.RabbitMQURL, log, mq.QueueOutbound)
 	q := sqlc.New(pool)
 	e := newServer(cfg, log, pool, tg, dc, box)
 	out := service.NewOutbound(q, tg, dc, rabbit, log, service.PollRetry)
-	pollers := service.NewPollers(q, tg, box, service.NewInbound(q, dc).Handle, out, lockConn(pool), log,
+	pollers := service.NewPollers(q, tg, box, service.NewInbound(q, dc, log).Handle, out, lockConn(pool), log,
 		service.PollInterval, service.PollRetry)
 
 	g, ctx := errgroup.WithContext(ctx)
