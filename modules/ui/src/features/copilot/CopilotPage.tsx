@@ -1,23 +1,30 @@
 import { useMutation } from '@tanstack/react-query'
-import { Bot, Loader2, Plus, Send } from 'lucide-react'
+import { ArrowRight, Bot, Loader2, Plus, Send, Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Badge, Button, Card, ErrorBoundary, JsonViewer, SegmentedTabs, Textarea } from '@/components/ui'
-import { copilotApi, type CopilotSessionSnapshot } from '@/lib/api'
+import { Button, CopyChip, SegmentedTabs, Textarea } from '@/components/ui'
+import { copilotApi } from '@/lib/api'
+import { useCopilotSession } from '@/lib/copilot-store'
 import { cn, shortUuid } from '@/lib/utils'
 import { toast } from 'sonner'
+import { CopilotInspector, type InspectorTab } from './CopilotInspector'
+import { parseSpecification, parseValidation, STARTER_PROMPTS } from './copilot-spec'
 
-type InspectorTab = 'spec' | 'trace'
+type MobilePane = 'chat' | 'inspector'
 
 export function CopilotPage() {
-  const [session, setSession] = useState<CopilotSessionSnapshot | null>(null)
+  const { session, setSession } = useCopilotSession()
+
   const [input, setInput] = useState('')
+  const [pendingUserMessage, setPendingUserMessage] = useState<string | null>(null)
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('spec')
+  const [mobilePane, setMobilePane] = useState<MobilePane>('chat')
   const scrollRef = useRef<HTMLDivElement>(null)
 
   const createSessionMutation = useMutation({
     mutationFn: () => copilotApi.createSession(),
     onSuccess: (snap) => {
       setSession(snap)
+      setPendingUserMessage(null)
       toast.success(`Сессия копилота создана (${shortUuid(snap.id)})`)
     },
   })
@@ -31,15 +38,23 @@ export function CopilotPage() {
       }
       return copilotApi.sendMessage(current.id, text)
     },
+    onMutate: (text) => {
+      setPendingUserMessage(text)
+      setInput('')
+    },
     onSuccess: (snap) => {
       setSession(snap)
-      setInput('')
+      setPendingUserMessage(null)
+    },
+    onError: (_err, text) => {
+      setPendingUserMessage(null)
+      setInput(text)
     },
   })
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' })
-  }, [session?.dialog.length, sendMessageMutation.isPending])
+  }, [session?.dialog.length, pendingUserMessage, sendMessageMutation.isPending])
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
@@ -48,16 +63,36 @@ export function CopilotPage() {
     sendMessageMutation.mutate(trimmed)
   }
 
+  const parsedSpec = session?.specification ? parseSpecification(session.specification) : null
+  const parsedValidation = parseValidation(session?.validation ?? null)
+
   return (
-    <div className="flex h-full min-h-0">
-      {/* Left: Real Copilot Chat */}
-      <div className="flex min-w-0 flex-1 flex-col border-r border-border">
-        <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Bot className="h-4 w-4 text-domain-copilot" />
-            <span className="text-xs font-medium text-foreground">
-              {session ? `Сессия ${shortUuid(session.id)} · rev ${session.revision}` : 'Новый диалог'}
+    <div className="flex h-full min-h-0 flex-col lg:flex-row">
+      <div className="flex items-center justify-between border-b border-border bg-sidebar px-4 py-2 lg:hidden">
+        <SegmentedTabs
+          layoutId="copilot-mobile-pane"
+          value={mobilePane}
+          onChange={setMobilePane}
+          options={[
+            { value: 'chat', label: 'Диалог' },
+            { value: 'inspector', label: 'Инспектор', badge: session?.revision ?? 0 },
+          ]}
+        />
+      </div>
+
+      <div
+        className={cn(
+          'flex min-w-0 flex-1 flex-col border-r border-border',
+          mobilePane !== 'chat' && 'hidden lg:flex',
+        )}
+      >
+        <div className="flex items-center justify-between gap-3 border-b border-border bg-sidebar/50 px-5 py-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Bot className="h-4 w-4 shrink-0 text-domain-copilot" />
+            <span className="truncate text-xs font-medium text-foreground">
+              {session ? `Редакция #${session.revision}` : 'Новый диалог с Копилотом'}
             </span>
+            {session && <CopyChip value={session.id} />}
           </div>
           <Button
             size="sm"
@@ -71,45 +106,78 @@ export function CopilotPage() {
         </div>
 
         <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto p-5">
-          {!session || session.dialog.length === 0 ? (
-            <div className="flex h-full flex-col items-center justify-center text-center">
-              <p className="text-sm font-medium text-foreground">
+          {(!session || session.dialog.length === 0) && !pendingUserMessage ? (
+            <div className="mx-auto flex h-full max-w-xl flex-col items-center justify-center text-center">
+              <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-domain-copilot/30 bg-domain-copilot/10 text-domain-copilot">
+                <Sparkles className="h-5 w-5" />
+              </div>
+              <p className="text-sm font-semibold text-foreground">
                 Опишите бизнес-процесс для сборки сценария
               </p>
-              <p className="mt-1 max-w-sm text-xs text-muted">
-                Сообщения уходят напрямую в живой `s1-scenario-builder` на stage. Сессия создастся автоматически при первом сообщении.
+              <p className="mt-1 max-w-md text-xs leading-relaxed text-muted">
+                Копилот уточнит требования, сформирует структурированный PRD, карту сценариев и
+                проверит её валидатором.
               </p>
+
+              <div className="mt-5 grid w-full grid-cols-1 gap-2 text-left">
+                {STARTER_PROMPTS.map((preset) => (
+                  <button
+                    key={preset.title}
+                    type="button"
+                    onClick={() => setInput(preset.text)}
+                    className="surface-card group flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left transition-all hover:border-domain-copilot/40 hover:bg-elevated/40 cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-medium text-foreground">{preset.title}</div>
+                      <div className="mt-0.5 truncate text-[11px] text-muted">{preset.text}</div>
+                    </div>
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
+                  </button>
+                ))}
+              </div>
             </div>
           ) : (
-            session.dialog.map((msg, idx) => {
-              const isUser = msg.role === 'user'
-              return (
-                <div
-                  key={`${idx}-${msg.role}`}
-                  className={cn('flex flex-col', isUser ? 'items-end' : 'items-start')}
-                >
+            <>
+              {(session?.dialog ?? []).map((msg, idx) => {
+                const isUser = msg.role === 'user'
+                return (
                   <div
-                    className={cn(
-                      'max-w-xl whitespace-pre-wrap rounded-xl px-4 py-2.5 text-sm leading-relaxed',
-                      isUser
-                        ? 'bg-inverted text-inverted-foreground'
-                        : 'border border-border bg-surface text-foreground',
-                    )}
+                    key={`${idx}-${msg.role}`}
+                    className={cn('flex flex-col', isUser ? 'items-end' : 'items-start')}
                   >
-                    {typeof msg.content === 'string'
-                      ? msg.content
-                      : JSON.stringify(msg.content, null, 2)}
+                    <div
+                      className={cn(
+                        'max-w-xl whitespace-pre-wrap rounded-xl px-4 py-2.5 text-sm leading-relaxed',
+                        isUser
+                          ? 'bezel-primary bg-inverted text-inverted-foreground'
+                          : 'surface-card text-foreground',
+                      )}
+                    >
+                      {typeof msg.content === 'string'
+                        ? msg.content
+                        : JSON.stringify(msg.content, null, 2)}
+                    </div>
+                  </div>
+                )
+              })}
+
+              {pendingUserMessage && (
+                <div className="flex flex-col items-end">
+                  <div className="bezel-primary max-w-xl whitespace-pre-wrap rounded-xl bg-inverted px-4 py-2.5 text-sm leading-relaxed text-inverted-foreground">
+                    {pendingUserMessage}
                   </div>
                 </div>
-              )
-            })
-          )}
+              )}
 
-          {sendMessageMutation.isPending && (
-            <div className="flex items-center gap-2 text-xs text-muted">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              Копилот отвечает…
-            </div>
+              {sendMessageMutation.isPending && (
+                <div className="flex flex-col items-start">
+                  <div className="surface-card inline-flex items-center gap-2.5 rounded-xl px-4 py-2.5 text-xs text-secondary">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-domain-copilot" />
+                    <span>Копилот формирует ответ…</span>
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </div>
 
@@ -126,7 +194,7 @@ export function CopilotPage() {
                   }
                 }
               }}
-              placeholder="Например: Хочу Telegram-бота, который продаёт видеопоздравления от Деда Мороза…"
+              placeholder="Опишите задачу или ответьте на вопрос Копилота…"
               className="min-h-[44px] max-h-36 resize-none py-2.5"
             />
             <Button
@@ -141,122 +209,18 @@ export function CopilotPage() {
         </form>
       </div>
 
-      {/* Right: Real Specification & Tool Trace */}
-      <div className="hidden w-[400px] shrink-0 flex-col bg-sidebar lg:flex">
-        <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
-          <SegmentedTabs
-            layoutId="copilot-inspector"
-            value={inspectorTab}
-            onChange={setInspectorTab}
-            options={[
-              { value: 'spec', label: 'Спецификация', badge: session?.revision ?? 0 },
-              { value: 'trace', label: 'Трассировка', badge: session?.trace.length ?? 0 },
-            ]}
-          />
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-4">
-          {inspectorTab === 'spec' ? (
-            <div className="space-y-4">
-              {session?.specification ? (
-                <ErrorBoundary
-                  resetKey={session.revision}
-                  title="Не удалось отобразить спецификацию"
-                >
-                  <SpecificationView
-                    specification={session.specification}
-                    revision={session.revision}
-                    validated={Boolean(session.validation)}
-                  />
-                </ErrorBoundary>
-              ) : (
-                <div className="py-12 text-center text-xs text-muted">
-                  Спецификация появится здесь, когда копилот вызовет `save_specification`
-                </div>
-              )}
-
-              {session?.validation && (
-                <JsonViewer title="Validation" data={session.validation} />
-              )}
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {!session || session.trace.length === 0 ? (
-                <div className="py-12 text-center text-xs text-muted">
-                  Вызовов инструментов пока не было
-                </div>
-              ) : (
-                session.trace.map((ev, i) => (
-                  <Card key={`${ev.turn}-${ev.tool}-${i}`} className="p-3.5 space-y-2">
-                    <div className="flex items-center justify-between font-mono text-[11px]">
-                      <Badge variant="copilot">{ev.tool}</Badge>
-                      <span className="text-muted">turn {ev.turn}</span>
-                    </div>
-                    <JsonViewer title="arguments" data={ev.arguments} />
-                    {ev.result !== null && ev.result !== undefined && (
-                      <JsonViewer title="result" data={ev.result} />
-                    )}
-                  </Card>
-                ))
-              )}
-            </div>
-          )}
-        </div>
-      </div>
+      <CopilotInspector
+        session={session}
+        parsedSpec={parsedSpec}
+        parsedValidation={parsedValidation}
+        inspectorTab={inspectorTab}
+        onTabChange={setInspectorTab}
+        onPickQuestion={(q) => {
+          setInput((prev) => (prev ? `${prev}\n${q}: ` : `По вопросу «${q}»: `))
+          setMobilePane('chat')
+        }}
+        visibleOnMobile={mobilePane === 'inspector'}
+      />
     </div>
   )
-}
-
-function SpecificationView({
-  specification,
-  revision,
-  validated,
-}: {
-  specification: unknown
-  revision: number
-  validated: boolean
-}) {
-  if (typeof specification === 'string') {
-    return (
-      <Card className="p-4">
-        <div className="mb-2 flex items-center justify-between">
-          <span className="font-mono text-[11px] text-muted">revision #{revision}</span>
-          {validated && <Badge variant="analytics">validated</Badge>}
-        </div>
-        <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-foreground">
-          {specification}
-        </pre>
-      </Card>
-    )
-  }
-
-  if (specification && typeof specification === 'object') {
-    const obj = specification as Record<string, unknown>
-    const hasPrd = typeof obj.prd === 'string' && obj.prd.trim().length > 0
-    const hasWorkflows = obj.workflows !== undefined
-
-    if (hasPrd || hasWorkflows) {
-      return (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between px-1">
-            <span className="font-mono text-[11px] text-muted">revision #{revision}</span>
-            {validated && <Badge variant="analytics">validated</Badge>}
-          </div>
-          {hasPrd && (
-            <Card className="p-4">
-              <div className="mb-2 font-mono text-[10px] uppercase tracking-wider text-muted">
-                PRD
-              </div>
-              <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-foreground">
-                {obj.prd as string}
-              </pre>
-            </Card>
-          )}
-          {hasWorkflows && <JsonViewer title="Workflows" data={obj.workflows} />}
-        </div>
-      )
-    }
-  }
-
-  return <JsonViewer title={`Specification · rev #${revision}`} data={specification} />
 }

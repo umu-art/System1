@@ -1,11 +1,16 @@
 import type { HTMLAttributes } from 'react'
 import { cn } from '@/lib/utils'
 
-export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+export interface CardProps extends HTMLAttributes<HTMLDivElement> {
+  interactive?: boolean
+}
+
+export function Card({ className, interactive = false, ...props }: CardProps) {
   return (
     <div
       className={cn(
-        'rounded-xl border border-border bg-surface text-foreground transition-colors',
+        'surface-card rounded-xl text-foreground transition-all duration-150',
+        interactive && 'hover:border-border-strong hover:bg-elevated/35 cursor-pointer',
         className,
       )}
       {...props}
@@ -17,7 +22,7 @@ export function InvertedCard({ className, ...props }: HTMLAttributes<HTMLDivElem
   return (
     <div
       className={cn(
-        'rounded-xl border border-transparent bg-inverted text-inverted-foreground shadow-sm transition-colors',
+        'rounded-xl border border-transparent bg-inverted text-inverted-foreground bezel-primary transition-colors',
         className,
       )}
       {...props}

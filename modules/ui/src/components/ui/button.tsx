@@ -8,15 +8,15 @@ const buttonVariants = cva(
     variants: {
       variant: {
         primary:
-          'bg-inverted text-inverted-foreground hover:opacity-90 shadow-xs',
+          'bg-inverted text-inverted-foreground bezel-primary hover:brightness-95 dark:hover:brightness-105',
         secondary:
-          'bg-elevated text-foreground hover:bg-border-strong/40 border border-border',
+          'bg-elevated text-foreground hover:border-border-strong hover:bg-elevated/80 border border-border',
         outline:
-          'border border-border-strong bg-transparent text-foreground hover:bg-elevated',
+          'border border-border-strong bg-surface/60 text-foreground hover:bg-elevated hover:border-foreground/25',
         ghost:
           'bg-transparent text-secondary hover:text-foreground hover:bg-elevated',
         danger:
-          'bg-domain-danger/15 text-domain-danger border border-domain-danger/30 hover:bg-domain-danger/25',
+          'bg-domain-danger/14 text-domain-danger border border-domain-danger/30 hover:bg-domain-danger/22',
       },
       size: {
         sm: 'h-8 px-3 text-xs',

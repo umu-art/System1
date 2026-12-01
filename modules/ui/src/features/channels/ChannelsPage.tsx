@@ -1,14 +1,71 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, Copy, Plus, Trash2 } from 'lucide-react'
+import { ExternalLink, KeyRound, Plus, Radio, Trash2 } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import type { ChannelDto, ChannelPlatform } from 's1-ui-api'
-import { Badge, Button, Card, Input, JsonViewer, Label, Modal, StatusDot } from '@/components/ui'
+import {
+  Badge,
+  Button,
+  Card,
+  ConfirmDialog,
+  CopyChip,
+  EmptyState,
+  Input,
+  JsonViewer,
+  Label,
+  Modal,
+  SegmentedTabs,
+  SlideOverDrawer,
+  StatusDot,
+} from '@/components/ui'
 import { channelsApi } from '@/lib/api'
 import { useAppState } from '@/lib/app-state'
-import { formatDateTime, shortUuid } from '@/lib/utils'
+import { queryKeys } from '@/lib/query-keys'
+import { cn, formatDateTime, shortUuid } from '@/lib/utils'
 import { toast } from 'sonner'
 
 const PLATFORMS: ChannelPlatform[] = ['telegram', 'vk', 'whatsapp', 'max']
+
+const PLATFORM_META: Record<
+  ChannelPlatform,
+  {
+    label: string
+    short: string
+    hint: string
+    placeholder: string
+    badgeVariant: 'ui' | 'platform' | 'analytics' | 'copilot'
+  }
+> = {
+  telegram: {
+    label: 'Telegram',
+    short: 'TG',
+    hint: 'Токен из @BotFather — имя бота подтянется автоматически',
+    placeholder: '123456789:AAF...',
+    badgeVariant: 'ui',
+  },
+  vk: {
+    label: 'ВКонтакте',
+    short: 'VK',
+    hint: 'Ключ доступа сообщества ВКонтакте с правами на сообщения',
+    placeholder: 'vk1.a....',
+    badgeVariant: 'platform',
+  },
+  whatsapp: {
+    label: 'WhatsApp',
+    short: 'WA',
+    hint: 'Токен Cloud API / провайдера WhatsApp Business',
+    placeholder: 'EAAG...',
+    badgeVariant: 'analytics',
+  },
+  max: {
+    label: 'MAX',
+    short: 'MAX',
+    hint: 'Бот-токен платформы MAX',
+    placeholder: 'max_token_...',
+    badgeVariant: 'copilot',
+  },
+}
+
+type ChannelDrawerTab = 'connection' | 'json'
 
 export function ChannelsPage() {
   const queryClient = useQueryClient()
@@ -16,19 +73,21 @@ export function ChannelsPage() {
 
   const [createOpen, setCreateOpen] = useState(false)
   const [selectedChannel, setSelectedChannel] = useState<ChannelDto | null>(null)
+  const [drawerTab, setDrawerTab] = useState<ChannelDrawerTab>('connection')
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
+
   const [platform, setPlatform] = useState<ChannelPlatform>('telegram')
   const [token, setToken] = useState('')
   const [newToken, setNewToken] = useState('')
-  const [copiedId, setCopiedId] = useState<string | null>(null)
 
   const channelsQuery = useQuery({
-    queryKey: ['channels', activeServiceId],
+    queryKey: queryKeys.channels(activeServiceId),
     enabled: Boolean(activeServiceId),
     queryFn: () => channelsApi.listChannels({ serviceId: activeServiceId, page: 0, size: 100 }),
   })
 
   const channelDetailQuery = useQuery({
-    queryKey: ['channel', selectedChannel?.id],
+    queryKey: queryKeys.channel(selectedChannel?.id ?? ''),
     enabled: Boolean(selectedChannel?.id),
     queryFn: () => channelsApi.getChannel({ id: selectedChannel!.id }),
   })
@@ -75,15 +134,12 @@ export function ChannelsPage() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => channelsApi.deleteChannel({ id }),
     onSuccess: () => {
-      window.location.reload()
+      toast.success('Канал отключён')
+      setConfirmDeleteOpen(false)
+      setSelectedChannel(null)
+      void queryClient.invalidateQueries({ queryKey: ['channels', activeServiceId] })
     },
   })
-
-  const handleCopy = async (id: string) => {
-    await navigator.clipboard.writeText(id)
-    setCopiedId(id)
-    setTimeout(() => setCopiedId(null), 1400)
-  }
 
   const handleCreate = (e: FormEvent) => {
     e.preventDefault()
@@ -97,14 +153,24 @@ export function ChannelsPage() {
     updateMutation.mutate()
   }
 
+  const openChannelDrawer = (ch: ChannelDto) => {
+    setSelectedChannel(ch)
+    setDrawerTab('connection')
+    setNewToken('')
+  }
+
   return (
-    <div className="mx-auto max-w-6xl space-y-5 p-6">
+    <div className="@container mx-auto max-w-6xl space-y-5 p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-muted">
-          Каналы сервиса{' '}
-          <span className="font-medium text-foreground">{activeService?.name ?? '—'}</span>:{' '}
-          <span className="font-mono text-foreground">{channelsQuery.data?.total ?? 0}</span>
-        </p>
+        <div className="flex items-center gap-2.5 text-xs text-muted">
+          <span>
+            Каналы сервиса{' '}
+            <span className="font-medium text-foreground">{activeService?.name ?? '—'}</span>
+          </span>
+          <span className="font-mono text-foreground tabular-nums">
+            ({channelsQuery.data?.total ?? 0})
+          </span>
+        </div>
         <Button size="sm" disabled={!activeServiceId} onClick={() => setCreateOpen(true)}>
           <Plus className="h-3.5 w-3.5" />
           Подключить бота
@@ -112,151 +178,135 @@ export function ChannelsPage() {
       </div>
 
       {!activeServiceId ? (
-        <Card className="p-10 text-center text-xs text-muted">
-          Выберите активный сервис в сайдбаре.
-        </Card>
+        <EmptyState
+          icon={<Radio className="h-5 w-5" />}
+          title="Не выбран активный сервис"
+          description="Выберите сервис в левом переключателе контекста, чтобы управлять его ботами."
+        />
+      ) : channelsQuery.isLoading ? (
+        <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2 @5xl:grid-cols-3">
+          {[0, 1].map((i) => (
+            <Card key={i} className="h-40 animate-pulse bg-surface/60 p-5" />
+          ))}
+        </div>
+      ) : channels.length === 0 ? (
+        <EmptyState
+          icon={<Radio className="h-5 w-5" />}
+          title="К сервису не подключён ни один бот"
+          description="Подключите Telegram, ВКонтакте, WhatsApp или MAX — шлюз начнёт принимать и отправлять сообщения."
+          action={
+            <Button size="sm" onClick={() => setCreateOpen(true)}>
+              <Plus className="h-3.5 w-3.5" />
+              Подключить первого бота
+            </Button>
+          }
+        />
       ) : (
-        <Card className="overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-border bg-subtle font-mono text-[10px] uppercase tracking-wider text-muted">
-                <tr>
-                  <th className="px-4 py-3 font-medium">Бот / Канал</th>
-                  <th className="px-4 py-3 font-medium">Платформа</th>
-                  <th className="px-4 py-3 font-medium">Статус</th>
-                  <th className="px-4 py-3 font-medium">UUID</th>
-                  <th className="px-4 py-3 font-medium">Подключён</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {channelsQuery.isLoading && (
-                  <tr>
-                    <td colSpan={5} className="px-4 py-8 text-center text-muted">
-                      Загрузка каналов…
-                    </td>
-                  </tr>
-                )}
-                {!channelsQuery.isLoading && channels.length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="px-4 py-8 text-center text-muted">
-                      К этому сервису не подключено ни одного канала
-                    </td>
-                  </tr>
-                )}
-                {channels.map((ch) => (
-                  <tr
-                    key={ch.id}
-                    onClick={() => {
-                      setSelectedChannel(ch)
-                      setNewToken('')
-                    }}
-                    className="transition-colors hover:bg-subtle/60 cursor-pointer"
-                  >
-                    <td className="px-4 py-3 font-medium text-foreground">
-                      <div className="flex items-center gap-2">
-                        <StatusDot
-                          tone={ch.status === 'active' ? 'analytics' : 'muted'}
-                          pulse={ch.status === 'active'}
-                        />
-                        <span>{ch.botUsername ? `@${ch.botUsername}` : ch.platform}</span>
+        <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2 @5xl:grid-cols-3">
+          {channels.map((ch) => {
+            const meta = PLATFORM_META[ch.platform]
+            const active = ch.status === 'active'
+            const tgUrl =
+              ch.platform === 'telegram' && ch.botUsername
+                ? `https://t.me/${ch.botUsername.replace(/^@/, '')}`
+                : null
+
+            return (
+              <Card
+                key={ch.id}
+                interactive
+                onClick={() => openChannelDrawer(ch)}
+                className="flex flex-col justify-between p-4.5"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border-strong bg-elevated font-mono text-[11px] font-semibold text-foreground">
+                        {meta.short}
                       </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <Badge variant="platform">{ch.platform.toUpperCase()}</Badge>
-                    </td>
-                    <td className="px-4 py-3 font-mono text-[11px] text-secondary">{ch.status}</td>
-                    <td className="px-4 py-3 font-mono text-[11px] text-muted">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          void handleCopy(ch.id)
-                        }}
-                        className="inline-flex items-center gap-1 hover:text-foreground cursor-pointer"
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <StatusDot tone={active ? 'analytics' : 'muted'} pulse={active} />
+                          <span className="truncate text-sm font-semibold text-foreground">
+                            {ch.botUsername ? `@${ch.botUsername}` : meta.label}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 truncate whitespace-nowrap font-mono text-[11px] text-muted">
+                          {meta.label} · {active ? 'Активен' : 'Отключён'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <Badge variant={meta.badgeVariant} className="shrink-0">
+                      {ch.platform.toUpperCase()}
+                    </Badge>
+                  </div>
+
+                  {tgUrl && (
+                    <div className="mt-3.5">
+                      <a
+                        href={tgUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-border bg-subtle px-2.5 py-1 font-mono text-[11px] text-secondary transition-colors hover:border-border-strong hover:text-foreground"
                       >
-                        {copiedId === ch.id ? (
-                          <Check className="h-3 w-3 text-domain-analytics" />
-                        ) : (
-                          <Copy className="h-3 w-3" />
-                        )}
-                        {shortUuid(ch.id)}
-                      </button>
-                    </td>
-                    <td className="px-4 py-3 font-mono text-[11px] text-muted tabular-nums whitespace-nowrap">
-                      {formatDateTime(ch.created)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+                        <ExternalLink className="h-3 w-3" />
+                        t.me/{ch.botUsername.replace(/^@/, '')}
+                      </a>
+                    </div>
+                  )}
+                </div>
+
+                <div className="mt-4 flex items-center justify-between gap-2 border-t border-border pt-3">
+                  <CopyChip value={ch.id} />
+                  <span className="font-mono text-[11px] text-muted tabular-nums">
+                    {formatDateTime(ch.created)}
+                  </span>
+                </div>
+              </Card>
+            )
+          })}
+        </div>
       )}
 
-      {/* Channel Detail & Edit Token Modal */}
-      <Modal
+      <SlideOverDrawer
         open={Boolean(selectedChannel)}
         onOpenChange={(o) => !o && setSelectedChannel(null)}
         title={detail?.botUsername ? `@${detail.botUsername}` : detail?.platform || 'Канал'}
-        description="GET / PUT / DELETE /api/channels-gateway/channel"
-        className="max-w-xl max-h-[85vh] overflow-y-auto"
-      >
-        {detail && (
-          <div className="space-y-5">
-            <div className="grid grid-cols-2 gap-3 rounded-xl border border-border bg-subtle p-3.5 text-xs">
-              <div>
-                <div className="font-mono text-[10px] uppercase text-muted">Платформа</div>
-                <div className="mt-0.5 font-medium text-foreground">{detail.platform}</div>
-              </div>
-              <div>
-                <div className="font-mono text-[10px] uppercase text-muted">Статус</div>
-                <div className="mt-0.5 flex items-center gap-1.5 font-medium text-foreground">
-                  <StatusDot tone={detail.status === 'active' ? 'analytics' : 'muted'} />
-                  {detail.status}
-                </div>
-              </div>
-              <div className="col-span-2">
-                <div className="font-mono text-[10px] uppercase text-muted">Channel UUID</div>
-                <div className="mt-0.5 font-mono text-[11px] text-secondary">{detail.id}</div>
-              </div>
-              <div className="col-span-2">
-                <div className="font-mono text-[10px] uppercase text-muted">Service UUID</div>
-                <div className="mt-0.5 font-mono text-[11px] text-secondary">
-                  {detail.serviceId}
-                </div>
-              </div>
-            </div>
-
-            <form onSubmit={handleUpdateToken} className="space-y-3">
-              <div className="space-y-1.5">
-                <Label>Заменить токен бота</Label>
-                <div className="flex gap-2">
-                  <Input
-                    required
-                    type="password"
-                    value={newToken}
-                    onChange={(e) => setNewToken(e.target.value)}
-                    placeholder="Вставьте новый токен из BotFather…"
-                  />
-                  <Button type="submit" disabled={!newToken.trim() || updateMutation.isPending}>
-                    {updateMutation.isPending ? 'Сохранение…' : 'Сохранить'}
-                  </Button>
-                </div>
-                <p className="text-[11px] text-muted">
-                  Имя бота (@botUsername) подтягивается автоматически из платформы по токену.
-                </p>
-              </div>
-            </form>
-
-            <JsonViewer data={detail} title="ChannelDto" />
-
-            <div className="flex justify-between border-t border-border pt-3">
+        subtitle={
+          detail ? `${PLATFORM_META[detail.platform].label} · ${shortUuid(detail.id)}` : undefined
+        }
+        badge={
+          detail && (
+            <Badge variant={detail.status === 'active' ? 'analytics' : 'default'}>
+              <StatusDot
+                tone={detail.status === 'active' ? 'analytics' : 'muted'}
+                className="h-1.5 w-1.5"
+              />
+              {detail.status === 'active' ? 'Активен' : 'Отключён'}
+            </Badge>
+          )
+        }
+        headerExtra={
+          <SegmentedTabs
+            layoutId="channel-drawer-tabs"
+            value={drawerTab}
+            onChange={setDrawerTab}
+            options={[
+              { value: 'connection', label: 'Подключение' },
+              { value: 'json', label: 'JSON' },
+            ]}
+          />
+        }
+        footer={
+          detail && (
+            <div className="flex items-center justify-between gap-2">
               <Button
                 type="button"
                 variant="danger"
                 size="sm"
-                disabled={deleteMutation.isPending}
-                onClick={() => deleteMutation.mutate(detail.id)}
+                onClick={() => setConfirmDeleteOpen(true)}
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 Отключить канал
@@ -270,32 +320,125 @@ export function ChannelsPage() {
                 Закрыть
               </Button>
             </div>
+          )
+        }
+      >
+        {detail && drawerTab === 'connection' && (
+          <div className="space-y-5">
+            <div className="grid grid-cols-2 gap-3 rounded-xl border border-border bg-subtle p-3.5 text-xs">
+              <div>
+                <div className="font-mono text-[10px] uppercase text-muted">Платформа</div>
+                <div className="mt-1 font-medium text-foreground">
+                  {PLATFORM_META[detail.platform].label}
+                </div>
+              </div>
+              <div>
+                <div className="font-mono text-[10px] uppercase text-muted">Подключён</div>
+                <div className="mt-1 font-mono text-[11px] text-secondary tabular-nums">
+                  {formatDateTime(detail.created)}
+                </div>
+              </div>
+              <div className="col-span-2 flex items-center justify-between gap-2 border-t border-border pt-2.5">
+                <span className="font-mono text-[10px] uppercase text-muted">Channel UUID</span>
+                <CopyChip value={detail.id} full />
+              </div>
+              <div className="col-span-2 flex items-center justify-between gap-2">
+                <span className="font-mono text-[10px] uppercase text-muted">Service UUID</span>
+                <CopyChip value={detail.serviceId} full />
+              </div>
+            </div>
+
+            {detail.platform === 'telegram' && detail.botUsername && (
+              <div className="flex items-center justify-between rounded-xl border border-border bg-subtle px-3.5 py-2.5 text-xs">
+                <span className="text-secondary">Открыть бота в Telegram</span>
+                <a
+                  href={`https://t.me/${detail.botUsername.replace(/^@/, '')}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 font-mono text-xs font-medium text-foreground hover:underline"
+                >
+                  @{detail.botUsername.replace(/^@/, '')}
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </div>
+            )}
+
+            <form onSubmit={handleUpdateToken} className="space-y-3 border-t border-border pt-4">
+              <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-muted">
+                <KeyRound className="h-3.5 w-3.5" />
+                Ротация токена бота
+              </div>
+              <div className="flex gap-2">
+                <Input
+                  required
+                  type="password"
+                  value={newToken}
+                  onChange={(e) => setNewToken(e.target.value)}
+                  placeholder="Вставьте новый токен…"
+                />
+                <Button type="submit" disabled={!newToken.trim() || updateMutation.isPending}>
+                  {updateMutation.isPending ? 'Сохранение…' : 'Обновить'}
+                </Button>
+              </div>
+              <p className="text-[11px] text-muted">
+                Бот должен остаться тем же самым. Токен в открытом виде на платформу не возвращается.
+              </p>
+            </form>
           </div>
         )}
-      </Modal>
 
-      {/* Connect New Bot Modal */}
+        {detail && drawerTab === 'json' && (
+          <JsonViewer data={detail} title="ChannelDto" maxHeightClass="max-h-[70vh]" />
+        )}
+      </SlideOverDrawer>
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        onOpenChange={setConfirmDeleteOpen}
+        title="Отключить канал?"
+        description={`Бот ${detail?.botUsername ? `@${detail.botUsername}` : ''} перестанет получать входящие сообщения и отправлять ответы.`}
+        confirmLabel="Отключить"
+        pending={deleteMutation.isPending}
+        onConfirm={() => {
+          if (detail) deleteMutation.mutate(detail.id)
+        }}
+      />
+
       <Modal
         open={createOpen}
         onOpenChange={setCreateOpen}
         title="Подключить бота к сервису"
-        description="POST /api/channels-gateway/channel"
+        description={`Контекст: ${activeService?.name ?? '—'}`}
       >
         <form onSubmit={handleCreate} className="space-y-4">
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <Label>Платформа</Label>
-            <select
-              value={platform}
-              onChange={(e) => setPlatform(e.target.value as ChannelPlatform)}
-              className="flex h-9 w-full rounded-lg border border-border-strong bg-background px-3 text-sm text-foreground focus:outline-none"
-            >
-              {PLATFORMS.map((p) => (
-                <option key={p} value={p}>
-                  {p.toUpperCase()}
-                </option>
-              ))}
-            </select>
+            <div className="grid grid-cols-2 gap-2">
+              {PLATFORMS.map((p) => {
+                const meta = PLATFORM_META[p]
+                const selected = platform === p
+                return (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setPlatform(p)}
+                    className={cn(
+                      'flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left text-xs transition-all cursor-pointer',
+                      selected
+                        ? 'border-foreground/50 bg-elevated font-semibold text-foreground'
+                        : 'border-border bg-subtle text-secondary hover:border-border-strong hover:text-foreground',
+                    )}
+                  >
+                    <span className="flex h-6 w-8 items-center justify-center rounded border border-border-strong bg-surface font-mono text-[10px]">
+                      {meta.short}
+                    </span>
+                    <span>{meta.label}</span>
+                  </button>
+                )
+              })}
+            </div>
           </div>
+
           <div className="space-y-1.5">
             <Label>Токен бота</Label>
             <Input
@@ -303,9 +446,11 @@ export function ChannelsPage() {
               type="password"
               value={token}
               onChange={(e) => setToken(e.target.value)}
-              placeholder="123456:ABC-DEF..."
+              placeholder={PLATFORM_META[platform].placeholder}
             />
+            <p className="text-[11px] text-muted">{PLATFORM_META[platform].hint}</p>
           </div>
+
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="ghost" onClick={() => setCreateOpen(false)}>
               Отмена
