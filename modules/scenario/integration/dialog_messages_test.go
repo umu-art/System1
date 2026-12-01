@@ -40,7 +40,12 @@ func TestWorkflowDialogMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	ownerID, serviceID, otherOwner, otherService := seedOwner(t, ctx, db)
+	const serviceID = "00000000-0000-0000-0000-000000000101"
+	var ownerID string
+	if err := db.QueryRow(ctx, "SELECT owner_id::text FROM owners.services WHERE id = $1", serviceID).Scan(&ownerID); err != nil {
+		t.Fatal(err)
+	}
+	otherOwner, otherService := seedOwnerService(t, ctx, db)
 	dialogID, clientID := seedDialog(t, ctx, db, serviceID)
 
 	connection, err := amqp.Dial(rabbitURL)
@@ -122,6 +127,7 @@ func TestWorkflowDialogMessages(t *testing.T) {
 	defer editor.Close()
 	var workflow validatorapi.WorkflowDto
 	request(t, editor.URL, "POST", "/v1/workflow", ownerID, map[string]string{"serviceId": serviceID}, &workflow, 201)
+	defer request(t, editor.URL, "DELETE", "/v1/workflow?workflowId="+workflow.WorkflowId, ownerID, nil, nil, 200)
 	request(t, editor.URL, "POST", "/v1/workflow/"+workflow.WorkflowId+"/bulk/block", ownerID, graphBatch(
 		block("start", "command", `{"command":"/start","scope":"entry","next":"prompt"}`),
 		block("prompt", "send_message", `{"text":"Начинаем","next":"wait1"}`),
@@ -155,6 +161,12 @@ func TestWorkflowDialogMessages(t *testing.T) {
 	stranger := start
 	stranger.ClientId = uuid.NewString()
 	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, stranger, nil, 404)
+	wrongDialog := start
+	wrongDialog.DialogId = uuid.NewString()
+	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, wrongDialog, nil, 404)
+	foreign := start
+	foreign.WorkflowId, foreign.EntryBlockId = foreignWorkflow.WorkflowId, "start"
+	request(t, engine.URL, "POST", "/v1/workflow/run", otherOwner, foreign, nil, 404)
 
 	expectReply := func(wantText string) string {
 		t.Helper()
@@ -366,6 +378,9 @@ func TestWorkflowDialogMessages(t *testing.T) {
 				t.Fatalf("out-of-order notifications blocked the queue: %v", err)
 			}
 			if count == 2 {
+				for _, id := range []string{older, newer} {
+					request(t, engine.URL, "GET", "/v1/workflow/run/by-message/"+id, ownerID, nil, nil, 404)
+				}
 				return
 			}
 			time.Sleep(20 * time.Millisecond)

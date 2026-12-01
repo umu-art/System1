@@ -28,13 +28,11 @@ type handler struct {
 func NewServer(db *pgxpool.Pool, env string, messaging *Messaging) *echo.Echo {
 	e := workflowhttp.NewServer(db, `SELECT r.current_block_id, r.status, r.variables, r.state,
 		r.dialog_id, r.client_id, s.owner_id, s.removed, w.service_id, b.workflow_id, b.id, b.type, b.metadata,
-		i.id, i.run_id, o.run_id, o.sequence, o.text, o.next_attempt, d.id, d.service_id, d.type, d.removed, d.status, dc.dialog_id, dc.client_id, dc.removed
+		i.id, i.run_id, o.run_id, o.sequence, o.text, o.next_attempt
 		FROM workflow.runs r
 		JOIN owners.services s ON s.id = r.service_id
 		CROSS JOIN workflow_validator.workflows w
 		CROSS JOIN workflow_validator.blocks b
-		CROSS JOIN dialogs.dialogs d
-		CROSS JOIN dialogs.dialog_clients dc
 		CROSS JOIN workflow.inbound_messages i
 		CROSS JOIN workflow.outbound_messages o
 		WHERE false`)
@@ -126,8 +124,15 @@ func (h *handler) start(ctx context.Context, runID, workflowID, entry string, re
 		if h.messaging == nil {
 			return nil, echo.NewHTTPError(http.StatusServiceUnavailable, "Dialog messaging is unavailable")
 		}
-		if err := h.messaging.checkParticipant(ctx, recipient, serviceID); err != nil {
-			return nil, err
+		if serviceID != temporaryDialogServiceID {
+			return nil, echo.NewHTTPError(http.StatusNotFound, "Workflow is outside the configured dialog service")
+		}
+		member, err := h.messaging.dialogs.hasParticipant(ctx, recipient)
+		if err != nil {
+			return nil, echo.NewHTTPError(http.StatusServiceUnavailable, "Dialog lookup unavailable").SetInternal(err)
+		}
+		if !member {
+			return nil, echo.NewHTTPError(http.StatusNotFound, "Dialog participant not found")
 		}
 	}
 

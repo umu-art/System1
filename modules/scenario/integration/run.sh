@@ -9,7 +9,7 @@ For an existing isolated, migrated and seeded test environment, set all three:
 TEST_DATABASE_URL, TEST_RABBITMQ_URL, TEST_RABBITMQ_MANAGEMENT_URL.
 Its dialog queues must be empty and have no other consumers.
 Optional: PYTHON, DOCKER_BIN, TEST_ENGINE_DATABASE_URL, TEST_VALIDATOR_DATABASE_URL,
-TEST_USER_ID and TEST_SERVICE_ID. --skip-generation reuses generated OpenAPI and sqlc.
+TEST_USER_ID. Dialog routing uses the seeded service 00000000-0000-0000-0000-000000000101. --skip-generation reuses generated OpenAPI and sqlc.
 HELP
 }
 
@@ -83,13 +83,21 @@ if [[ -z "${TEST_DATABASE_URL:-}" ]]; then
     done < <(printf '%s\n' db/postgres/migrations/V*.sql | sort -V)
     "$docker" exec -i "$pg" psql -q -v ON_ERROR_STOP=1 -U system1 -d system1 < modules/platform/seed.sql
 
+    "$docker" exec -i "$pg" psql -q -v ON_ERROR_STOP=1 -U system1 -d system1 <<'SQL'
+CREATE ROLE workflow_engine_test LOGIN PASSWORD 'workflow_engine_test';
+GRANT USAGE ON SCHEMA owners, workflow_validator, workflow TO workflow_engine_test;
+GRANT SELECT ON owners.services, workflow_validator.workflows, workflow_validator.blocks TO workflow_engine_test;
+GRANT SELECT, INSERT, UPDATE ON workflow.runs, workflow.inbound_messages, workflow.outbound_messages TO workflow_engine_test;
+GRANT DELETE ON workflow.outbound_messages TO workflow_engine_test;
+SQL
+    export TEST_ENGINE_DATABASE_URL="postgres://workflow_engine_test:workflow_engine_test@127.0.0.1:$(mapped_port "$pg" 5432)/system1?sslmode=disable"
     TEST_DATABASE_URL="postgres://system1:system1@127.0.0.1:$(mapped_port "$pg" 5432)/system1?sslmode=disable"
     TEST_RABBITMQ_URL="amqp://system1:system1@127.0.0.1:$(mapped_port "$rabbit" 5672)/"
     TEST_RABBITMQ_MANAGEMENT_URL="http://127.0.0.1:$(mapped_port "$rabbit" 15672)"
 fi
 export TEST_DATABASE_URL TEST_RABBITMQ_URL TEST_RABBITMQ_MANAGEMENT_URL
 export TEST_USER_ID="${TEST_USER_ID:-00000000-0000-0000-0000-000000000001}"
-export TEST_SERVICE_ID="${TEST_SERVICE_ID:-00000000-0000-0000-0000-000000000101}"
+export TEST_SERVICE_ID=00000000-0000-0000-0000-000000000101
 
 start_service() {
     local service=$1 url_var=$2 port url pid deadline

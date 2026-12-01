@@ -198,9 +198,13 @@ func (m *Messaging) receiveMessage(ctx context.Context, id uuid.UUID) error {
 }
 
 func (m *Messaging) applyMessage(ctx context.Context, message dialogsapi.MessageDto, eventID string) error {
+	member, err := m.dialogs.hasParticipant(ctx, participant{DialogID: message.DialogId, ClientID: message.ClientId})
+	if err != nil {
+		return err
+	}
 	return pgx.BeginFunc(ctx, m.db, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, "INSERT INTO workflow.inbound_messages (id) VALUES ($1) ON CONFLICT DO NOTHING", message.Id)
-		if err != nil || tag.RowsAffected() == 0 {
+		if err != nil || tag.RowsAffected() == 0 || !member {
 			return err
 		}
 		current, err := routeMessage(ctx, tx, message, eventID)
