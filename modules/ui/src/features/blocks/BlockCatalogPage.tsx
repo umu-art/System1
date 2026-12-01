@@ -11,9 +11,11 @@ import {
   Film,
   GitBranch,
   KeyRound,
+  List,
   Loader2,
   Lock,
   MessageSquareMore,
+  Network,
   PlusCircle,
   Receipt,
   RefreshCw,
@@ -36,14 +38,17 @@ import {
   EmptyState,
   Input,
   JsonViewer,
+  MermaidDiagram,
   SegmentedTabs,
   StatusDot,
   type BadgeProps,
+  type MermaidDirection,
 } from '@/components/ui'
 import { workflowBlocksApi } from '@/lib/api'
 import { queryKeys } from '@/lib/query-keys'
 import { cn } from '@/lib/utils'
 import { BLOCK_OUTPUT_DOCS, buildBlockExample } from './block-examples'
+import { buildBlockPortMermaid, buildCatalogPipelineMermaid } from './block-mermaid'
 import {
   parseBlockSchema,
   type ParsedBlockSchema,
@@ -52,7 +57,8 @@ import {
 
 type CategoryKey = 'all' | 'triggers' | 'communication' | 'logic' | 'integrations'
 type ConcreteCategoryKey = Exclude<CategoryKey, 'all'> | 'other'
-type DetailTab = 'spec' | 'example' | 'schema'
+type CatalogViewMode = 'map' | 'list'
+type DetailTab = 'spec' | 'ports' | 'example' | 'schema'
 
 interface CategoryMeta {
   label: string
@@ -150,6 +156,9 @@ const REF_CHEAT_SHEET = [
 ]
 
 export function BlockCatalogPage() {
+  const [viewMode, setViewMode] = useState<CatalogViewMode>('map')
+  const [mapDirection, setMapDirection] = useState<MermaidDirection>('TD')
+  const [portDirection, setPortDirection] = useState<MermaidDirection>('LR')
   const [search, setSearch] = useState('')
   const [categoryFilter, setCategoryFilter] = useState<CategoryKey>('all')
   const [selectedType, setSelectedType] = useState<string>('')
@@ -210,23 +219,50 @@ export function BlockCatalogPage() {
     })
   }, [items, categoryFilter, search])
 
+  const visibleItems = viewMode === 'map' ? items : filteredItems
+
   useEffect(() => {
-    if (filteredItems.length === 0) return
-    const stillVisible = filteredItems.some((item) => item.entry.type === selectedType)
+    if (visibleItems.length === 0) return
+    const stillVisible = visibleItems.some((item) => item.entry.type === selectedType)
     if (!stillVisible) {
-      setSelectedType(filteredItems[0].entry.type)
+      setSelectedType(visibleItems[0].entry.type)
     }
-  }, [filteredItems, selectedType])
+  }, [visibleItems, selectedType])
 
   const activeItem = useMemo(
-    () => filteredItems.find((item) => item.entry.type === selectedType) ?? filteredItems[0] ?? null,
-    [filteredItems, selectedType],
+    () => visibleItems.find((item) => item.entry.type === selectedType) ?? visibleItems[0] ?? null,
+    [visibleItems, selectedType],
   )
+
+  const pipelineDiagram = useMemo(
+    () =>
+      buildCatalogPipelineMermaid(
+        items.map((item) => item.entry),
+        activeItem?.entry.type ?? selectedType,
+        mapDirection,
+      ),
+    [items, activeItem?.entry.type, selectedType, mapDirection],
+  )
+
+  const portDiagramCode = useMemo(() => {
+    if (!activeItem) return ''
+    return buildBlockPortMermaid(
+      activeItem.entry.type,
+      activeItem.parsed,
+      BLOCK_OUTPUT_DOCS[activeItem.entry.type],
+      portDirection,
+    )
+  }, [activeItem, portDirection])
 
   const exampleBundle = useMemo(() => {
     if (!activeItem) return null
     return buildBlockExample(activeItem.entry.type, activeItem.parsed)
   }, [activeItem])
+
+  const handleSelectType = (type: string) => {
+    setSelectedType(type)
+    setCopiedDto(false)
+  }
 
   const handleCopyFullDto = async () => {
     if (!exampleBundle) return
@@ -268,12 +304,24 @@ export function BlockCatalogPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-subtle px-2.5 py-1 text-xs">
-                <span className="text-muted">Типов:</span>
-                <span className="font-mono font-semibold text-foreground tabular-nums">
-                  {items.length}
-                </span>
-              </div>
+              <SegmentedTabs
+                layoutId="block-catalog-view-mode"
+                value={viewMode}
+                onChange={setViewMode}
+                options={[
+                  {
+                    value: 'map',
+                    label: 'Карта пайплайна',
+                    icon: <Network className="h-3.5 w-3.5" />,
+                  },
+                  {
+                    value: 'list',
+                    label: 'Список типов',
+                    icon: <List className="h-3.5 w-3.5" />,
+                    badge: items.length,
+                  },
+                ]}
+              />
               <div className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-subtle px-2.5 py-1 text-xs">
                 <span className="text-muted">Entry-триггеры:</span>
                 <span className="font-mono font-semibold text-domain-scenario tabular-nums">
@@ -294,56 +342,58 @@ export function BlockCatalogPage() {
             </div>
           </div>
 
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="relative w-full lg:max-w-sm">
-              <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
-              <Input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Поиск по типу, описанию или полям схемы..."
-                className="pr-8 pl-8 text-xs"
-              />
-              {search && (
-                <button
-                  type="button"
-                  onClick={() => setSearch('')}
-                  aria-label="Очистить поиск"
-                  className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted hover:text-foreground cursor-pointer"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              {CATEGORY_FILTER_PILLS.map((pill) => {
-                const active = categoryFilter === pill.key
-                return (
+          {viewMode === 'list' && (
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div className="relative w-full lg:max-w-sm">
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+                <Input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Поиск по типу, описанию или полям схемы..."
+                  className="pr-8 pl-8 text-xs"
+                />
+                {search && (
                   <button
-                    key={pill.key}
                     type="button"
-                    onClick={() => setCategoryFilter(pill.key)}
-                    className={cn(
-                      'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors cursor-pointer',
-                      active
-                        ? 'border-transparent bg-inverted text-inverted-foreground bezel-primary'
-                        : 'border-border bg-subtle text-secondary hover:border-border-strong hover:text-foreground',
-                    )}
+                    onClick={() => setSearch('')}
+                    aria-label="Очистить поиск"
+                    className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted hover:text-foreground cursor-pointer"
                   >
-                    <span>{pill.label}</span>
-                    <span
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {CATEGORY_FILTER_PILLS.map((pill) => {
+                  const active = categoryFilter === pill.key
+                  return (
+                    <button
+                      key={pill.key}
+                      type="button"
+                      onClick={() => setCategoryFilter(pill.key)}
                       className={cn(
-                        'font-mono text-[10px] tabular-nums',
-                        active ? 'text-inverted-muted' : 'text-muted',
+                        'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors cursor-pointer',
+                        active
+                          ? 'border-transparent bg-inverted text-inverted-foreground bezel-primary'
+                          : 'border-border bg-subtle text-secondary hover:border-border-strong hover:text-foreground',
                       )}
                     >
-                      {categoryCounts[pill.key]}
-                    </span>
-                  </button>
-                )
-              })}
+                      <span>{pill.label}</span>
+                      <span
+                        className={cn(
+                          'font-mono text-[10px] tabular-nums',
+                          active ? 'text-inverted-muted' : 'text-muted',
+                        )}
+                      >
+                        {categoryCounts[pill.key]}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
 
@@ -373,7 +423,7 @@ export function BlockCatalogPage() {
           title="Манифест пуст"
           description="Сервис валидатора не вернул ни одного типа блока."
         />
-      ) : filteredItems.length === 0 ? (
+      ) : viewMode === 'list' && filteredItems.length === 0 ? (
         <EmptyState
           icon={<Search className="h-5 w-5" />}
           title="Блоки не найдены"
@@ -394,24 +444,84 @@ export function BlockCatalogPage() {
       ) : (
         /* Master-detail two-column layout */
         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
-          {/* Left list */}
-          <div className="space-y-2.5 lg:col-span-5">
-            {filteredItems.map((item) => {
-              const { entry, parsed, category, entryCapable } = item
-              const catMeta = CATEGORY_META[category]
-              const isSelected = activeItem?.entry.type === entry.type
-
-              return (
-                <button
-                  key={entry.type}
-                  type="button"
-                  onClick={() => {
-                    setSelectedType(entry.type)
-                    setCopiedDto(false)
+          {/* Left pipeline map or list */}
+          <div className={cn('space-y-3', viewMode === 'map' ? 'lg:col-span-6' : 'lg:col-span-5')}>
+            {viewMode === 'map' ? (
+              <>
+                <MermaidDiagram
+                  code={pipelineDiagram.code}
+                  direction={mapDirection}
+                  onDirectionChange={setMapDirection}
+                  title="Пайплайн блоков"
+                  minHeightClass="min-h-[380px]"
+                  maxHeightClass="max-h-[600px]"
+                  toolbarExtra={
+                    <span className="hidden text-[10px] text-muted sm:inline">
+                      Клик по узлу выбирает блок
+                    </span>
+                  }
+                  onNodeClick={(nodeId) => {
+                    const nextType = pipelineDiagram.nodeTypeMap.get(nodeId)
+                    if (nextType) {
+                      handleSelectType(nextType)
+                    }
                   }}
-                  className={cn(
-                    'surface-card w-full rounded-xl p-3.5 text-left transition-all duration-150 cursor-pointer',
-                    isSelected
+                />
+
+                <div className="surface-card rounded-xl p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                      Быстрый выбор типа
+                    </span>
+                    <div className="flex flex-wrap items-center gap-3 text-[10px] text-muted">
+                      <span className="inline-flex items-center gap-1">
+                        <span className="font-mono text-secondary">───›</span>
+                        переход
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <span className="font-mono text-domain-analytics">- - ›</span>
+                        result / ref
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {items.map((item) => {
+                      const active = activeItem?.entry.type === item.entry.type
+                      return (
+                        <button
+                          key={item.entry.type}
+                          type="button"
+                          onClick={() => handleSelectType(item.entry.type)}
+                          className={cn(
+                            'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[11px] transition-colors cursor-pointer',
+                            active
+                              ? 'border-transparent bg-inverted text-inverted-foreground'
+                              : 'border-border bg-subtle text-secondary hover:border-border-strong hover:text-foreground',
+                          )}
+                        >
+                          {getBlockIcon(item.entry.type, 'h-3 w-3')}
+                          <span>{item.entry.type}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="space-y-2.5">
+                {filteredItems.map((item) => {
+                  const { entry, parsed, category, entryCapable } = item
+                  const catMeta = CATEGORY_META[category]
+                  const isSelected = activeItem?.entry.type === entry.type
+
+                  return (
+                    <button
+                      key={entry.type}
+                      type="button"
+                      onClick={() => handleSelectType(entry.type)}
+                      className={cn(
+                        'surface-card w-full rounded-xl p-3.5 text-left transition-all duration-150 cursor-pointer',
+                        isSelected
                       ? 'border-foreground/40 bg-elevated/60 ring-1 ring-foreground/15'
                       : 'hover:border-border-strong hover:bg-elevated/35',
                   )}
@@ -470,14 +580,21 @@ export function BlockCatalogPage() {
                       })}
                     </div>
                   )}
-                </button>
-              )
-            })}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
           </div>
 
           {/* Right detail inspector */}
           {activeItem && (
-            <div className="surface-card min-w-0 rounded-xl lg:sticky lg:top-6 lg:col-span-7">
+            <div
+              className={cn(
+                'surface-card min-w-0 rounded-xl lg:sticky lg:top-6',
+                viewMode === 'map' ? 'lg:col-span-6' : 'lg:col-span-7',
+              )}
+            >
               <div className="border-b border-border p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="flex min-w-0 items-start gap-3">
@@ -511,11 +628,17 @@ export function BlockCatalogPage() {
                     layoutId="block-catalog-tabs"
                     value={detailTab}
                     onChange={setDetailTab}
+                    className="max-w-full overflow-x-auto"
                     options={[
                       {
                         value: 'spec',
                         label: 'Спецификация',
                         badge: activeItem.parsed.fields.length,
+                      },
+                      {
+                        value: 'ports',
+                        label: 'Схема портов',
+                        badge: activeItem.parsed.transitionPorts.length,
                       },
                       { value: 'example', label: 'Шаблон блока' },
                       { value: 'schema', label: 'JSON Schema' },
@@ -527,6 +650,53 @@ export function BlockCatalogPage() {
               <div className="p-5">
                 {detailTab === 'spec' && (
                   <SpecTabContent item={activeItem} />
+                )}
+
+                {detailTab === 'ports' && (
+                  <div className="space-y-4">
+                    <MermaidDiagram
+                      code={portDiagramCode}
+                      direction={portDirection}
+                      onDirectionChange={setPortDirection}
+                      compact
+                      title={`Порты · ${activeItem.entry.type}`}
+                      minHeightClass="min-h-[260px]"
+                      maxHeightClass="max-h-[460px]"
+                    />
+
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                      <div className="inset-well rounded-lg px-3 py-2.5">
+                        <div className="font-mono text-[10px] uppercase tracking-wider text-muted">
+                          Вход
+                        </div>
+                        <div className="mt-1 text-xs font-medium text-foreground">
+                          {activeItem.parsed.supportsEntryScope
+                            ? 'Старт сценария (entry)'
+                            : 'Переход из блока'}
+                        </div>
+                      </div>
+                      <div className="inset-well rounded-lg px-3 py-2.5">
+                        <div className="font-mono text-[10px] uppercase tracking-wider text-muted">
+                          Исходящие порты
+                        </div>
+                        <div className="mt-1 font-mono text-xs font-medium text-foreground">
+                          {activeItem.parsed.transitionPorts.length > 0
+                            ? activeItem.parsed.transitionPorts.map((p) => p.port).join(', ')
+                            : 'нет переходов'}
+                        </div>
+                      </div>
+                      <div className="inset-well rounded-lg px-3 py-2.5">
+                        <div className="font-mono text-[10px] uppercase tracking-wider text-muted">
+                          Выход result
+                        </div>
+                        <div className="mt-1 font-mono text-xs font-medium text-domain-analytics">
+                          {BLOCK_OUTPUT_DOCS[activeItem.entry.type]?.fields.length
+                            ? `${BLOCK_OUTPUT_DOCS[activeItem.entry.type].fields.length} пол.`
+                            : 'без result'}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 )}
 
                 {detailTab === 'example' && exampleBundle && (

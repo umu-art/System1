@@ -3,14 +3,17 @@ import {
   AlertTriangle,
   ArrowRight,
   Check,
+  ChevronDown,
+  ChevronUp,
   Code2,
   GitBranch,
+  Link2,
   Play,
   RotateCcw,
   Save,
   Trash2,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { WorkflowBlockDto, WorkflowDto } from 's1-ui-api'
 import { toast } from 'sonner'
 import {
@@ -20,8 +23,10 @@ import {
   CopyChip,
   EmptyState,
   JsonViewer,
+  MermaidDiagram,
   Textarea,
   type BadgeProps,
+  type MermaidDirection,
 } from '@/components/ui'
 import { extractApiError, extractValidationError, workflowsApi } from '@/lib/api'
 import { queryKeys } from '@/lib/query-keys'
@@ -35,6 +40,7 @@ import {
   type BlockTransition,
   type ParsedBlockMeta,
 } from './demo-workflows'
+import { buildWorkflowMermaid } from './mermaid-builders'
 
 const BLOCK_TYPE_VARIANT: Record<string, BadgeProps['variant']> = {
   command: 'scenario',
@@ -241,10 +247,10 @@ export function WorkflowGraphPanel({
     details?: unknown
   } | null>(null)
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
-  const [highlightedBlockId, setHighlightedBlockId] = useState<string | null>(null)
-
-  const blockRefs = useRef<Record<string, HTMLDivElement | null>>({})
-  const highlightTimerRef = useRef<number | null>(null)
+  const [direction, setDirection] = useState<MermaidDirection>('TD')
+  const [showDataRefs, setShowDataRefs] = useState(false)
+  const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null)
+  const [showBlockJson, setShowBlockJson] = useState(false)
 
   const orderedBlocks = useMemo(() => orderWorkflowBlocks(blocks), [blocks])
   const blockIds = useMemo(() => new Set(blocks.map((b) => b.id)), [blocks])
@@ -253,10 +259,42 @@ export function WorkflowGraphPanel({
     return strict.length > 0 ? strict : orderedBlocks.filter(isRunnableFallbackBlock)
   }, [orderedBlocks])
 
+  const defaultSelectedId = useMemo(() => {
+    const entry = orderedBlocks.find(isEntryBlock)
+    return entry?.id ?? orderedBlocks[0]?.id ?? null
+  }, [orderedBlocks])
+
+  const activeSelectedId = useMemo(() => {
+    if (selectedBlockId && blockIds.has(selectedBlockId)) return selectedBlockId
+    return defaultSelectedId
+  }, [selectedBlockId, blockIds, defaultSelectedId])
+
+  const selectedBlock = useMemo(
+    () => orderedBlocks.find((b) => b.id === activeSelectedId) ?? null,
+    [orderedBlocks, activeSelectedId],
+  )
+
+  const selectedIndex = useMemo(
+    () => (selectedBlock ? orderedBlocks.findIndex((b) => b.id === selectedBlock.id) : -1),
+    [orderedBlocks, selectedBlock],
+  )
+
+  const mermaid = useMemo(
+    () =>
+      buildWorkflowMermaid({
+        blocks,
+        direction,
+        showDataRefs,
+        selectedBlockId: activeSelectedId,
+      }),
+    [blocks, direction, showDataRefs, activeSelectedId],
+  )
+
   useEffect(() => {
     setEditorMode(false)
     setValidationError(null)
-    setHighlightedBlockId(null)
+    setSelectedBlockId(null)
+    setShowBlockJson(false)
     setJsonText(JSON.stringify(blocks, null, 2))
   }, [workflow.workflowId])
 
@@ -266,28 +304,12 @@ export function WorkflowGraphPanel({
     }
   }, [blocks, editorMode])
 
-  useEffect(() => {
-    return () => {
-      if (highlightTimerRef.current !== null) {
-        window.clearTimeout(highlightTimerRef.current)
-      }
-    }
-  }, [])
-
-  const scrollToBlock = (targetId: string) => {
-    const el = blockRefs.current[targetId]
-    if (!el) {
-      toast.warning(`Блок «${targetId}» не найден в списке`)
+  const handleSelectBlock = (targetId: string) => {
+    if (!blockIds.has(targetId)) {
+      toast.warning(`Блок «${targetId}» не найден в графе`)
       return
     }
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    setHighlightedBlockId(targetId)
-    if (highlightTimerRef.current !== null) {
-      window.clearTimeout(highlightTimerRef.current)
-    }
-    highlightTimerRef.current = window.setTimeout(() => {
-      setHighlightedBlockId((prev) => (prev === targetId ? null : prev))
-    }, 1700)
+    setSelectedBlockId(targetId)
   }
 
   const publishMutation = useMutation({
@@ -359,6 +381,19 @@ export function WorkflowGraphPanel({
       })
     }
   }
+
+  const selectedMeta = useMemo(
+    () => (selectedBlock ? parseBlockMetadata(selectedBlock.metadata) : null),
+    [selectedBlock],
+  )
+  const selectedTransitions = useMemo(
+    () => extractBlockTransitions(selectedMeta?.parsed ?? null),
+    [selectedMeta],
+  )
+  const selectedIsEntry = selectedBlock ? isEntryBlock(selectedBlock) : false
+  const selectedIsRunnable = selectedBlock
+    ? selectedIsEntry || selectedBlock.type === 'wait_message'
+    : false
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface">
@@ -494,99 +529,143 @@ export function WorkflowGraphPanel({
             }
           />
         ) : (
-          <div className="space-y-3">
-            {orderedBlocks.map((block, index) => {
-              const { parsed, parseError } = parseBlockMetadata(block.metadata)
-              const transitions = extractBlockTransitions(parsed)
-              const entry = isEntryBlock(block)
-              const runnable = entry || block.type === 'wait_message'
-              const isHighlighted = highlightedBlockId === block.id
+          <div className="space-y-4">
+            <MermaidDiagram
+              title="Граф переходов"
+              code={mermaid.code}
+              direction={direction}
+              onDirectionChange={setDirection}
+              onNodeClick={(nodeId) => {
+                const block = mermaid.nodeMap.get(nodeId)
+                if (block) {
+                  setSelectedBlockId(block.id)
+                }
+              }}
+              minHeightClass="min-h-[280px]"
+              maxHeightClass="max-h-[480px]"
+              toolbarExtra={
+                mermaid.dataRefCount > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowDataRefs((v) => !v)}
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[10px] font-medium transition-colors cursor-pointer',
+                      showDataRefs
+                        ? 'border-domain-copilot/45 bg-domain-copilot/15 text-domain-copilot'
+                        : 'border-border bg-surface text-secondary hover:border-border-strong hover:text-foreground',
+                    )}
+                    title="Показать или скрыть пунктирные связи данных { ref }"
+                  >
+                    <Link2 className="h-3 w-3" />
+                    <span>Связи ref ({mermaid.dataRefCount})</span>
+                  </button>
+                ) : undefined
+              }
+            />
 
-              return (
-                <div
-                  key={block.id}
-                  ref={(node) => {
-                    blockRefs.current[block.id] = node
-                  }}
-                  className={cn(
-                    'rounded-xl border bg-surface p-4 transition-all duration-300',
-                    isHighlighted
-                      ? 'border-domain-scenario ring-2 ring-domain-scenario/35 bg-domain-scenario/5'
-                      : 'border-border hover:border-border-strong',
-                  )}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
+            {selectedBlock && selectedMeta && (
+              <div className="rounded-xl border border-border bg-surface p-4 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {selectedIndex >= 0 && (
                       <span className="font-mono text-[11px] text-muted tabular-nums">
-                        {String(index + 1).padStart(2, '0')}
+                        {String(selectedIndex + 1).padStart(2, '0')} /{' '}
+                        {String(orderedBlocks.length).padStart(2, '0')}
                       </span>
-                      <span className="font-mono text-xs font-semibold text-foreground">
-                        {block.id}
-                      </span>
-                      <Badge
-                        variant={BLOCK_TYPE_VARIANT[block.type] ?? 'default'}
-                        className="font-mono text-[10px]"
-                      >
-                        {block.type}
+                    )}
+                    <CopyChip value={selectedBlock.id} full />
+                    <Badge
+                      variant={BLOCK_TYPE_VARIANT[selectedBlock.type] ?? 'default'}
+                      className="font-mono text-[10px]"
+                    >
+                      {selectedBlock.type}
+                    </Badge>
+                    {selectedIsEntry && (
+                      <Badge variant="inverted" className="font-mono text-[10px]">
+                        ENTRY
                       </Badge>
-                      {entry && (
-                        <Badge variant="inverted" className="font-mono text-[10px]">
-                          ENTRY
-                        </Badge>
-                      )}
-                    </div>
-
-                    {runnable && (
-                      <Button
-                        size="sm"
-                        variant={entry ? 'secondary' : 'ghost'}
-                        onClick={() => onStartRun(block.id)}
-                      >
-                        <Play className="h-3 w-3" />
-                        Запустить
-                      </Button>
                     )}
                   </div>
 
-                  <div className="mt-3">
-                    <BlockMetaPreview type={block.type} meta={parsed} parseError={parseError} />
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {selectedIsRunnable && (
+                      <Button
+                        size="sm"
+                        variant={selectedIsEntry ? 'secondary' : 'ghost'}
+                        onClick={() => onStartRun(selectedBlock.id)}
+                      >
+                        <Play className="h-3 w-3" />
+                        Запустить с этого блока
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setShowBlockJson((v) => !v)}
+                    >
+                      <Code2 className="h-3 w-3" />
+                      <span>JSON</span>
+                      {showBlockJson ? (
+                        <ChevronUp className="h-3 w-3" />
+                      ) : (
+                        <ChevronDown className="h-3 w-3" />
+                      )}
+                    </Button>
                   </div>
-
-                  {transitions.length > 0 && (
-                    <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-border pt-2.5">
-                      <span className="mr-1 font-mono text-[10px] uppercase tracking-wider text-muted">
-                        переходы
-                      </span>
-                      {transitions.map((t, tIdx) => {
-                        const exists = blockIds.has(t.targetId)
-                        return (
-                          <button
-                            key={`${t.label}-${t.targetId}-${tIdx}`}
-                            type="button"
-                            onClick={() => scrollToBlock(t.targetId)}
-                            className={cn(
-                              'inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[11px] transition-colors cursor-pointer',
-                              exists
-                                ? TRANSITION_STYLE[t.kind]
-                                : 'border-domain-danger/40 bg-domain-danger/10 text-domain-danger',
-                            )}
-                            title={
-                              exists
-                                ? `Перейти к блоку ${t.targetId}`
-                                : `Блок ${t.targetId} отсутствует в графе`
-                            }
-                          >
-                            <span>{t.label}</span>
-                            <ArrowRight className="h-3 w-3 shrink-0" />
-                            <span className="font-semibold">{t.targetId}</span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  )}
                 </div>
-              )
-            })}
+
+                {selectedTransitions.length > 0 && (
+                  <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-border pt-2.5">
+                    <span className="mr-1 font-mono text-[10px] uppercase tracking-wider text-muted">
+                      переходы
+                    </span>
+                    {selectedTransitions.map((t, tIdx) => {
+                      const exists = blockIds.has(t.targetId)
+                      return (
+                        <button
+                          key={`${t.label}-${t.targetId}-${tIdx}`}
+                          type="button"
+                          onClick={() => handleSelectBlock(t.targetId)}
+                          className={cn(
+                            'inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[11px] transition-colors cursor-pointer',
+                            exists
+                              ? TRANSITION_STYLE[t.kind]
+                              : 'border-domain-danger/40 bg-domain-danger/10 text-domain-danger',
+                          )}
+                          title={
+                            exists
+                              ? `Выбрать блок ${t.targetId}`
+                              : `Блок ${t.targetId} отсутствует в графе`
+                          }
+                        >
+                          <span>{t.label}</span>
+                          <ArrowRight className="h-3 w-3 shrink-0" />
+                          <span className="font-semibold">{t.targetId}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+
+                <div className="mt-3">
+                  <BlockMetaPreview
+                    type={selectedBlock.type}
+                    meta={selectedMeta.parsed}
+                    parseError={selectedMeta.parseError}
+                  />
+                </div>
+
+                {showBlockJson && (
+                  <div className="mt-3">
+                    <JsonViewer
+                      data={selectedMeta.parsed ?? selectedBlock.metadata}
+                      title={`metadata · ${selectedBlock.id}`}
+                      maxHeightClass="max-h-48"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>

@@ -16,5 +16,10 @@ export { EmptyState } from './empty-state'
 export { ErrorBoundary } from './error-boundary'
 export { Input, Label, Textarea } from './input'
 export { JsonViewer } from './json-viewer'
+export {
+  MermaidDiagram,
+  type MermaidDiagramProps,
+  type MermaidDirection,
+} from './mermaid-diagram'
 export { Modal } from './modal'
 export { SegmentedTabs, type TabOption } from './tabs'

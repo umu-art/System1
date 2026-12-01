@@ -7,6 +7,7 @@ import {
   MessageSquare,
   RefreshCw,
   Send,
+  X,
   XCircle,
 } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
@@ -23,17 +24,20 @@ import {
   Input,
   JsonViewer,
   Label,
+  MermaidDiagram,
   SegmentedTabs,
   SlideOverDrawer,
   StatusDot,
   type BadgeProps,
+  type MermaidDirection,
 } from '@/components/ui'
 import { extractApiError, workflowBlocksApi, workflowRunsApi } from '@/lib/api'
 import { useAppState } from '@/lib/app-state'
 import { queryKeys } from '@/lib/query-keys'
 import { upsertSessionRun, useSessionRuns } from '@/lib/session-runs'
 import { cn, formatDateTime, shortUuid } from '@/lib/utils'
-import { orderWorkflowBlocks } from './demo-workflows'
+import { orderWorkflowBlocks, parseBlockMetadata } from './demo-workflows'
+import { buildWorkflowMermaid } from './mermaid-builders'
 
 export type WorkflowRunStatus =
   | 'waiting_message'
@@ -115,6 +119,8 @@ export function RunInspectorDrawer({
   const [messageText, setMessageText] = useState('')
   const [paymentIdInput, setPaymentIdInput] = useState('')
   const [eventError, setEventError] = useState<string | null>(null)
+  const [diagramDirection, setDiagramDirection] = useState<MermaidDirection>('TD')
+  const [inspectedBlockId, setInspectedBlockId] = useState<string | null>(null)
 
   const runQuery = useQuery({
     queryKey: queryKeys.workflowRun(runId ?? '', userId),
@@ -158,12 +164,35 @@ export function RunInspectorDrawer({
     [blocksQuery.data?.blocks],
   )
 
+  const mermaid = useMemo(
+    () =>
+      buildWorkflowMermaid({
+        blocks: blocksQuery.data?.blocks ?? [],
+        direction: diagramDirection,
+        selectedBlockId: inspectedBlockId,
+        activeBlockId: run?.blockId,
+        activeStatus: run?.status,
+      }),
+    [blocksQuery.data?.blocks, diagramDirection, inspectedBlockId, run?.blockId, run?.status],
+  )
+
+  const inspectedBlock = useMemo(
+    () => orderedBlocks.find((b) => b.id === inspectedBlockId) ?? null,
+    [orderedBlocks, inspectedBlockId],
+  )
+
+  const inspectedMeta = useMemo(
+    () => (inspectedBlock ? parseBlockMetadata(inspectedBlock.metadata) : null),
+    [inspectedBlock],
+  )
+
   useEffect(() => {
     if (!open) return
     setTab('state')
     setEventError(null)
     setMessageText('')
     setPaymentIdInput('')
+    setInspectedBlockId(null)
   }, [open, runId])
 
   const sendEventMutation = useMutation({
@@ -314,41 +343,61 @@ export function RunInspectorDrawer({
               )}
             </div>
             {blocksQuery.isLoading ? (
-              <div className="h-16 animate-pulse rounded-xl border border-border bg-subtle/50" />
+              <div className="h-[220px] animate-pulse rounded-xl border border-border bg-subtle/50" />
             ) : orderedBlocks.length === 0 ? (
               <div className="rounded-xl border border-border bg-subtle/40 px-3 py-2.5 text-xs text-muted">
                 Блоки сценария недоступны (возможно, сценарий был удалён).
               </div>
             ) : (
-              <div className="flex flex-wrap gap-1.5 rounded-xl border border-border bg-subtle/40 p-3">
-                {orderedBlocks.map((b) => {
-                  const isCurrent = run.blockId === b.id
-                  const isEntry = Boolean(entryBlockId && entryBlockId === b.id)
-                  return (
-                    <div
-                      key={b.id}
-                      className={cn(
-                        'inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 font-mono text-[11px] transition-colors',
-                        isCurrent
-                          ? run.status === 'failed'
-                            ? 'border-domain-danger bg-domain-danger/14 font-semibold text-domain-danger'
-                            : 'border-domain-scenario bg-domain-scenario/14 font-semibold text-domain-scenario'
-                          : isEntry
-                            ? 'border-border-strong bg-surface text-foreground'
-                            : 'border-border bg-surface/60 text-secondary',
-                      )}
-                    >
-                      {isCurrent && (
-                        <StatusDot
-                          tone={run.status === 'failed' ? 'danger' : 'scenario'}
-                          pulse={run.status !== 'failed' && run.status !== 'completed'}
-                        />
-                      )}
-                      <span>{b.id}</span>
-                      <span className="text-[10px] opacity-70">{b.type}</span>
+              <div className="space-y-2.5">
+                <MermaidDiagram
+                  compact
+                  code={mermaid.code}
+                  direction={diagramDirection}
+                  onDirectionChange={setDiagramDirection}
+                  onNodeClick={(nodeId) => {
+                    const clicked = mermaid.nodeMap.get(nodeId)
+                    if (clicked) {
+                      setInspectedBlockId((prev) => (prev === clicked.id ? null : clicked.id))
+                    }
+                  }}
+                  minHeightClass="min-h-[220px]"
+                  maxHeightClass="max-h-[320px]"
+                />
+
+                {inspectedBlock && (
+                  <div className="space-y-2 rounded-xl border border-border bg-surface p-3 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <CopyChip value={inspectedBlock.id} full />
+                        <Badge variant="default" className="font-mono text-[10px]">
+                          {inspectedBlock.type}
+                        </Badge>
+                        {inspectedBlock.id === run.blockId && (
+                          <Badge
+                            variant={run.status === 'failed' ? 'danger' : 'copilot'}
+                            className="font-mono text-[10px]"
+                          >
+                            активен
+                          </Badge>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setInspectedBlockId(null)}
+                        className="rounded p-1 text-muted transition-colors hover:bg-elevated hover:text-foreground cursor-pointer"
+                        title="Скрыть детали блока"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
                     </div>
-                  )
-                })}
+                    <JsonViewer
+                      data={inspectedMeta?.parsed ?? inspectedBlock.metadata}
+                      title={`metadata · ${inspectedBlock.id}`}
+                      maxHeightClass="max-h-36"
+                    />
+                  </div>
+                )}
               </div>
             )}
           </div>

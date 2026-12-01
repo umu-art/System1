@@ -25,6 +25,9 @@ export default defineConfig({
           if (id.includes('node_modules/radix-ui/') || id.includes('node_modules/lucide-react/')) {
             return 'vendor-ui'
           }
+          if (id.includes('node_modules/beautiful-mermaid/') || id.includes('node_modules/elkjs/')) {
+            return 'vendor-mermaid'
+          }
           if (id.includes('api/build/ts-s1-ui-api')) {
             return 's1-ui-api'
           }
