@@ -9,6 +9,9 @@ import (
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
+
+	"system1/platform/internal/httpx"
+	"system1/platform/internal/logx"
 )
 
 const (
@@ -16,6 +19,9 @@ const (
 	QueueOutbound = "s1.dialogs.outbound"
 
 	reconnectDelay = 5 * time.Second
+
+	// headerRequestID — заголовок сообщения с X-Request-ID, по нему записи лога отправителя и получателя связываются.
+	headerRequestID = "x-request-id"
 )
 
 // ErrNotConnected — соединения с RabbitMQ сейчас нет, оно восстанавливается в фоне.
@@ -74,19 +80,24 @@ func (c *Conn) Run(ctx context.Context) error {
 	}
 }
 
-// Publish отправляет persistent-сообщение в очередь и ждёт подтверждения RabbitMQ.
-func (c *Conn) Publish(ctx context.Context, queue string, body []byte) error {
+// Publish отправляет persistent-сообщение messageID в очередь, передаёт X-Request-ID из контекста и ждёт подтверждения RabbitMQ.
+func (c *Conn) Publish(ctx context.Context, queue, messageID string, body []byte) error {
 	c.mu.Lock()
 	ch := c.ch
 	c.mu.Unlock()
 	if ch == nil {
 		return ErrNotConnected
 	}
-	confirm, err := ch.PublishWithDeferredConfirmWithContext(ctx, "", queue, false, false, amqp.Publishing{
+	msg := amqp.Publishing{
 		ContentType:  "application/json",
 		DeliveryMode: amqp.Persistent,
+		MessageId:    messageID,
 		Body:         body,
-	})
+	}
+	if id := httpx.RequestID(ctx); id != "" {
+		msg.Headers = amqp.Table{headerRequestID: id}
+	}
+	confirm, err := ch.PublishWithDeferredConfirmWithContext(ctx, "", queue, false, false, msg)
 	if err != nil {
 		return fmt.Errorf("publish to %s: %w", queue, err)
 	}
@@ -97,12 +108,18 @@ func (c *Conn) Publish(ctx context.Context, queue string, body []byte) error {
 	if !ok {
 		return fmt.Errorf("publish to %s: rabbitmq nacked", queue)
 	}
+	c.log.DebugContext(ctx, logx.EventMessagePublished,
+		slog.String("messaging.destination.name", queue),
+		slog.String("messaging.message.id", messageID),
+	)
 	return nil
 }
 
 // Delivery — сообщение из очереди, его нужно подтвердить или вернуть в очередь.
 type Delivery interface {
 	Body() []byte
+	// RequestID — X-Request-ID отправителя, пустой, если отправитель его не передал.
+	RequestID() string
 	Ack() error
 	Requeue() error
 }
@@ -114,6 +131,11 @@ type delivery struct {
 func (d delivery) Body() []byte   { return d.d.Body }
 func (d delivery) Ack() error     { return d.d.Ack(false) }
 func (d delivery) Requeue() error { return d.d.Nack(false, true) }
+
+func (d delivery) RequestID() string {
+	id, _ := d.d.Headers[headerRequestID].(string)
+	return id
+}
 
 // Consume передаёт сообщения очереди в handle, неподтверждённых не больше prefetch, и работает, пока не отменён ctx или не оборвался канал.
 // После выхода неподтверждённые сообщения RabbitMQ вернёт в очередь.
@@ -144,7 +166,13 @@ func (c *Conn) Consume(ctx context.Context, queue string, prefetch int, handle f
 			if !ok {
 				return fmt.Errorf("consume %s: channel closed", queue)
 			}
-			handle(delivery{d})
+			dd := delivery{d}
+			c.log.Debug(logx.EventMessageConsumed,
+				slog.String("messaging.destination.name", queue),
+				slog.String("messaging.message.id", d.MessageId),
+				slog.String("http.request.header.x-request-id", dd.RequestID()),
+			)
+			handle(dd)
 		}
 	}
 }

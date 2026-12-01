@@ -13,6 +13,7 @@ import (
 	dialogsapi "s1_dialogs_api/models"
 	"system1/platform/internal/apperr"
 	"system1/platform/internal/httpx"
+	"system1/platform/internal/testutil"
 )
 
 func TestRemoveDialogs(t *testing.T) {
@@ -27,7 +28,7 @@ func TestRemoveDialogs(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	require.NoError(t, New(srv.URL+"/").RemoveDialogs(t.Context(), []uuid.UUID{a, b}))
+	require.NoError(t, New(srv.URL+"/", testutil.DiscardLog()).RemoveDialogs(t.Context(), []uuid.UUID{a, b}))
 }
 
 func TestRemoveDialogsUnexpectedStatus(t *testing.T) {
@@ -36,7 +37,7 @@ func TestRemoveDialogsUnexpectedStatus(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	require.Error(t, New(srv.URL).RemoveDialogs(t.Context(), []uuid.UUID{uuid.New()}))
+	require.Error(t, New(srv.URL, testutil.DiscardLog()).RemoveDialogs(t.Context(), []uuid.UUID{uuid.New()}))
 }
 
 func TestCreateClient(t *testing.T) {
@@ -51,7 +52,7 @@ func TestCreateClient(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	dto, err := New(srv.URL).CreateClient(t.Context(), dialogsapi.CreateClientRequest{DisplayName: "Маша", Language: "ru"})
+	dto, err := New(srv.URL, testutil.DiscardLog()).CreateClient(t.Context(), dialogsapi.CreateClientRequest{DisplayName: "Маша", Language: "ru"})
 
 	require.NoError(t, err)
 	require.Equal(t, id.String(), dto.Id)
@@ -71,7 +72,7 @@ func TestCreateDialog(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	dto, err := New(srv.URL).CreateDialog(t.Context(), dialogsapi.CreateDialogRequest{
+	dto, err := New(srv.URL, testutil.DiscardLog()).CreateDialog(t.Context(), dialogsapi.CreateDialogRequest{
 		ClientId: clientID.String(), ServiceId: serviceID.String(), Type: dialogsapi.DIALOGTYPE_PRIVATE,
 	})
 
@@ -99,7 +100,7 @@ func TestCreateMessage(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	require.NoError(t, New(srv.URL).CreateMessage(t.Context(), want))
+	require.NoError(t, New(srv.URL, testutil.DiscardLog()).CreateMessage(t.Context(), want))
 }
 
 func TestCreateMessageStatusErrors(t *testing.T) {
@@ -119,7 +120,7 @@ func TestCreateMessageStatusErrors(t *testing.T) {
 			}))
 			t.Cleanup(srv.Close)
 
-			err := New(srv.URL).CreateMessage(t.Context(), dialogsapi.CreateMessageRequest{})
+			err := New(srv.URL, testutil.DiscardLog()).CreateMessage(t.Context(), dialogsapi.CreateMessageRequest{})
 
 			require.Error(t, err)
 			ae, ok := apperr.As(err)
@@ -140,7 +141,7 @@ func TestPassesRequestID(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	require.NoError(t, New(srv.URL).CreateMessage(httpx.WithRequestID(t.Context(), "req-1"), dialogsapi.CreateMessageRequest{}))
+	require.NoError(t, New(srv.URL, testutil.DiscardLog()).CreateMessage(httpx.WithRequestID(t.Context(), "req-1"), dialogsapi.CreateMessageRequest{}))
 }
 
 func TestReportMessageDelivery(t *testing.T) {
@@ -156,7 +157,7 @@ func TestReportMessageDelivery(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	err := New(srv.URL).ReportMessageDelivery(t.Context(), dialogsapi.MessageDeliveryRequest{
+	err := New(srv.URL, testutil.DiscardLog()).ReportMessageDelivery(t.Context(), dialogsapi.MessageDeliveryRequest{
 		MessageId: id.String(), Result: dialogsapi.MESSAGEDELIVERYRESULT_SENT, ExternalId: "4522",
 	})
 
@@ -169,7 +170,7 @@ func TestReportMessageDeliveryNotFound(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	err := New(srv.URL).ReportMessageDelivery(t.Context(), dialogsapi.MessageDeliveryRequest{
+	err := New(srv.URL, testutil.DiscardLog()).ReportMessageDelivery(t.Context(), dialogsapi.MessageDeliveryRequest{
 		MessageId: uuid.NewString(), Result: dialogsapi.MESSAGEDELIVERYRESULT_FAILED,
 	})
 

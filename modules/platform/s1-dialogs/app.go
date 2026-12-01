@@ -39,7 +39,7 @@ func run() error {
 	defer pool.Close()
 
 	rabbit := mq.New(cfg.RabbitMQURL, log, mq.QueueInbound, mq.QueueOutbound)
-	e := newServer(cfg, log, pool, owners.New(cfg.OwnersURL), rabbit)
+	e := newServer(cfg, log, pool, owners.New(cfg.OwnersURL, log), rabbit)
 
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {

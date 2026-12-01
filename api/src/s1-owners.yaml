@@ -6,7 +6,147 @@ info:
   version: 1.0.0
 
 paths:
+  /api/owners/owner:
+    post:
+      tags:
+        - owner
+      operationId: createOwner
+      summary: Зарегистрировать владельца
+      description: Создаёт владельца с логином и паролем. Пароль хранится только в виде хэша.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOwnerRequest'
+      responses:
+        '201':
+          description: Владелец создан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerDto'
+        '409':
+          description: Логин или email уже заняты другим владельцем, в сообщении указано, какое поле.
+    get:
+      tags:
+        - owner
+      operationId: getOwner
+      summary: Получить владельца
+      description: Возвращает владельца. Удалённый владелец считается несуществующим.
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+            description: Идентификатор владельца.
+      responses:
+        '200':
+          description: Владелец
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerDto'
+        '404':
+          description: Владельца нет или он удалён
+    put:
+      tags:
+        - owner
+      operationId: updateOwner
+      summary: Изменить имя владельца
+      description: Заменяет имя и фамилию владельца. Логин и email не меняются.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateOwnerRequest'
+      responses:
+        '200':
+          description: Владелец изменён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerDto'
+        '404':
+          description: Владельца нет или он удалён
+    delete:
+      tags:
+        - owner
+      operationId: deleteOwner
+      summary: Удалить владельца
+      description: Мягко удаляет владельца вместе со всеми его сервисами. После этого владелец и его сервисы считаются несуществующими.
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+            description: Идентификатор владельца.
+      responses:
+        '204':
+          description: Владелец и его сервисы удалены
+        '404':
+          description: Владельца нет или он уже удалён
+
+  /api/owners/owner/list:
+    get:
+      tags:
+        - owner
+      operationId: listOwners
+      summary: Получить владельцев
+      description: Возвращает неудалённых владельцев постранично, новые первыми.
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            description: Номер страницы, начиная с 0.
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          required: false
+          schema:
+            type: integer
+            description: Количество записей на странице.
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Страница владельцев
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerPageDto'
+
   /api/owners/service:
+    post:
+      tags:
+        - service
+      operationId: createService
+      summary: Создать сервис
+      description: Создаёт сервис владельца.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateServiceRequest'
+      responses:
+        '201':
+          description: Сервис создан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceDto'
+        '422':
+          description: Владельца нет или он удалён
     get:
       tags:
         - service
@@ -30,9 +170,260 @@ paths:
                 $ref: '#/components/schemas/ServiceDto'
         '404':
           description: Сервиса нет или он удалён
+    put:
+      tags:
+        - service
+      operationId: updateService
+      summary: Изменить сервис
+      description: Заменяет название и описание сервиса. Владелец сервиса не меняется.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateServiceRequest'
+      responses:
+        '200':
+          description: Сервис изменён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceDto'
+        '404':
+          description: Сервиса нет или он удалён
+    delete:
+      tags:
+        - service
+      operationId: deleteService
+      summary: Удалить сервис
+      description: Мягко удаляет сервис. После этого сервис считается несуществующим.
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+            description: Идентификатор сервиса.
+      responses:
+        '204':
+          description: Сервис удалён
+        '404':
+          description: Сервиса нет или он уже удалён
+
+  /api/owners/service/list:
+    get:
+      tags:
+        - service
+      operationId: listServices
+      summary: Получить сервисы
+      description: Возвращает неудалённые сервисы постранично, новые первыми. Без ownerId — сервисы всех владельцев.
+      parameters:
+        - name: ownerId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+            description: Показать только сервисы этого владельца. Если владельца нет, страница пустая.
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            description: Номер страницы, начиная с 0.
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          required: false
+          schema:
+            type: integer
+            description: Количество записей на странице.
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Страница сервисов
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServicePageDto'
 
 components:
   schemas:
+
+    CreateOwnerRequest:
+      type: object
+      description: Данные для регистрации владельца.
+      required:
+        - username
+        - firstName
+        - lastName
+        - email
+        - password
+      properties:
+        username:
+          type: string
+          description: Логин. Уникален без учёта регистра, после регистрации не меняется.
+          pattern: '^[A-Za-z0-9_.-]{3,32}$'
+          example: ded_moroz
+        firstName:
+          type: string
+          description: Имя.
+          minLength: 1
+          maxLength: 255
+          example: Иван
+        lastName:
+          type: string
+          description: Фамилия.
+          minLength: 1
+          maxLength: 255
+          example: Петров
+        email:
+          type: string
+          format: email
+          description: Email. Уникален без учёта регистра, после регистрации не меняется.
+          maxLength: 255
+          example: ivan@example.com
+        password:
+          type: string
+          format: password
+          description: Пароль.
+          minLength: 8
+          maxLength: 72
+
+    UpdateOwnerRequest:
+      type: object
+      description: Новое имя владельца.
+      required:
+        - id
+        - firstName
+        - lastName
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Идентификатор владельца.
+        firstName:
+          type: string
+          description: Имя.
+          minLength: 1
+          maxLength: 255
+          example: Иван
+        lastName:
+          type: string
+          description: Фамилия.
+          minLength: 1
+          maxLength: 255
+          example: Петров
+
+    OwnerDto:
+      type: object
+      description: Владелец — человек, который создаёт и ведёт сервисы на платформе.
+      required:
+        - id
+        - username
+        - firstName
+        - lastName
+        - email
+        - created
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Идентификатор владельца.
+        username:
+          type: string
+          description: Логин.
+          example: ded_moroz
+        firstName:
+          type: string
+          description: Имя.
+          example: Иван
+        lastName:
+          type: string
+          description: Фамилия.
+          example: Петров
+        email:
+          type: string
+          format: email
+          description: Email.
+          example: ivan@example.com
+        created:
+          type: string
+          format: date-time
+          description: Когда владелец зарегистрировался.
+          example: '2026-11-24T10:00:00Z'
+
+    OwnerPageDto:
+      type: object
+      description: Страница владельцев.
+      required:
+        - items
+        - page
+        - size
+        - total
+      properties:
+        items:
+          type: array
+          description: Владельцы на странице.
+          items:
+            $ref: '#/components/schemas/OwnerDto'
+        page:
+          type: integer
+          description: Номер страницы, начиная с 0.
+        size:
+          type: integer
+          description: Размер страницы.
+        total:
+          type: integer
+          description: Сколько всего неудалённых владельцев.
+
+    CreateServiceRequest:
+      type: object
+      description: Данные нового сервиса.
+      required:
+        - ownerId
+        - name
+      properties:
+        ownerId:
+          type: string
+          format: uuid
+          description: Владелец, которому будет принадлежать сервис.
+        name:
+          type: string
+          description: Название.
+          minLength: 1
+          maxLength: 1024
+          example: Дед Мороз
+        description:
+          type: string
+          description: Описание.
+          example: Видеопоздравления от Деда Мороза
+
+    UpdateServiceRequest:
+      type: object
+      description: Новые название и описание сервиса. Если описания нет, оно удаляется.
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Идентификатор сервиса.
+        name:
+          type: string
+          description: Название.
+          minLength: 1
+          maxLength: 1024
+          example: Дед Мороз
+        description:
+          type: string
+          description: Описание.
+          example: Видеопоздравления от Деда Мороза
 
     ServiceDto:
       type: object
@@ -64,3 +455,27 @@ components:
           format: date-time
           description: Когда сервис создан.
           example: '2026-11-24T10:00:00Z'
+
+    ServicePageDto:
+      type: object
+      description: Страница сервисов.
+      required:
+        - items
+        - page
+        - size
+        - total
+      properties:
+        items:
+          type: array
+          description: Сервисы на странице.
+          items:
+            $ref: '#/components/schemas/ServiceDto'
+        page:
+          type: integer
+          description: Номер страницы, начиная с 0.
+        size:
+          type: integer
+          description: Размер страницы.
+        total:
+          type: integer
+          description: Сколько всего сервисов подходит под условия.

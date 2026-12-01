@@ -15,6 +15,7 @@ import (
 	dialogsapi "s1_dialogs_api/models"
 	"system1/platform/internal/apperr"
 	"system1/platform/internal/httpx"
+	"system1/platform/internal/logx"
 	"system1/platform/internal/mq"
 	"system1/platform/s1-channels-gateway/store/sqlc"
 	"system1/platform/s1-channels-gateway/telegram"
@@ -63,7 +64,12 @@ func (o *Outbound) consume(ctx context.Context, to route) {
 		err := o.consumer.Consume(ctx, mq.QueueOutbound, OutboundPrefetch, func(d mq.Delivery) {
 			o.dispatch(ctx, d, to)
 		})
-		if err != nil && ctx.Err() == nil {
+		switch {
+		case err == nil || ctx.Err() != nil:
+		case errors.Is(err, mq.ErrNotConnected):
+			// Разрыв соединения уже записан в лог mq, здесь только ждём переподключения.
+			o.log.Debug("consume replies waiting for rabbitmq")
+		default:
 			o.log.Warn("consume replies failed", slog.String("exception.message", err.Error()))
 		}
 		sleep(ctx, o.retry)
@@ -84,8 +90,12 @@ func (o *Outbound) dispatch(ctx context.Context, d mq.Delivery, to route) {
 		ack(o.log, d)
 		return
 	}
-	requestID := uuid.NewString()
-	ctx = httpx.WithRequestID(ctx, requestID)
+	// Ответ продолжает X-Request-ID запроса, который его создал.
+	requestID := d.RequestID()
+	if requestID == "" {
+		requestID = uuid.NewString()
+	}
+	ctx = logx.With(httpx.WithRequestID(ctx, requestID), slog.String("messaging.message.id", id.String()))
 	log := o.log.With(
 		slog.String("messaging.message.id", id.String()),
 		slog.String("http.request.header.x-request-id", requestID),
@@ -121,6 +131,7 @@ func (o *Outbound) dispatch(ctx context.Context, d mq.Delivery, to route) {
 // send по порядку отправляет ответы канала, пока не отменён ctx.
 func (o *Outbound) send(ctx context.Context, channelID uuid.UUID, token string, replies <-chan reply) {
 	log := o.log.With(slog.String("channel.id", channelID.String()))
+	ctx = logx.With(ctx, slog.String("channel.id", channelID.String()))
 	for {
 		select {
 		case <-ctx.Done():
@@ -133,7 +144,7 @@ func (o *Outbound) send(ctx context.Context, channelID uuid.UUID, token string, 
 
 // deliver отправляет ответ клиенту и сообщает сервису диалогов, дошёл ли он.
 func (o *Outbound) deliver(ctx context.Context, log *slog.Logger, token string, r reply) {
-	ctx = httpx.WithRequestID(ctx, r.requestID)
+	ctx = logx.With(httpx.WithRequestID(ctx, r.requestID), slog.String("messaging.message.id", r.id.String()))
 	log = log.With(
 		slog.String("messaging.message.id", r.id.String()),
 		slog.String("http.request.header.x-request-id", r.requestID),
@@ -151,6 +162,8 @@ func (o *Outbound) deliver(ctx context.Context, log *slog.Logger, token string, 
 	if err != nil {
 		log.Warn("reply not sent", slog.String("exception.message", err.Error()))
 		req = dialogsapi.MessageDeliveryRequest{MessageId: r.id.String(), Result: dialogsapi.MESSAGEDELIVERYRESULT_FAILED}
+	} else {
+		log.DebugContext(ctx, logx.EventReplySent, slog.Int64("telegram.message_id", externalID))
 	}
 	o.report(ctx, log, r.delivery, req)
 }
@@ -202,6 +215,7 @@ func (o *Outbound) report(ctx context.Context, log *slog.Logger, d mq.Delivery, 
 	for {
 		err := o.dialogs.ReportMessageDelivery(ctx, req)
 		if err == nil {
+			log.DebugContext(ctx, logx.EventDeliveryReported, slog.String("message.delivery.result", string(req.Result)))
 			ack(log, d)
 			return
 		}

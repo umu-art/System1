@@ -19,6 +19,7 @@ import (
 
 	gatewayroutes "s1_channels_gateway_api/handlers"
 	gatewayapi "s1_channels_gateway_api/models"
+	ownersapi "s1_owners_api/models"
 	"system1/platform/internal/apperr"
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/testutil"
@@ -39,16 +40,15 @@ type fakeQueries struct {
 	listParams *sqlc.ListChannelsParams
 	countArgs  *sqlc.CountChannelsParams
 
-	serviceExists bool
-	botConnected  bool
-	createErr     error
-	created       *sqlc.CreateChannelParams
-	updateErr     error
-	updated       *sqlc.UpdateChannelTokenParams
-	dialogIDs     []uuid.UUID
-	removedRows   int64
-	removeErr     error
-	removedID     *uuid.UUID
+	botConnected bool
+	createErr    error
+	created      *sqlc.CreateChannelParams
+	updateErr    error
+	updated      *sqlc.UpdateChannelTokenParams
+	dialogIDs    []uuid.UUID
+	removedRows  int64
+	removeErr    error
+	removedID    *uuid.UUID
 }
 
 func (f *fakeQueries) ListChannelDialogIDs(_ context.Context, _ uuid.UUID) ([]uuid.UUID, error) {
@@ -75,6 +75,22 @@ func (f *fakeDialogs) RemoveDialogs(_ context.Context, ids []uuid.UUID) error {
 	return f.err
 }
 
+// fakeOwners подменяет сервис владельцев: сервис есть, пока не задано missing или err.
+type fakeOwners struct {
+	missing bool
+	err     error
+}
+
+func (f *fakeOwners) GetService(_ context.Context, id uuid.UUID) (ownersapi.ServiceDto, error) {
+	if f.err != nil {
+		return ownersapi.ServiceDto{}, f.err
+	}
+	if f.missing {
+		return ownersapi.ServiceDto{}, apperr.NotFound("service not found")
+	}
+	return ownersapi.ServiceDto{Id: id.String()}, nil
+}
+
 func (f *fakeQueries) UpdateChannelToken(_ context.Context, arg sqlc.UpdateChannelTokenParams) (sqlc.UpdateChannelTokenRow, error) {
 	if f.updateErr != nil {
 		return sqlc.UpdateChannelTokenRow{}, f.updateErr
@@ -85,10 +101,6 @@ func (f *fakeQueries) UpdateChannelToken(_ context.Context, arg sqlc.UpdateChann
 	now := time.Now().UTC()
 	row.Updated = &now
 	return row, nil
-}
-
-func (f *fakeQueries) ServiceExists(_ context.Context, _ uuid.UUID) (bool, error) {
-	return f.serviceExists, f.err
 }
 
 func (f *fakeQueries) BotConnected(_ context.Context, _ sqlc.BotConnectedParams) (bool, error) {
@@ -165,12 +177,12 @@ func setup(q *fakeQueries) *echo.Echo {
 }
 
 func setupWith(q *fakeQueries, tg *fakeTelegram, box *secret.Box) *echo.Echo {
-	return setupFull(q, tg, &fakeDialogs{}, box)
+	return setupFull(q, tg, &fakeDialogs{}, &fakeOwners{}, box)
 }
 
-func setupFull(q *fakeQueries, tg *fakeTelegram, dialogs *fakeDialogs, box *secret.Box) *echo.Echo {
+func setupFull(q *fakeQueries, tg *fakeTelegram, dialogs *fakeDialogs, owners *fakeOwners, box *secret.Box) *echo.Echo {
 	e := httpx.New(slog.New(slog.DiscardHandler))
-	gatewayroutes.RouteChannelAPI(e, handler.NewChannel(service.NewChannel(q, tg, dialogs, box)))
+	gatewayroutes.RouteChannelAPI(e, handler.NewChannel(service.NewChannel(q, tg, dialogs, owners, box)))
 	return e
 }
 
@@ -318,7 +330,7 @@ func TestListChannelsInvalidParams(t *testing.T) {
 
 func TestCreateChannel(t *testing.T) {
 	serviceID := uuid.New()
-	q := &fakeQueries{serviceExists: true}
+	q := &fakeQueries{}
 	tg := &fakeTelegram{bot: telegram.Bot{ID: 42, Username: "test_bot"}}
 	box := newBox(t)
 	e := setupWith(q, tg, box)
@@ -349,14 +361,25 @@ func TestCreateChannel(t *testing.T) {
 
 func TestCreateChannelServiceNotFound(t *testing.T) {
 	tg := &fakeTelegram{}
-	e := setupWith(&fakeQueries{}, tg, newBox(t))
+	e := setupFull(&fakeQueries{}, tg, &fakeDialogs{}, &fakeOwners{missing: true}, newBox(t))
 
 	require.Equal(t, http.StatusNotFound, postChannel(t, e, createBody(uuid.New())))
 	require.Zero(t, tg.getMeCalls)
 }
 
+func TestCreateChannelOwnersError(t *testing.T) {
+	tg := &fakeTelegram{}
+	e := setupFull(&fakeQueries{}, tg, &fakeDialogs{}, &fakeOwners{err: errors.New("owners unavailable")}, newBox(t))
+
+	rec := testutil.Do(t, e, http.MethodPost, "/api/channels-gateway/channel", createBody(uuid.New()))
+
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+	require.NotContains(t, rec.Body.String(), "owners unavailable")
+	require.Zero(t, tg.getMeCalls)
+}
+
 func TestCreateChannelInvalidToken(t *testing.T) {
-	q := &fakeQueries{serviceExists: true}
+	q := &fakeQueries{}
 	tg := &fakeTelegram{getMeErr: apperr.Invalid("invalid token")}
 	e := setupWith(q, tg, newBox(t))
 
@@ -366,7 +389,7 @@ func TestCreateChannelInvalidToken(t *testing.T) {
 }
 
 func TestCreateChannelBotConnected(t *testing.T) {
-	q := &fakeQueries{serviceExists: true, botConnected: true}
+	q := &fakeQueries{botConnected: true}
 	tg := &fakeTelegram{bot: telegram.Bot{ID: 42, Username: "test_bot"}}
 	e := setupWith(q, tg, newBox(t))
 
@@ -376,14 +399,14 @@ func TestCreateChannelBotConnected(t *testing.T) {
 }
 
 func TestCreateChannelUniqueViolation(t *testing.T) {
-	q := &fakeQueries{serviceExists: true, createErr: &pgconn.PgError{Code: "23505"}}
+	q := &fakeQueries{createErr: &pgconn.PgError{Code: "23505"}}
 	e := setupWith(q, &fakeTelegram{bot: telegram.Bot{ID: 42}}, newBox(t))
 
 	require.Equal(t, http.StatusConflict, postChannel(t, e, createBody(uuid.New())))
 }
 
 func TestCreateChannelTelegramError(t *testing.T) {
-	q := &fakeQueries{serviceExists: true}
+	q := &fakeQueries{}
 	e := setupWith(q, &fakeTelegram{getMeErr: errors.New("telegram getMe: timeout")}, newBox(t))
 
 	rec := testutil.Do(t, e, http.MethodPost, "/api/channels-gateway/channel", createBody(uuid.New()))
@@ -393,7 +416,7 @@ func TestCreateChannelTelegramError(t *testing.T) {
 }
 
 func TestCreateChannelDeleteWebhookError(t *testing.T) {
-	q := &fakeQueries{serviceExists: true}
+	q := &fakeQueries{}
 	tg := &fakeTelegram{bot: telegram.Bot{ID: 42}, deleteWebhookErr: errors.New("telegram deleteWebhook: timeout")}
 	e := setupWith(q, tg, newBox(t))
 
@@ -405,7 +428,7 @@ func TestCreateChannelNotTelegram(t *testing.T) {
 	for _, platform := range []string{"whatsapp", "vk", "max"} {
 		t.Run(platform, func(t *testing.T) {
 			tg := &fakeTelegram{}
-			e := setupWith(&fakeQueries{serviceExists: true}, tg, newBox(t))
+			e := setupWith(&fakeQueries{}, tg, newBox(t))
 			body := createBody(uuid.New())
 			body["platform"] = platform
 
@@ -429,7 +452,7 @@ func TestCreateChannelInvalidRequest(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			tg := &fakeTelegram{}
-			e := setupWith(&fakeQueries{serviceExists: true}, tg, newBox(t))
+			e := setupWith(&fakeQueries{}, tg, newBox(t))
 			body := createBody(serviceID)
 			change(body)
 
@@ -552,7 +575,7 @@ func TestDeleteChannel(t *testing.T) {
 	dialogIDs := []uuid.UUID{uuid.New(), uuid.New()}
 	q := &fakeQueries{channel: &row, dialogIDs: dialogIDs, removedRows: 1}
 	dialogs := &fakeDialogs{}
-	e := setupFull(q, &fakeTelegram{}, dialogs, nil)
+	e := setupFull(q, &fakeTelegram{}, dialogs, &fakeOwners{}, nil)
 
 	rec := testutil.Do(t, e, http.MethodDelete, "/api/channels-gateway/channel?id="+row.ID.String(), nil)
 
@@ -566,7 +589,7 @@ func TestDeleteChannelWithoutDialogs(t *testing.T) {
 	row := channelRow(uuid.New())
 	q := &fakeQueries{channel: &row, removedRows: 1}
 	dialogs := &fakeDialogs{}
-	e := setupFull(q, &fakeTelegram{}, dialogs, nil)
+	e := setupFull(q, &fakeTelegram{}, dialogs, &fakeOwners{}, nil)
 
 	require.Equal(t, http.StatusNoContent, deleteChannel(t, e, row.ID.String()))
 	require.Empty(t, dialogs.batches)
@@ -581,7 +604,7 @@ func TestDeleteChannelDialogsInBatches(t *testing.T) {
 	}
 	q := &fakeQueries{channel: &row, dialogIDs: ids, removedRows: 1}
 	dialogs := &fakeDialogs{}
-	e := setupFull(q, &fakeTelegram{}, dialogs, nil)
+	e := setupFull(q, &fakeTelegram{}, dialogs, &fakeOwners{}, nil)
 
 	require.Equal(t, http.StatusNoContent, deleteChannel(t, e, row.ID.String()))
 	require.Len(t, dialogs.batches, 3)
@@ -592,7 +615,7 @@ func TestDeleteChannelDialogsInBatches(t *testing.T) {
 
 func TestDeleteChannelNotFound(t *testing.T) {
 	dialogs := &fakeDialogs{}
-	e := setupFull(&fakeQueries{}, &fakeTelegram{}, dialogs, nil)
+	e := setupFull(&fakeQueries{}, &fakeTelegram{}, dialogs, &fakeOwners{}, nil)
 
 	require.Equal(t, http.StatusNotFound, deleteChannel(t, e, uuid.NewString()))
 	require.Empty(t, dialogs.batches)
@@ -601,7 +624,7 @@ func TestDeleteChannelNotFound(t *testing.T) {
 func TestDeleteChannelDialogsError(t *testing.T) {
 	row := channelRow(uuid.New())
 	q := &fakeQueries{channel: &row, dialogIDs: []uuid.UUID{uuid.New()}, removedRows: 1}
-	e := setupFull(q, &fakeTelegram{}, &fakeDialogs{err: errors.New("remove dialogs: unexpected status 503")}, nil)
+	e := setupFull(q, &fakeTelegram{}, &fakeDialogs{err: errors.New("remove dialogs: unexpected status 503")}, &fakeOwners{}, nil)
 
 	require.Equal(t, http.StatusInternalServerError, deleteChannel(t, e, row.ID.String()))
 	require.Nil(t, q.removedID)
@@ -610,14 +633,14 @@ func TestDeleteChannelDialogsError(t *testing.T) {
 func TestDeleteChannelRemovedMeanwhile(t *testing.T) {
 	row := channelRow(uuid.New())
 	q := &fakeQueries{channel: &row, removedRows: 0}
-	e := setupFull(q, &fakeTelegram{}, &fakeDialogs{}, nil)
+	e := setupFull(q, &fakeTelegram{}, &fakeDialogs{}, &fakeOwners{}, nil)
 
 	require.Equal(t, http.StatusNotFound, deleteChannel(t, e, row.ID.String()))
 }
 
 func TestDeleteChannelInvalidID(t *testing.T) {
 	q := &fakeQueries{}
-	e := setupFull(q, &fakeTelegram{}, &fakeDialogs{}, nil)
+	e := setupFull(q, &fakeTelegram{}, &fakeDialogs{}, &fakeOwners{}, nil)
 
 	require.Equal(t, http.StatusBadRequest, deleteChannel(t, e, "abc"))
 	require.Nil(t, q.removedID)

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"system1/platform/internal/apperr"
+	"system1/platform/internal/testutil"
 )
 
 const token = "123456789:secret-token"
@@ -24,7 +25,7 @@ func server(t *testing.T, status int, body string, check func(r *http.Request)) 
 		_, _ = io.WriteString(w, body)
 	}))
 	t.Cleanup(srv.Close)
-	return New(srv.URL)
+	return New(srv.URL, testutil.DiscardLog())
 }
 
 func TestGetMe(t *testing.T) {
@@ -76,7 +77,7 @@ func TestDeleteWebhook(t *testing.T) {
 
 func TestErrorWithoutToken(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
-	c := New(srv.URL)
+	c := New(srv.URL, testutil.DiscardLog())
 	srv.Close()
 
 	_, err := c.GetMe(t.Context(), token)

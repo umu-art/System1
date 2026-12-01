@@ -35,9 +35,9 @@ make check
 |---|---|---|
 | `PORT` | `8080` | Порт HTTP-сервера, `make run` даёт `s1-dialogs` порт `8080`, `s1-channels-gateway` — `8081`, `s1-owners` — `8082` |
 | `S1_ENV` | `local` | Окружение |
-| `LOG_LEVEL` | `info` | Уровень логов: `debug`, `info`, `warn`, `error` |
+| `LOG_LEVEL` | `info` | Уровень логов: `debug`, `info`, `warn`, `error`, на `debug` виден путь каждого сообщения |
 | `DATABASE_URL` | — | Строка подключения к Postgres, обязательная |
-| `OWNERS_URL` | — | Адрес сервиса владельцев для `s1-dialogs`, обязательная |
+| `OWNERS_URL` | — | Адрес сервиса владельцев для `s1-dialogs` и `s1-channels-gateway`, обязательная |
 | `RABBITMQ_URL` | — | Строка подключения к RabbitMQ, обязательная |
 | `DIALOGS_URL` | — | Адрес сервиса диалогов для `s1-channels-gateway`, обязательная |
 | `CHANNEL_TOKEN_KEY` | — | Ключ шифрования токенов ботов для `s1-channels-gateway`, 32 байта в base64, обязательная |

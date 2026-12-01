@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -24,8 +25,8 @@ type Client struct {
 	http    *http.Client
 }
 
-func New(baseURL string) *Client {
-	return &Client{baseURL: strings.TrimRight(baseURL, "/"), http: httpx.NewClient(timeout)}
+func New(baseURL string, log *slog.Logger) *Client {
+	return &Client{baseURL: strings.TrimRight(baseURL, "/"), http: httpx.NewClient("owners", timeout, log)}
 }
 
 // GetService возвращает сервис владельца, удалённый или несуществующий сервис даёт apperr.NotFound.
