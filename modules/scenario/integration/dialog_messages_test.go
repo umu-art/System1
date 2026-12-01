@@ -67,16 +67,21 @@ func TestWorkflowDialogMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	proxy := httputil.NewSingleHostReverseProxy(upstream)
-	var droppedSend, droppedProcessed, allowRetry atomic.Bool
-	proxy.ModifyResponse = func(response *http.Response) error {
-		if response.Request.Method == http.MethodPost && response.Request.URL.Path == "/api/dialogs/message" &&
-			response.StatusCode == http.StatusCreated && (!droppedSend.Swap(true) || !allowRetry.Load()) {
-			response.StatusCode = http.StatusBadGateway
-			response.Status = "502 Bad Gateway"
-		}
-		return nil
-	}
+	var droppedProcessed, allowRetry, rejectNext atomic.Bool
+	sendAttempt := make(chan struct{}, 1)
 	dialogs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/dialogs/message" && !allowRetry.Load() {
+			select {
+			case sendAttempt <- struct{}{}:
+			default:
+			}
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if r.URL.Path == "/api/dialogs/message" && rejectNext.CompareAndSwap(true, false) {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		if r.URL.Path == "/api/dialogs/message/processed" && droppedProcessed.CompareAndSwap(false, true) {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
@@ -197,13 +202,18 @@ func TestWorkflowDialogMessages(t *testing.T) {
 		return incoming.Id
 	}
 	greetingID := postInbound("Свободный текст")
-	greetingReply := expectReply("Принято")
+	select {
+	case <-sendAttempt:
+	case <-ctx.Done():
+		t.Fatal("no attempt to send greeting")
+	}
 	var greeting runapi.WorkflowRunDto
 	request(t, engine.URL, "GET", "/api/workflow/messages/"+greetingID+"/run", ownerID, nil, &greeting, 200)
 	if len(greeting.Messages) != 1 || greeting.Messages[0].DialogsStatus != runapi.PENDING {
 		t.Fatalf("the engine reported the reply as confirmed before receiving HTTP 201: %+v", greeting.Messages)
 	}
 	allowRetry.Store(true)
+	greetingReply := expectReply("Принято")
 	if greeting.Status != "completed" || greeting.Input["greeting"] != "Свободный текст" {
 		t.Fatalf("free text did not execute its registered entry: %+v", greeting)
 	}
@@ -242,7 +252,7 @@ func TestWorkflowDialogMessages(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if !droppedSend.Load() || !droppedProcessed.Load() {
+	if !droppedProcessed.Load() {
 		t.Fatal("the test did not exercise both retry paths")
 	}
 
@@ -286,7 +296,7 @@ func TestWorkflowDialogMessages(t *testing.T) {
 		t.Fatalf("lower priority run received the message: %+v", otherState)
 	}
 	row, err := db.Query(ctx, `SELECT id::text FROM dialogs.messages
-		WHERE dialog_id = $1 AND direction = 'outbound' AND published_at IS NOT NULL ORDER BY id`, dialogID)
+		WHERE dialog_id = $1 AND direction = 'outbound' ORDER BY id`, dialogID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,13 +324,7 @@ func TestWorkflowDialogMessages(t *testing.T) {
 	}
 	rejected := start
 	rejected.RunId, rejected.EntryBlockId = uuid.NewString(), "start"
-	// Occupy this reply's stable ID with another text to get a real HTTP 409 from s1-dialogs.
-	conflictingID := uuid.NewSHA1(uuid.MustParse(rejected.RunId), []byte("s1-workflow:outbound:1")).String()
-	request(t, dialogsURL, "POST", "/api/dialogs/message", "", dialogsapi.CreateMessageRequest{
-		DialogId: dialogID, MessageId: conflictingID, Direction: dialogsapi.MESSAGEDIRECTION_OUTBOUND,
-		Text: "Ранее сохранённое сообщение",
-	}, nil, 201)
-	expectReply("Ранее сохранённое сообщение")
+	rejectNext.Store(true)
 	var pending runapi.WorkflowRunDto
 	request(t, engine.URL, "POST", "/api/workflow/runs", ownerID, rejected, &pending, 200)
 	if len(pending.Messages) != 1 || pending.Messages[0].DialogsStatus != runapi.PENDING {

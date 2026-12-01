@@ -73,21 +73,6 @@ func (s *Dialog) Create(ctx context.Context, clientID, serviceID uuid.UUID, typ 
 	return dialogDto(dialog, clientIDs), nil
 }
 
-func (s *Dialog) Get(ctx context.Context, id, serviceID uuid.UUID) (dialogsapi.DialogDto, error) {
-	dialog, err := s.q.GetDialog(ctx, sqlc.GetDialogParams{ID: id, ServiceID: serviceID})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return dialogsapi.DialogDto{}, apperr.NotFound("dialog not found")
-	}
-	if err != nil {
-		return dialogsapi.DialogDto{}, fmt.Errorf("get dialog: %w", err)
-	}
-	clientIDs, err := s.q.ListDialogClientIDs(ctx, dialog.ID)
-	if err != nil {
-		return dialogsapi.DialogDto{}, fmt.Errorf("list dialog clients: %w", err)
-	}
-	return dialogDto(dialog, clientIDs), nil
-}
-
 // RemoveBatch мягко удаляет диалоги, уже удалённые и несуществующие пропускает.
 func (s *Dialog) RemoveBatch(ctx context.Context, ids []uuid.UUID) error {
 	if err := s.q.RemoveDialogs(ctx, ids); err != nil {

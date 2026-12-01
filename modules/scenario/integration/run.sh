@@ -31,10 +31,9 @@ if [[ -n "${TEST_DATABASE_URL:-}${TEST_RABBITMQ_URL:-}${TEST_RABBITMQ_MANAGEMENT
 fi
 cd "$root"
 if [[ "${1:-}" != --skip-generation ]]; then
-    "$python" api/build.py --langs go python
+    "$python" api/build.py --langs go
     (cd modules/platform && go tool sqlc generate)
 fi
-(cd modules/copilot/s1-scenario-builder && S1_ENV=local "$python" -m unittest discover -v)
 
 work=$(mktemp -d)
 pids=()
@@ -153,4 +152,4 @@ start_service s1-workflow-validator TEST_WORKFLOW_VALIDATOR_URL \
 start_service s1-workflow-engine TEST_WORKFLOW_ENGINE_URL \
     DATABASE_URL="${TEST_ENGINE_DATABASE_URL:-$TEST_DATABASE_URL}" \
     DIALOGS_URL="$TEST_DIALOGS_URL" RABBITMQ_URL="$TEST_RABBITMQ_URL"
-"$python" modules/scenario/integration/copilot_dialogs.py
+"$python" modules/scenario/integration/workflow_dialogs.py

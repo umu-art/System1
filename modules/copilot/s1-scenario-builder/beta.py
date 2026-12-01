@@ -2,10 +2,9 @@ import json
 from pathlib import Path
 from threading import Lock
 from uuid import UUID, uuid4
-from typing import Annotated
 
 from dotenv import load_dotenv
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
@@ -14,24 +13,6 @@ from agent import Agent, Text, TimewebModerationError, timeweb_session
 router = APIRouter()
 root = Path(__file__).resolve().parent
 load_dotenv(root / ".env")
-
-DEFAULT_OWNER = UUID("00000000-0000-0000-0000-000000000001")
-
-def temporary_owner(request: Request) -> UUID:
-    values = request.query_params.getlist("userId")
-    if not values:
-        return DEFAULT_OWNER
-    if len(values) == 1:
-        try:
-            owner = UUID(values[0])
-            if owner.int:
-                return owner
-        except ValueError:
-            pass
-    raise HTTPException(400, "userId должен содержать один ненулевой UUID.")
-
-
-Owner = Annotated[UUID, Depends(temporary_owner)]
 
 TRACE_TOOLS = {"ask_owner", "save_specification", "validate_specification"}
 
@@ -59,11 +40,8 @@ def pipeline_trace(history):
 
 
 class Session:
-    def __init__(self, owner_id):
+    def __init__(self):
         self.id = uuid4()
-        self.owner_id = owner_id
-        self.graphs = {}
-        self.workflow_ids = {}
         self.agent = Agent(respond)
         self.lock = Lock()
 
@@ -96,29 +74,26 @@ def home():
 
 
 @router.post("/beta/sessions")
-def create_session(owner: Owner):
-    session = Session(owner)
+def create_session():
+    session = Session()
     sessions[session.id] = session
     return session.snapshot()
 
 
-def owned_session(session_id: UUID, owner: UUID) -> Session:
-    session = sessions.get(session_id)
-    if session is None or session.owner_id != owner:
-        raise HTTPException(404, "Диалог не найден.")
-    return session
-
-
 @router.get("/beta/sessions/{session_id}")
-def get_session(session_id: UUID, owner: Owner):
-    session = owned_session(session_id, owner)
+def get_session(session_id: UUID):
+    session = sessions.get(session_id)
+    if session is None:
+        raise HTTPException(404, "Диалог не найден.")
     with session.lock:
         return session.snapshot()
 
 
 @router.post("/beta/sessions/{session_id}/messages")
-def send_message(session_id: UUID, message: Message, owner: Owner):
-    session = owned_session(session_id, owner)
+def send_message(session_id: UUID, message: Message):
+    session = sessions.get(session_id)
+    if session is None:
+        raise HTTPException(404, "Диалог не найден.")
     if not session.lock.acquire(blocking=False):
         raise HTTPException(409, "Предыдущее сообщение ещё обрабатывается.")
     try:
@@ -134,8 +109,6 @@ def send_message(session_id: UUID, message: Message, owner: Owner):
             if isinstance(error, TimewebModerationError):
                 raise HTTPException(422, "Timeweb отклонил реплику при проверке модерацией. Переформулируй сообщение и отправь снова.") from error
             raise HTTPException(502, str(error)) from error
-        if agent.revision != revision:
-            session.graphs.clear()
         return session.snapshot()
     finally:
         session.lock.release()

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -152,25 +151,40 @@ func retryInbound(ctx context.Context, channel *amqp.Channel, body []byte) error
 }
 
 func (m *Messaging) receiveMessage(ctx context.Context, id uuid.UUID) error {
-	claim := uuid.NewSHA1(id, []byte("s1-workflow:inbound")).String()
-	take := dialogsapi.TakeMessageRequest{MessageId: id.String(), ClaimId: claim}
+	eventID := uuid.NewSHA1(id, []byte("s1-workflow:inbound")).String()
+	take := dialogsapi.MessageRequest{MessageId: id.String()}
 	var message dialogsapi.MessageDto
 	status, err := m.dialogs.request(ctx, http.MethodPost, "/api/dialogs/message/take", take, http.StatusOK, &message)
 	if err != nil {
 		return fmt.Errorf("take inbound message: %w", err)
 	}
 	switch status {
-	case http.StatusNotFound, http.StatusConflict:
+	case http.StatusNotFound:
 		return nil
+	case http.StatusConflict:
+		var applied bool
+		err := m.db.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM workflow.inbound_messages WHERE id = $1)", id).Scan(&applied)
+		if err != nil || !applied {
+			return err
+		}
 	case http.StatusOK:
+		if message.Id != id.String() || message.Direction != dialogsapi.MESSAGEDIRECTION_INBOUND {
+			return errors.New("s1-dialogs returned an unexpected inbound message")
+		}
+		// take выдаёт текст один раз. При временной ошибке БД повторяем с полученным сообщением.
+		for {
+			if err := m.applyMessage(ctx, message, eventID); err == nil {
+				break
+			} else {
+				slog.Warn("workflow could not save inbound message", "message_id", id, "error", err)
+			}
+			pause(ctx, retryDelay)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+		}
 	default:
 		return fmt.Errorf("take inbound message: HTTP %d", status)
-	}
-	if message.Id != id.String() || message.Direction != dialogsapi.MESSAGEDIRECTION_INBOUND {
-		return errors.New("s1-dialogs returned an unexpected inbound message")
-	}
-	if err := m.applyMessage(ctx, message, claim); err != nil {
-		return fmt.Errorf("apply inbound message: %w", err)
 	}
 	processed := dialogsapi.MessageRequest{MessageId: id.String()}
 	status, err = m.dialogs.request(ctx, http.MethodPost, "/api/dialogs/message/processed", processed, http.StatusOK, nil)
@@ -242,20 +256,19 @@ func (m *Messaging) sendReply(ctx context.Context) (bool, error) {
 		}
 		sent = true
 		reply.Direction = dialogsapi.MESSAGEDIRECTION_OUTBOUND
-		reply.MessageId = uuid.NewSHA1(runID, []byte("s1-workflow:outbound:"+strconv.Itoa(sequence))).String()
 
 		dialogsStatus := models.REJECTED
 		if removed {
-			slog.Warn("workflow reply discarded for a removed service", "run_id", runID, "sequence", sequence, "message_id", reply.MessageId)
+			slog.Warn("workflow reply discarded for a removed service", "run_id", runID, "sequence", sequence)
 		} else {
 			status, err := m.dialogs.request(ctx, http.MethodPost, "/api/dialogs/message", reply, http.StatusCreated, nil)
 			switch {
 			case err == nil && status == http.StatusCreated:
 				dialogsStatus = models.ACCEPTED
 			case err == nil && (status == http.StatusNotFound || status == http.StatusConflict):
-				slog.Warn("workflow reply declined by dialogs", "run_id", runID, "sequence", sequence, "message_id", reply.MessageId, "status", status)
+				slog.Warn("workflow reply declined by dialogs", "run_id", runID, "sequence", sequence, "status", status)
 			default:
-				slog.Warn("workflow reply will be retried", "message_id", reply.MessageId, "status", status, "error", err)
+				slog.Warn("workflow reply will be retried", "run_id", runID, "sequence", sequence, "status", status, "error", err)
 				_, err = tx.Exec(ctx, `UPDATE workflow.outbound_messages SET next_attempt = now() + $3::integer * interval '1 second'
 					WHERE run_id = $1 AND sequence = $2`, runID, sequence, int(sendRetry/time.Second))
 				return err

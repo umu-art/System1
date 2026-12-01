@@ -1,7 +1,7 @@
 import os
 
 import uvicorn
-from fastapi import Depends, FastAPI
+from fastapi import FastAPI
 
 from s1_scenario_builder_api.apis.scenario_builder_api import router
 from s1_scenario_builder_api.apis.scenario_builder_api_base import BaseScenarioBuilderApi
@@ -20,10 +20,8 @@ app.include_router(router)
 
 env = os.getenv("S1_ENV", "local")
 if env in ("local", "stage"):
-    from beta import router as beta_router, temporary_owner
-    from publication import router as publication_router
+    from beta import router as beta_router
 
-    app.include_router(publication_router, dependencies=[Depends(temporary_owner)])
     app.include_router(beta_router, prefix="/api/scenario-builder" if env == "stage" else "")
 
 

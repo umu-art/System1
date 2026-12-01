@@ -1,7 +1,0 @@
-Compile the selected workflow card and its linked PRD requirements into an executable workflow. The input includes the workflow validator manifest. Use its block names, metadata schemas, examples and supported transitions. Match the owner's commands, language, promised result and exception paths.
-
-Return one JSON object with `entryBlockId` and a nonempty `blocks` array. Each block contains a unique `id`, a `type` from the manifest, and a `metadata` object containing the fields for that block type. Use block IDs for transitions. Start at a `command` with `scope` set to `entry` for an external command, or at a `wait_message` with `scope` set to `entry` for an incoming text. Use ordinary run-scoped waits for follow-up messages. Use only inputs, configuration and external capabilities established by the specification and manifest.
-
-The deployed dialogs integration delivers text. A required media attachment, interactive button, actual audio/video generation, or payment collection needs an external adapter. Generation and invoice blocks currently simulate their results. For a service that promises these real actions, return `unsupportedReason` naming the missing adapter. Preserve the owner's promised result when reporting this limitation.
-
-If a required action or configuration is missing, return a JSON object with a single `unsupportedReason` string explaining the missing capability to the owner in their language. A service that cannot implement a required action must report that limitation.

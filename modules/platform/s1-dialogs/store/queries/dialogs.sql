@@ -47,10 +47,3 @@ set removed = true,
     updated = now()
 where id = any (@ids::uuid[])
   and not removed;
-
--- name: GetDialog :one
-select *
-from dialogs.dialogs
-where id = @id
-  and service_id = @service_id
-  and not removed;

@@ -8,13 +8,10 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/labstack/echo/v4"
-
-	dialogsapi "s1_dialogs_api/models"
 )
 
 type dialogsClient struct {
@@ -35,14 +32,17 @@ func newDialogsClient(base string) (dialogsClient, error) {
 }
 
 func (m *Messaging) checkParticipant(ctx context.Context, recipient participant, serviceID string) error {
-	query := url.Values{"id": {recipient.DialogID}, "serviceId": {serviceID}}
-	var dialog dialogsapi.DialogDto
-	status, err := m.dialogs.request(ctx, http.MethodGet, "/api/dialogs/dialog?"+query.Encode(), nil, http.StatusOK, &dialog)
-	if err != nil || (status != http.StatusOK && status != http.StatusNotFound) {
-		return echo.NewHTTPError(http.StatusServiceUnavailable, "Could not check dialog")
+	var member bool
+	err := m.db.QueryRow(ctx, `SELECT EXISTS (
+        SELECT 1 FROM dialogs.dialogs d
+        JOIN dialogs.dialog_clients dc ON dc.dialog_id = d.id
+        WHERE d.id = $1 AND d.service_id = $2 AND d.type = 'private' AND d.status = 'active'
+          AND NOT d.removed AND dc.client_id = $3 AND NOT dc.removed
+    )`, recipient.DialogID, serviceID, recipient.ClientID).Scan(&member)
+	if err != nil {
+		return err
 	}
-	if status == http.StatusNotFound || dialog.Id != recipient.DialogID || dialog.ServiceId != serviceID ||
-		dialog.Type != dialogsapi.DIALOGTYPE_PRIVATE || dialog.Status != dialogsapi.DIALOGSTATUS_ACTIVE || !slices.Contains(dialog.ClientIds, recipient.ClientID) {
+	if !member {
 		return echo.NewHTTPError(http.StatusNotFound, "Dialog participant not found")
 	}
 	return nil

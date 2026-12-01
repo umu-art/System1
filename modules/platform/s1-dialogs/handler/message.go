@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 
 	dialogsapi "s1_dialogs_api/models"
@@ -58,9 +57,6 @@ func messageInput(req dialogsapi.CreateMessageRequest) (service.MessageInput, er
 	}
 	switch req.Direction {
 	case dialogsapi.MESSAGEDIRECTION_INBOUND:
-		if req.MessageId != "" {
-			return service.MessageInput{}, apperr.Invalid("messageId is only for outbound messages")
-		}
 		clientID, err := parseUUID("clientId", req.ClientId)
 		if err != nil {
 			return service.MessageInput{}, err
@@ -70,16 +66,6 @@ func messageInput(req dialogsapi.CreateMessageRequest) (service.MessageInput, er
 			in.ExternalID = &req.ExternalId
 		}
 	case dialogsapi.MESSAGEDIRECTION_OUTBOUND:
-		if req.MessageId != "" {
-			id, err := parseUUID("messageId", req.MessageId)
-			if err != nil {
-				return service.MessageInput{}, err
-			}
-			if id == uuid.Nil {
-				return service.MessageInput{}, apperr.Invalid("messageId must be nonzero")
-			}
-			in.ID = &id
-		}
 		if req.ClientId != "" {
 			return service.MessageInput{}, apperr.Invalid("clientId is only for inbound messages")
 		}
@@ -129,7 +115,7 @@ func (h *Message) ReportMessageDelivery(c echo.Context) error {
 }
 
 func (h *Message) TakeMessage(c echo.Context) error {
-	var req dialogsapi.TakeMessageRequest
+	var req dialogsapi.MessageRequest
 	if err := httpx.BindJSON(c, &req); err != nil {
 		return err
 	}
@@ -137,18 +123,7 @@ func (h *Message) TakeMessage(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	var claimID *uuid.UUID
-	if req.ClaimId != "" {
-		claim, err := parseUUID("claimId", req.ClaimId)
-		if err != nil {
-			return err
-		}
-		if claim == uuid.Nil {
-			return apperr.Invalid("claimId must be nonzero")
-		}
-		claimID = &claim
-	}
-	dto, err := h.svc.Take(c.Request().Context(), id, claimID)
+	dto, err := h.svc.Take(c.Request().Context(), id)
 	if err != nil {
 		return err
 	}
