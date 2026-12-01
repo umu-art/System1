@@ -238,14 +238,8 @@ func (r *run) execute(id, kind string, p parameters, eventText string) (string, 
 			return "", err
 		}
 	case "create_invoice":
-		if r.Recipient.DialogID != "" {
-			return "", errors.New("Payment provider is unavailable")
-		}
 		r.Data.Results[id] = r.mockInvoice(p.Amount)
 	case "generate_audio", "generate_video":
-		if r.Recipient.DialogID != "" {
-			return "", errors.New("Media generation provider is unavailable")
-		}
 		result, err := r.mockGeneration(kind, p.Input, eventText)
 		if err != nil {
 			return "", err

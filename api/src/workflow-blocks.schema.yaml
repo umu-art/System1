@@ -45,19 +45,18 @@ components:
                 "properties": {
                   "command": {"$ref": "#/$defs/commandName", "description": "Имя команды со слешем."},
                   "scope": {
-                    "enum": ["entry", "run"],
-                    "description": "entry открывает запуск, run продолжает ожидающий запуск. Имя каждой внешней команды уникально в сервисе."
+                    "description": "entry открывает запуск, run продолжает ожидающий запуск. Имя каждой внешней команды уникально в сервисе.",
+                    "$ref": "#/$defs/scope"
                   },
                   "next": {"$ref": "#/$defs/blockId", "description": "ID следующего блока после успешного шага."}
                 },
                 "required": ["command", "scope", "next"],
-                "unevaluatedProperties": false,
                 "$defs": {
                   "commandName": {"type": "string", "pattern": "^/[a-z0-9_]{1,32}$"},
-                  "blockId": {
+                  "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."},
+                  "scope": {
                     "type": "string",
-                    "minLength": 1,
-                    "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."
+                    "enum": ["entry", "run"]
                   }
                 },
                 "examples": [
@@ -74,10 +73,9 @@ components:
                 "type": "object",
                 "properties": {
                   "scope": {
-                    "type": "string",
-                    "enum": ["entry", "run"],
                     "default": "run",
-                    "description": "entry разрешает открыть запуск по тексту личного диалога при отсутствии подходящего ожидания. У сервиса один такой вход. run принимает текст в уже открытом запуске."
+                    "description": "entry разрешает открыть запуск по тексту личного диалога при отсутствии подходящего ожидания. У сервиса один такой вход. run принимает текст в уже открытом запуске.",
+                    "$ref": "#/$defs/scope"
                   },
                   "priority": {
                     "type": "integer",
@@ -85,25 +83,16 @@ components:
                     "default": 0,
                     "description": "При конкуренции ожиданий выбирается большее значение."
                   },
-                  "resetAfterReceive": {
-                    "type": "boolean",
-                    "default": true,
-                    "description": "Закрыть ожидание после первого принятого сообщения."
-                  },
-                  "saveAs": {
-                    "type": "string",
-                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$",
-                    "description": "Дополнительно сохранить текст в input.<имя>."
-                  },
+                  "resetAfterReceive": {"type": "boolean", "default": true, "description": "Закрыть ожидание после первого принятого сообщения."},
+                  "saveAs": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$", "description": "Дополнительно сохранить текст в input.<имя>."},
                   "next": {"$ref": "#/$defs/blockId", "description": "ID следующего блока после успешного шага."}
                 },
-                "unevaluatedProperties": false,
                 "required": ["next"],
                 "$defs": {
-                  "blockId": {
+                  "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."},
+                  "scope": {
                     "type": "string",
-                    "minLength": 1,
-                    "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."
+                    "enum": ["entry", "run"]
                   }
                 },
                 "examples": [
@@ -125,33 +114,22 @@ components:
                   "onCanceled": {"$ref": "#/$defs/blockId", "description": "ID блока после отмены платежа."}
                 },
                 "required": ["paymentId", "onSucceeded", "onCanceled"],
-                "unevaluatedProperties": false,
                 "$defs": {
                   "textValue": {
-                    "oneOf": [
-                      {"type": "string", "minLength": 1},
-                      {"$ref": "#/$defs/reference"}
-                    ]
-                  },
-                  "reference": {
-                    "type": "object",
+                    "type": ["string", "object"],
+                    "minLength": 1,
                     "properties": {
                       "ref": {"$ref": "#/$defs/readPath"}
                     },
                     "required": ["ref"],
-                    "unevaluatedProperties": false,
-                    "description": "Объект с единственным полем ref. После чтения пути движок проверяет тип полученного значения."
+                    "maxProperties": 1
                   },
                   "readPath": {
                     "type": "string",
                     "pattern": "^(?:event\\.text|(?:input|state)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
                     "description": "Путь в input или state, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
                   },
-                  "blockId": {
-                    "type": "string",
-                    "minLength": 1,
-                    "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."
-                  }
+                  "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."}
                 },
                 "examples": [
                   {
@@ -171,16 +149,16 @@ components:
                 "type": "object",
                 "properties": {
                   "text": {
-                    "oneOf": [
-                      {"type": "string", "minLength": 1},
-                      {"$ref": "#/$defs/reference"}
-                    ],
-                    "description": "Непустой текст или ссылка на него."
+                    "description": "Непустой текст или ссылка на него.",
+                    "type": ["string", "object"],
+                    "minLength": 1,
+                    "properties": {
+                      "ref": {"$ref": "#/$defs/readPath"}
+                    },
+                    "required": ["ref"],
+                    "maxProperties": 1
                   },
-                  "media": {
-                    "$ref": "#/$defs/reference",
-                    "description": "Ссылка на медиаобъект, например результат генерации."
-                  },
+                  "media": {"$ref": "#/$defs/reference", "description": "Ссылка на медиаобъект, например результат генерации."},
                   "buttons": {
                     "type": "array",
                     "minItems": 1,
@@ -190,15 +168,6 @@ components:
                   },
                   "next": {"$ref": "#/$defs/blockId", "description": "ID следующего блока после успешного шага."}
                 },
-                "unevaluatedProperties": false,
-                "oneOf": [
-                  {
-                    "required": ["text"]
-                  },
-                  {
-                    "required": ["media"]
-                  }
-                ],
                 "$defs": {
                   "reference": {
                     "type": "object",
@@ -206,8 +175,8 @@ components:
                       "ref": {"$ref": "#/$defs/readPath"}
                     },
                     "required": ["ref"],
-                    "unevaluatedProperties": false,
-                    "description": "Объект с единственным полем ref. После чтения пути движок проверяет тип полученного значения."
+                    "description": "Объект с единственным полем ref. После чтения пути движок проверяет тип полученного значения.",
+                    "maxProperties": 1
                   },
                   "readPath": {
                     "type": "string",
@@ -215,41 +184,40 @@ components:
                     "description": "Путь в input или state, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
                   },
                   "button": {
-                    "oneOf": [
-                      {
-                        "type": "object",
+                    "type": "object",
+                    "properties": {
+                      "text": {"type": "string", "minLength": 1},
+                      "command": {"$ref": "#/$defs/commandName"},
+                      "url": {
+                        "type": ["string", "object"],
+                        "pattern": "^(?:https?|tg)://[^\\s]+$",
                         "properties": {
-                          "text": {"type": "string", "minLength": 1},
-                          "command": {"$ref": "#/$defs/commandName"}
+                          "ref": {"$ref": "#/$defs/readPath"}
                         },
-                        "required": ["text", "command"],
-                        "unevaluatedProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "text": {"type": "string", "minLength": 1},
-                          "url": {
-                            "oneOf": [
-                              {"type": "string", "pattern": "^(?:https?|tg)://[^\\s]+$"},
-                              {"$ref": "#/$defs/reference"}
-                            ]
-                          }
-                        },
-                        "required": ["text", "url"],
-                        "unevaluatedProperties": false
+                        "required": ["ref"],
+                        "maxProperties": 1
                       }
-                    ]
+                    },
+                    "required": ["text"],
+                    "if": {
+                      "required": ["command"]
+                    },
+                    "then": {
+                      "not": {
+                        "required": ["url"]
+                      }
+                    },
+                    "else": {
+                      "required": ["url"]
+                    }
                   },
                   "commandName": {"type": "string", "pattern": "^/[a-z0-9_]{1,32}$"},
-                  "blockId": {
-                    "type": "string",
-                    "minLength": 1,
-                    "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."
-                  }
+                  "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."}
                 },
                 "examples": [
-                  {"text": {"ref": "event.text"}},
+                  {
+                    "text": {"ref": "event.text"}
+                  },
                   {
                     "text": "Оплатить видеопоздравление",
                     "buttons": [
@@ -260,7 +228,18 @@ components:
                     ],
                     "next": "VIDEO.paid"
                   }
-                ]
+                ],
+                "if": {
+                  "required": ["text"]
+                },
+                "then": {
+                  "not": {
+                    "required": ["media"]
+                  }
+                },
+                "else": {
+                  "required": ["media"]
+                }
               }
 
           - type: set_value
@@ -273,43 +252,25 @@ components:
                 "properties": {
                   "ref": {"$ref": "#/$defs/writePath", "description": "Путь переменной для записи."},
                   "value": {
-                    "oneOf": [
-                      {"$ref": "#/$defs/scalar"},
-                      {"$ref": "#/$defs/reference"}
-                    ],
-                    "description": "Скалярный литерал либо объект {ref}. Ссылка может вернуть объект, например результат генерации."
-                  },
-                  "next": {"$ref": "#/$defs/blockId", "description": "ID следующего блока после успешного шага."}
-                },
-                "required": ["ref", "value"],
-                "unevaluatedProperties": false,
-                "$defs": {
-                  "writePath": {
-                    "type": "string",
-                    "pattern": "^(?:input|state)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*$"
-                  },
-                  "scalar": {
-                    "type": ["string", "number", "boolean", "null"]
-                  },
-                  "reference": {
-                    "type": "object",
+                    "description": "Скалярный литерал либо объект {ref}. Ссылка может вернуть объект, например результат генерации.",
+                    "type": ["string", "number", "boolean", "null", "object"],
                     "properties": {
                       "ref": {"$ref": "#/$defs/readPath"}
                     },
                     "required": ["ref"],
-                    "unevaluatedProperties": false,
-                    "description": "Объект с единственным полем ref. После чтения пути движок проверяет тип полученного значения."
+                    "maxProperties": 1
                   },
+                  "next": {"$ref": "#/$defs/blockId", "description": "ID следующего блока после успешного шага."}
+                },
+                "required": ["ref", "value"],
+                "$defs": {
+                  "writePath": {"type": "string", "pattern": "^(?:input|state)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*$"},
                   "readPath": {
                     "type": "string",
                     "pattern": "^(?:event\\.text|(?:input|state)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
                     "description": "Путь в input или state, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
                   },
-                  "blockId": {
-                    "type": "string",
-                    "minLength": 1,
-                    "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."
-                  }
+                  "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."}
                 },
                 "examples": [
                   {
@@ -333,37 +294,22 @@ components:
                   "next": {"$ref": "#/$defs/blockId", "description": "ID следующего блока после успешного шага."}
                 },
                 "required": ["ref", "value"],
-                "unevaluatedProperties": false,
                 "$defs": {
-                  "writePath": {
-                    "type": "string",
-                    "pattern": "^(?:input|state)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*$"
-                  },
+                  "writePath": {"type": "string", "pattern": "^(?:input|state)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*$"},
                   "numberValue": {
-                    "oneOf": [
-                      {"type": "number"},
-                      {"$ref": "#/$defs/reference"}
-                    ]
-                  },
-                  "reference": {
-                    "type": "object",
+                    "type": ["number", "object"],
                     "properties": {
                       "ref": {"$ref": "#/$defs/readPath"}
                     },
                     "required": ["ref"],
-                    "unevaluatedProperties": false,
-                    "description": "Объект с единственным полем ref. После чтения пути движок проверяет тип полученного значения."
+                    "maxProperties": 1
                   },
                   "readPath": {
                     "type": "string",
                     "pattern": "^(?:event\\.text|(?:input|state)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
                     "description": "Путь в input или state, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
                   },
-                  "blockId": {
-                    "type": "string",
-                    "minLength": 1,
-                    "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."
-                  }
+                  "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."}
                 },
                 "examples": [
                   {"ref": "state.generations_allowed", "value": 1, "next": "VIDEO.voice"}
@@ -387,27 +333,23 @@ components:
                   "default": {"$ref": "#/$defs/blockId", "description": "ID блока, если все условия дали false."}
                 },
                 "required": ["cases", "default"],
-                "unevaluatedProperties": false,
                 "$defs": {
                   "branch": {
                     "type": "object",
                     "properties": {
-                      "predicate": {
-                        "enum": ["eq", "lt", "gt"]
-                      },
+                      "predicate": {"$ref": "#/$defs/predicate"},
                       "ref": {"$ref": "#/$defs/readPath"},
                       "value": {"$ref": "#/$defs/scalar"},
                       "transform": {"const": "length"},
                       "next": {"$ref": "#/$defs/blockId"}
                     },
                     "required": ["predicate", "ref", "value", "next"],
-                    "unevaluatedProperties": false,
                     "allOf": [
                       {
                         "if": {
                           "properties": {
                             "predicate": {
-                              "enum": ["lt", "gt"]
+                              "not": {"const": "eq"}
                             }
                           }
                         },
@@ -437,10 +379,10 @@ components:
                   "scalar": {
                     "type": ["string", "number", "boolean", "null"]
                   },
-                  "blockId": {
+                  "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."},
+                  "predicate": {
                     "type": "string",
-                    "minLength": 1,
-                    "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."
+                    "enum": ["eq", "lt", "gt"]
                   }
                 },
                 "examples": [
@@ -461,39 +403,32 @@ components:
 
           - type: create_invoice
             description: >-
-              В ручном запуске моделирует выставление счёта. Результат содержит тестовые paymentId, paymentUrl, amount и simulated. В запуске с диалогом шаг завершается ошибкой и использует onError, если он задан.
+              Формирует счёт на указанную сумму. Следующие блоки могут получить идентификатор платежа из result.paymentId и ссылку на оплату из result.paymentUrl.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
                 "properties": {
                   "shopId": {"type": "string", "minLength": 1, "description": "Идентификатор магазина ЮKassa."},
-                  "secretKey": {"type": "string", "minLength": 1, "writeOnly": true, "description": "Секретный ключ магазина."},
-                  "amount": {
-                    "$ref": "#/$defs/amount",
-                    "description": "Положительная сумма десятичной строкой с двумя знаками и трёхбуквенный код валюты."
-                  },
-                  "returnUrl": {
+                  "secretKey": {
                     "type": "string",
-                    "pattern": "^https?://[^\\s]+$",
-                    "description": "HTTP(S) URL для возврата пользователя после оплаты."
+                    "minLength": 1,
+                    "writeOnly": true,
+                    "description": "Секретный ключ магазина."
                   },
+                  "amount": {"$ref": "#/$defs/amount", "description": "Положительная сумма десятичной строкой с двумя знаками и трёхбуквенный код валюты."},
+                  "returnUrl": {"type": "string", "pattern": "^https?://[^\\s]+$", "description": "HTTP(S) URL для возврата пользователя после оплаты."},
                   "description": {
                     "type": "string",
                     "minLength": 1,
                     "description": "Описание платежа для покупателя, до 128 символов.",
                     "maxLength": 128
                   },
-                  "receipt": {
-                    "type": "object",
-                    "minProperties": 1,
-                    "description": "Данные для чека в формате ЮKassa, если магазин передаёт их при создании платежа."
-                  },
+                  "receipt": {"type": "object", "minProperties": 1, "description": "Данные для чека в формате ЮKassa, если магазин передаёт их при создании платежа."},
                   "next": {"$ref": "#/$defs/blockId", "description": "ID следующего блока после успешного шага."},
                   "onError": {"$ref": "#/$defs/blockId", "description": "ID блока обработки ошибки шага."}
                 },
                 "required": ["shopId", "secretKey", "amount", "returnUrl"],
-                "unevaluatedProperties": false,
                 "$defs": {
                   "amount": {
                     "type": "object",
@@ -505,14 +440,9 @@ components:
                       },
                       "currency": {"type": "string", "pattern": "^[A-Z]{3}$"}
                     },
-                    "required": ["value", "currency"],
-                    "unevaluatedProperties": false
+                    "required": ["value", "currency"]
                   },
-                  "blockId": {
-                    "type": "string",
-                    "minLength": 1,
-                    "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."
-                  }
+                  "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."}
                 },
                 "examples": [
                   {
@@ -529,7 +459,7 @@ components:
 
           - type: generate_audio
             description: >-
-              В ручном запуске проверяет элементы input и формирует тестовый результат озвучивания с assetId, kind audio, mimeType и simulated. В запуске с диалогом шаг завершается ошибкой и использует onError, если он задан.
+              Принимает текст для озвучивания. Следующие блоки могут обратиться к result за идентификатором аудио и его MIME-типом.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -552,45 +482,30 @@ components:
                   "onError": {"$ref": "#/$defs/blockId", "description": "ID блока обработки ошибки шага."}
                 },
                 "required": ["model", "input"],
-                "unevaluatedProperties": false,
                 "$defs": {
                   "textInput": {
                     "type": "object",
                     "required": ["type", "value"],
                     "properties": {
                       "type": {"const": "text"},
-                      "value": {
-                        "$ref": "#/$defs/textValue",
-                        "description": "Непустая строка или объект {ref}, указывающий на строку."
-                      }
-                    },
-                    "unevaluatedProperties": false
+                      "value": {"$ref": "#/$defs/textValue", "description": "Непустая строка или объект {ref}, указывающий на строку."}
+                    }
                   },
                   "textValue": {
-                    "oneOf": [
-                      {"type": "string", "minLength": 1},
-                      {"$ref": "#/$defs/reference"}
-                    ]
-                  },
-                  "reference": {
-                    "type": "object",
+                    "type": ["string", "object"],
+                    "minLength": 1,
                     "properties": {
                       "ref": {"$ref": "#/$defs/readPath"}
                     },
                     "required": ["ref"],
-                    "unevaluatedProperties": false,
-                    "description": "Объект с единственным полем ref. После чтения пути движок проверяет тип полученного значения."
+                    "maxProperties": 1
                   },
                   "readPath": {
                     "type": "string",
                     "pattern": "^(?:event\\.text|(?:input|state)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
                     "description": "Путь в input или state, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
                   },
-                  "blockId": {
-                    "type": "string",
-                    "minLength": 1,
-                    "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."
-                  }
+                  "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."}
                 },
                 "examples": [
                   {
@@ -610,7 +525,7 @@ components:
 
           - type: generate_video
             description: >-
-              В ручном запуске проверяет элементы text, img, audio и video из input и формирует тестовый результат с assetId, kind video, mimeType и simulated. В запуске с диалогом шаг завершается ошибкой и использует onError, если он задан.
+              Принимает текст, изображения, аудио и видео для генерации ролика. Следующие блоки могут обратиться к result за идентификатором видео и его MIME-типом.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -627,78 +542,54 @@ components:
                     "type": "array",
                     "description": "Один или несколько входов. Можно смешивать типы и повторять их. Порядок сохраняется. Ограничения конкретной модели проверяются при выполнении.",
                     "minItems": 1,
-                    "items": {
-                      "oneOf": [
-                        {"$ref": "#/$defs/textInput"},
-                        {"$ref": "#/$defs/mediaInput"}
-                      ]
-                    }
+                    "items": {"$ref": "#/$defs/inputItem"}
                   },
                   "next": {"$ref": "#/$defs/blockId", "description": "ID следующего блока после успешного шага."},
                   "onError": {"$ref": "#/$defs/blockId", "description": "ID блока обработки ошибки шага."}
                 },
                 "required": ["model", "input"],
-                "unevaluatedProperties": false,
                 "$defs": {
-                  "textInput": {
-                    "type": "object",
-                    "required": ["type", "value"],
-                    "properties": {
-                      "type": {"const": "text"},
-                      "value": {
-                        "$ref": "#/$defs/textValue",
-                        "description": "Непустая строка или объект {ref}, указывающий на строку."
-                      }
-                    },
-                    "unevaluatedProperties": false
-                  },
                   "textValue": {
-                    "oneOf": [
-                      {"type": "string", "minLength": 1},
-                      {"$ref": "#/$defs/reference"}
-                    ]
-                  },
-                  "reference": {
-                    "type": "object",
+                    "type": ["string", "object"],
+                    "minLength": 1,
                     "properties": {
                       "ref": {"$ref": "#/$defs/readPath"}
                     },
                     "required": ["ref"],
-                    "unevaluatedProperties": false,
-                    "description": "Объект с единственным полем ref. После чтения пути движок проверяет тип полученного значения."
+                    "maxProperties": 1
                   },
                   "readPath": {
                     "type": "string",
                     "pattern": "^(?:event\\.text|(?:input|state)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
                     "description": "Путь в input или state, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
                   },
-                  "mediaInput": {
+                  "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."},
+                  "inputItem": {
                     "type": "object",
-                    "required": ["type", "value"],
                     "properties": {
-                      "type": {
-                        "type": "string",
-                        "enum": ["audio", "video", "img"],
-                        "description": "audio — аудиофайл, video — видеофайл, img — изображение."
-                      },
-                      "value": {
-                        "description": "Абсолютный HTTP(S) URL файла или объект {ref}, указывающий на медиа указанного типа. Для img ожидается изображение.",
-                        "oneOf": [
-                          {
-                            "type": "string",
-                            "format": "uri",
-                            "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://(?:[^\\s/?#@]+@)?(?:\\[[^\\]\\s/?#@]+\\]|[^\\s:/?#@\\[\\]]+)(?::[0-9]+)?(?:[/?#][^\\s]*)?$"
-                          },
-                          {"$ref": "#/$defs/reference"}
-                        ]
+                      "type": {"$ref": "#/$defs/inputType"},
+                      "value": {"$ref": "#/$defs/textValue"}
+                    },
+                    "required": ["type", "value"],
+                    "if": {
+                      "properties": {
+                        "type": {
+                          "not": {"const": "text"}
+                        }
                       }
                     },
-                    "unevaluatedProperties": false
+                    "then": {
+                      "properties": {
+                        "value": {
+                          "format": "uri",
+                          "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://(?:[^\\s/?#@]+@)?(?:\\[[^\\]\\s/?#@]+\\]|[^\\s:/?#@\\[\\]]+)(?::[0-9]+)?(?:[/?#][^\\s]*)?$"
+                        }
+                      }
+                    }
                   },
-                  "blockId": {
+                  "inputType": {
                     "type": "string",
-                    "minLength": 1,
-                    "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."
+                    "enum": ["text", "audio", "video", "img"]
                   }
                 },
                 "examples": [

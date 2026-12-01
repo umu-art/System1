@@ -174,17 +174,21 @@ components:
           description: Идентификатор платежа из ожидающего блока.
         paymentStatus:
           $ref: '#/components/schemas/WorkflowPaymentStatus'
-      oneOf:
-        - required:
-            - text
-        - required:
-            - paymentId
-            - paymentStatus
-      dependentRequired:
-        paymentId:
-          - paymentStatus
-        paymentStatus:
+      if:
+        required:
           - paymentId
+      then:
+        required:
+          - paymentStatus
+        not:
+          required:
+            - text
+      else:
+        required:
+          - text
+        not:
+          required:
+            - paymentStatus
 
     WorkflowPaymentStatus:
       type: string
