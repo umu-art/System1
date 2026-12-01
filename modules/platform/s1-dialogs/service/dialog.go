@@ -73,6 +73,80 @@ func (s *Dialog) Create(ctx context.Context, clientID, serviceID uuid.UUID, typ 
 	return dialogDto(dialog, clientIDs), nil
 }
 
+// Get возвращает неудалённый диалог сервиса.
+func (s *Dialog) Get(ctx context.Context, id, serviceID uuid.UUID) (dialogsapi.DialogDto, error) {
+	dialog, err := s.q.GetDialog(ctx, sqlc.GetDialogParams{ID: id, ServiceID: serviceID})
+	if err != nil {
+		return dialogsapi.DialogDto{}, fmt.Errorf("get dialog: %w", pg.MapErr(err))
+	}
+	clientIDs, err := s.q.ListDialogClientIDs(ctx, dialog.ID)
+	if err != nil {
+		return dialogsapi.DialogDto{}, fmt.Errorf("list dialog clients: %w", err)
+	}
+	return dialogDto(dialog, clientIDs), nil
+}
+
+// List возвращает страницу неудалённых диалогов сервиса, сначала со свежими сообщениями, диалоги без сообщений в конце.
+func (s *Dialog) List(ctx context.Context, serviceID uuid.UUID, clientID *uuid.UUID, status *dialogsapi.DialogStatus, page, size int32) (dialogsapi.DialogPageDto, error) {
+	var st *string
+	if status != nil {
+		v := string(*status)
+		st = &v
+	}
+	rows, err := s.q.ListDialogs(ctx, sqlc.ListDialogsParams{
+		ServiceID: serviceID,
+		Status:    st,
+		ClientID:  clientID,
+		Skip:      int64(page) * int64(size),
+		Size:      size,
+	})
+	if err != nil {
+		return dialogsapi.DialogPageDto{}, fmt.Errorf("list dialogs: %w", err)
+	}
+	total, err := s.q.CountDialogs(ctx, sqlc.CountDialogsParams{ServiceID: serviceID, Status: st, ClientID: clientID})
+	if err != nil {
+		return dialogsapi.DialogPageDto{}, fmt.Errorf("count dialogs: %w", err)
+	}
+	items := make([]dialogsapi.DialogDto, len(rows))
+	for i, row := range rows {
+		items[i] = dialogDto(sqlc.DialogsDialog{
+			ID:            row.ID,
+			Created:       row.Created,
+			Updated:       row.Updated,
+			ServiceID:     row.ServiceID,
+			Type:          row.Type,
+			Status:        row.Status,
+			LastMessageAt: row.LastMessageAt,
+			Removed:       row.Removed,
+		}, row.ClientIds)
+	}
+	return dialogsapi.DialogPageDto{Items: items, Page: page, Size: size, Total: int32(total)}, nil
+}
+
+// Remove мягко удаляет неудалённый диалог сервиса.
+func (s *Dialog) Remove(ctx context.Context, id, serviceID uuid.UUID) error {
+	n, err := s.q.RemoveDialog(ctx, sqlc.RemoveDialogParams{ID: id, ServiceID: serviceID})
+	if err != nil {
+		return fmt.Errorf("remove dialog: %w", err)
+	}
+	if n == 0 {
+		return apperr.NotFound("dialog not found")
+	}
+	return nil
+}
+
+// SetStatus меняет статус неудалённого диалога, повторный вызов ничего не меняет.
+func (s *Dialog) SetStatus(ctx context.Context, id uuid.UUID, status dialogsapi.DialogStatus) error {
+	n, err := s.q.SetDialogStatus(ctx, sqlc.SetDialogStatusParams{ID: id, Status: string(status)})
+	if err != nil {
+		return fmt.Errorf("set dialog status: %w", err)
+	}
+	if n == 0 {
+		return apperr.Unprocessable("dialog not found")
+	}
+	return nil
+}
+
 // RemoveBatch мягко удаляет диалоги, уже удалённые и несуществующие пропускает.
 func (s *Dialog) RemoveBatch(ctx context.Context, ids []uuid.UUID) error {
 	if err := s.q.RemoveDialogs(ctx, ids); err != nil {

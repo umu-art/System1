@@ -37,6 +37,19 @@ func QueryInt(c echo.Context, name string, def, lo, hi int32) (int32, error) {
 	return int32(n), nil
 }
 
+// QueryBool читает необязательный логический query-параметр, без параметра возвращает nil.
+func QueryBool(c echo.Context, name string) (*bool, error) {
+	v := c.QueryParam(name)
+	if v == "" {
+		return nil, nil
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		return nil, apperr.Invalid(name + " must be true or false")
+	}
+	return &b, nil
+}
+
 // BindJSON разбирает JSON-тело запроса в v, подробности ошибки разбора попадают только в лог.
 func BindJSON(c echo.Context, v any) error {
 	if err := (&echo.DefaultBinder{}).BindBody(c, v); err != nil {

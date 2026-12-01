@@ -119,7 +119,18 @@ func (s *Message) create(ctx context.Context, q sqlc.Querier, in MessageInput) (
 		}
 		params.ProcessingStatus = ptr(string(processing))
 	} else {
-		params.DeliveryStatus = ptr(string(dialogsapi.MESSAGEDELIVERYSTATUS_PENDING))
+		unserved, err := q.HasUnservedParticipant(ctx, sqlc.HasUnservedParticipantParams{
+			ServiceID: dialog.ServiceID,
+			DialogID:  in.DialogID,
+		})
+		if err != nil {
+			return sqlc.DialogsMessage{}, false, fmt.Errorf("check participants: %w", err)
+		}
+		delivery := dialogsapi.MESSAGEDELIVERYSTATUS_PENDING
+		if unserved || dialog.Status == string(dialogsapi.DIALOGSTATUS_CLIENT_BLOCKED_BOT) {
+			delivery = dialogsapi.MESSAGEDELIVERYSTATUS_FAILED
+		}
+		params.DeliveryStatus = ptr(string(delivery))
 	}
 
 	msg, err := q.CreateMessage(ctx, params)
@@ -232,7 +243,7 @@ func (s *Message) publish(ctx context.Context, msg sqlc.DialogsMessage) {
 		body  any
 	)
 	switch {
-	case msg.Direction == string(dialogsapi.MESSAGEDIRECTION_OUTBOUND):
+	case deref(msg.DeliveryStatus) == string(dialogsapi.MESSAGEDELIVERYSTATUS_PENDING):
 		queue = mq.QueueOutbound
 		body = mq.OutboundMessage{MessageID: msg.ID.String(), DialogID: msg.DialogID.String(), Text: msg.Text}
 	case deref(msg.ProcessingStatus) == string(dialogsapi.MESSAGEPROCESSINGSTATUS_PENDING):
@@ -254,6 +265,37 @@ func (s *Message) publish(ctx context.Context, msg sqlc.DialogsMessage) {
 			slog.String("exception.message", err.Error()),
 		)
 	}
+}
+
+// Get возвращает сообщение из неудалённого диалога сервиса.
+func (s *Message) Get(ctx context.Context, id, serviceID uuid.UUID) (dialogsapi.MessageDto, error) {
+	msg, err := s.q.GetMessage(ctx, sqlc.GetMessageParams{ID: id, ServiceID: serviceID})
+	if err != nil {
+		return dialogsapi.MessageDto{}, fmt.Errorf("get message: %w", pg.MapErr(err))
+	}
+	return messageDto(msg), nil
+}
+
+// List возвращает страницу сообщений неудалённых диалогов сервиса, новые первыми.
+func (s *Message) List(ctx context.Context, serviceID uuid.UUID, dialogID *uuid.UUID, page, size int32) (dialogsapi.MessagePageDto, error) {
+	rows, err := s.q.ListMessages(ctx, sqlc.ListMessagesParams{
+		ServiceID: serviceID,
+		DialogID:  dialogID,
+		Skip:      int64(page) * int64(size),
+		Size:      size,
+	})
+	if err != nil {
+		return dialogsapi.MessagePageDto{}, fmt.Errorf("list messages: %w", err)
+	}
+	total, err := s.q.CountMessages(ctx, sqlc.CountMessagesParams{ServiceID: serviceID, DialogID: dialogID})
+	if err != nil {
+		return dialogsapi.MessagePageDto{}, fmt.Errorf("count messages: %w", err)
+	}
+	items := make([]dialogsapi.MessageDto, len(rows))
+	for i, row := range rows {
+		items[i] = messageDto(row)
+	}
+	return dialogsapi.MessagePageDto{Items: items, Page: page, Size: size, Total: int32(total)}, nil
 }
 
 func messageDto(row sqlc.DialogsMessage) dialogsapi.MessageDto {

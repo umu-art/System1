@@ -26,27 +26,40 @@ type fakeQueries struct {
 	err   error
 	calls int
 
-	serviceClient *sqlc.GetServiceClientRow
-	newClient     *sqlc.CreateClientParams
+	serviceClient  *sqlc.GetServiceClientRow
+	newClient      *sqlc.CreateClientParams
+	client         *sqlc.DialogsClient
+	updatedClient  *sqlc.UpdateClientParams
+	serviceClients []sqlc.ListServiceClientsRow
+	listClients    *sqlc.ListServiceClientsParams
+	countClients   *sqlc.CountServiceClientsParams
 
 	clientExists  bool
 	dialog        *sqlc.DialogsDialog
 	newDialog     *sqlc.CreateDialogParams
 	dialogClients []uuid.UUID
+	dialogs       []sqlc.ListDialogsRow
+	listDialogs   *sqlc.ListDialogsParams
+	countDialogs  *sqlc.CountDialogsParams
 	removed       []uuid.UUID
 
 	participant *sqlc.GetParticipantStatusRow
+	unserved    bool
 	existing    *sqlc.DialogsMessage
 	newMessage  *sqlc.CreateMessageParams
 	touched     bool
 
-	message      *sqlc.DialogsMessage
-	sender       sqlc.GetSenderStatusRow
-	earlier      bool
-	skipped      bool
-	markRows     int64
-	delivery     *sqlc.SetMessageDeliveryParams
-	deliveryRows int64
+	message        *sqlc.DialogsMessage
+	messageService uuid.UUID
+	messages       []sqlc.DialogsMessage
+	listMessages   *sqlc.ListMessagesParams
+	countMessages  *sqlc.CountMessagesParams
+	sender         sqlc.GetSenderStatusRow
+	earlier        bool
+	skipped        bool
+	markRows       int64
+	delivery       *sqlc.SetMessageDeliveryParams
+	deliveryRows   int64
 }
 
 func (f *fakeQueries) call() error {
@@ -64,6 +77,16 @@ func (f *fakeQueries) GetServiceClient(_ context.Context, arg sqlc.GetServiceCli
 	return *f.serviceClient, nil
 }
 
+func (f *fakeQueries) ListServiceClients(_ context.Context, arg sqlc.ListServiceClientsParams) ([]sqlc.ListServiceClientsRow, error) {
+	f.listClients = &arg
+	return f.serviceClients, f.call()
+}
+
+func (f *fakeQueries) CountServiceClients(_ context.Context, arg sqlc.CountServiceClientsParams) (int64, error) {
+	f.countClients = &arg
+	return int64(len(f.serviceClients)), f.call()
+}
+
 func (f *fakeQueries) CreateClient(_ context.Context, arg sqlc.CreateClientParams) (sqlc.DialogsClient, error) {
 	if err := f.call(); err != nil {
 		return sqlc.DialogsClient{}, err
@@ -77,6 +100,35 @@ func (f *fakeQueries) CreateClient(_ context.Context, arg sqlc.CreateClientParam
 		Phone:       arg.Phone,
 		Email:       arg.Email,
 	}, nil
+}
+
+func (f *fakeQueries) UpdateClient(_ context.Context, arg sqlc.UpdateClientParams) (sqlc.DialogsClient, error) {
+	if err := f.call(); err != nil {
+		return sqlc.DialogsClient{}, err
+	}
+	if f.client == nil || f.client.ID != arg.ID {
+		return sqlc.DialogsClient{}, pgx.ErrNoRows
+	}
+	f.updatedClient = &arg
+	return sqlc.DialogsClient{
+		ID:          arg.ID,
+		Created:     f.client.Created,
+		DisplayName: arg.DisplayName,
+		Language:    arg.Language,
+		Phone:       arg.Phone,
+		Email:       arg.Email,
+	}, nil
+}
+
+func (f *fakeQueries) SetServiceClientBlocked(_ context.Context, arg sqlc.SetServiceClientBlockedParams) (int64, error) {
+	if err := f.call(); err != nil {
+		return 0, err
+	}
+	if f.serviceClient == nil || f.serviceClient.ClientID != arg.ClientID || f.serviceClient.ServiceID != arg.ServiceID {
+		return 0, nil
+	}
+	f.serviceClient.Blocked = arg.Blocked
+	return 1, nil
 }
 
 func (f *fakeQueries) ClientExists(_ context.Context, _ uuid.UUID) (bool, error) {
@@ -99,6 +151,26 @@ func (f *fakeQueries) FindPrivateDialog(_ context.Context, _ sqlc.FindPrivateDia
 		return sqlc.DialogsDialog{}, pgx.ErrNoRows
 	}
 	return *f.dialog, nil
+}
+
+func (f *fakeQueries) GetDialog(_ context.Context, arg sqlc.GetDialogParams) (sqlc.DialogsDialog, error) {
+	if err := f.call(); err != nil {
+		return sqlc.DialogsDialog{}, err
+	}
+	if f.dialog == nil || f.dialog.ID != arg.ID || f.dialog.ServiceID != arg.ServiceID {
+		return sqlc.DialogsDialog{}, pgx.ErrNoRows
+	}
+	return *f.dialog, nil
+}
+
+func (f *fakeQueries) ListDialogs(_ context.Context, arg sqlc.ListDialogsParams) ([]sqlc.ListDialogsRow, error) {
+	f.listDialogs = &arg
+	return f.dialogs, f.call()
+}
+
+func (f *fakeQueries) CountDialogs(_ context.Context, arg sqlc.CountDialogsParams) (int64, error) {
+	f.countDialogs = &arg
+	return int64(len(f.dialogs)), f.call()
 }
 
 func (f *fakeQueries) CreateDialog(_ context.Context, arg sqlc.CreateDialogParams) (sqlc.DialogsDialog, error) {
@@ -126,6 +198,28 @@ func (f *fakeQueries) RemoveDialogs(_ context.Context, ids []uuid.UUID) error {
 	return f.call()
 }
 
+func (f *fakeQueries) RemoveDialog(_ context.Context, arg sqlc.RemoveDialogParams) (int64, error) {
+	if err := f.call(); err != nil {
+		return 0, err
+	}
+	if f.dialog == nil || f.dialog.ID != arg.ID || f.dialog.ServiceID != arg.ServiceID || f.dialog.Removed {
+		return 0, nil
+	}
+	f.dialog.Removed = true
+	return 1, nil
+}
+
+func (f *fakeQueries) SetDialogStatus(_ context.Context, arg sqlc.SetDialogStatusParams) (int64, error) {
+	if err := f.call(); err != nil {
+		return 0, err
+	}
+	if f.dialog == nil || f.dialog.ID != arg.ID || f.dialog.Removed {
+		return 0, nil
+	}
+	f.dialog.Status = arg.Status
+	return 1, nil
+}
+
 func (f *fakeQueries) LockDialog(_ context.Context, id uuid.UUID) (sqlc.DialogsDialog, error) {
 	if err := f.call(); err != nil {
 		return sqlc.DialogsDialog{}, err
@@ -144,6 +238,10 @@ func (f *fakeQueries) GetParticipantStatus(_ context.Context, _ sqlc.GetParticip
 		return sqlc.GetParticipantStatusRow{}, pgx.ErrNoRows
 	}
 	return *f.participant, nil
+}
+
+func (f *fakeQueries) HasUnservedParticipant(_ context.Context, _ sqlc.HasUnservedParticipantParams) (bool, error) {
+	return f.unserved, f.call()
 }
 
 func (f *fakeQueries) FindInboundMessage(_ context.Context, _ sqlc.FindInboundMessageParams) (sqlc.DialogsMessage, error) {
@@ -178,6 +276,26 @@ func (f *fakeQueries) CreateMessage(_ context.Context, arg sqlc.CreateMessagePar
 func (f *fakeQueries) TouchDialogLastMessage(_ context.Context, _ uuid.UUID) error {
 	f.touched = true
 	return f.call()
+}
+
+func (f *fakeQueries) GetMessage(_ context.Context, arg sqlc.GetMessageParams) (sqlc.DialogsMessage, error) {
+	if err := f.call(); err != nil {
+		return sqlc.DialogsMessage{}, err
+	}
+	if f.message == nil || f.message.ID != arg.ID || f.messageService != arg.ServiceID {
+		return sqlc.DialogsMessage{}, pgx.ErrNoRows
+	}
+	return *f.message, nil
+}
+
+func (f *fakeQueries) ListMessages(_ context.Context, arg sqlc.ListMessagesParams) ([]sqlc.DialogsMessage, error) {
+	f.listMessages = &arg
+	return f.messages, f.call()
+}
+
+func (f *fakeQueries) CountMessages(_ context.Context, arg sqlc.CountMessagesParams) (int64, error) {
+	f.countMessages = &arg
+	return int64(len(f.messages)), f.call()
 }
 
 func (f *fakeQueries) LockInboundMessage(_ context.Context, id uuid.UUID) (sqlc.DialogsMessage, error) {

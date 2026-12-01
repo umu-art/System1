@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -184,8 +185,301 @@ func TestRemoveDialogsDBError(t *testing.T) {
 	require.Equal(t, http.StatusInternalServerError, removeDialogs(t, d, []string{uuid.NewString()}))
 }
 
-func TestNotImplemented(t *testing.T) {
-	rec := testutil.Do(t, newDeps().server(), http.MethodGet, "/api/dialogs/dialog/list", nil)
+func getDialog(t *testing.T, d *deps, id, serviceID string) (int, string) {
+	t.Helper()
+	rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/dialog?id="+id+"&serviceId="+serviceID, nil)
+	return rec.Code, rec.Body.String()
+}
 
-	require.Equal(t, http.StatusNotImplemented, rec.Code)
+func TestGetDialog(t *testing.T) {
+	d := newDeps()
+	lastMessageAt := created.Add(time.Minute)
+	d.q.dialog = &sqlc.DialogsDialog{
+		ID:            uuid.New(),
+		ServiceID:     uuid.New(),
+		Type:          "private",
+		Status:        "client_blocked_bot",
+		LastMessageAt: &lastMessageAt,
+		Created:       created,
+	}
+	clientID := uuid.New()
+	d.q.dialogClients = []uuid.UUID{clientID}
+	dialog := d.q.dialog
+
+	rec := testutil.Do(t, d.server(), http.MethodGet,
+		"/api/dialogs/dialog?id="+dialog.ID.String()+"&serviceId="+dialog.ServiceID.String(), nil)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, dialogsapi.DialogDto{
+		Id:            dialog.ID.String(),
+		ServiceId:     dialog.ServiceID.String(),
+		ClientIds:     []string{clientID.String()},
+		Type:          dialogsapi.DIALOGTYPE_PRIVATE,
+		Status:        dialogsapi.DIALOGSTATUS_CLIENT_BLOCKED_BOT,
+		LastMessageAt: lastMessageAt,
+		Created:       created,
+	}, testutil.DecodeJSON[dialogsapi.DialogDto](t, rec))
+}
+
+func TestGetDialogNotFound(t *testing.T) {
+	d := newDeps()
+	d.q.dialog = &sqlc.DialogsDialog{ID: uuid.New(), ServiceID: uuid.New()}
+
+	code, body := getDialog(t, d, d.q.dialog.ID.String(), uuid.NewString())
+
+	require.Equal(t, http.StatusNotFound, code, body)
+}
+
+func TestGetDialogInvalidID(t *testing.T) {
+	for name, query := range map[string][2]string{
+		"нет id":            {"", uuid.NewString()},
+		"id не uuid":        {"abc", uuid.NewString()},
+		"нет serviceId":     {uuid.NewString(), ""},
+		"serviceId не uuid": {uuid.NewString(), "abc"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDeps()
+
+			code, body := getDialog(t, d, query[0], query[1])
+
+			require.Equal(t, http.StatusBadRequest, code, body)
+			require.Zero(t, d.q.calls)
+		})
+	}
+}
+
+func TestGetDialogDBError(t *testing.T) {
+	d := newDeps()
+	d.q.err = errors.New("connection refused")
+
+	code, _ := getDialog(t, d, uuid.NewString(), uuid.NewString())
+
+	require.Equal(t, http.StatusInternalServerError, code)
+}
+
+func TestListDialogs(t *testing.T) {
+	d := newDeps()
+	serviceID, clientID := uuid.New(), uuid.New()
+	d.q.dialogs = []sqlc.ListDialogsRow{
+		{ID: uuid.New(), ServiceID: serviceID, Type: "private", Status: "active", Created: created, ClientIds: []uuid.UUID{clientID}},
+	}
+	row := d.q.dialogs[0]
+
+	rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/dialog/list?serviceId="+serviceID.String()+
+		"&clientId="+clientID.String()+"&status=active&page=1&size=10", nil)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, dialogsapi.DialogPageDto{
+		Items: []dialogsapi.DialogDto{{
+			Id:        row.ID.String(),
+			ServiceId: serviceID.String(),
+			ClientIds: []string{clientID.String()},
+			Type:      dialogsapi.DIALOGTYPE_PRIVATE,
+			Status:    dialogsapi.DIALOGSTATUS_ACTIVE,
+			Created:   created,
+		}},
+		Page:  1,
+		Size:  10,
+		Total: 1,
+	}, testutil.DecodeJSON[dialogsapi.DialogPageDto](t, rec))
+	require.Equal(t, sqlc.ListDialogsParams{
+		ServiceID: serviceID,
+		Status:    ptr("active"),
+		ClientID:  &clientID,
+		Skip:      10,
+		Size:      10,
+	}, *d.q.listDialogs)
+	require.Equal(t, sqlc.CountDialogsParams{ServiceID: serviceID, Status: ptr("active"), ClientID: &clientID}, *d.q.countDialogs)
+}
+
+func TestListDialogsDefaults(t *testing.T) {
+	d := newDeps()
+	serviceID := uuid.New()
+
+	rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/dialog/list?serviceId="+serviceID.String(), nil)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, dialogsapi.DialogPageDto{Items: []dialogsapi.DialogDto{}, Page: 0, Size: 20, Total: 0},
+		testutil.DecodeJSON[dialogsapi.DialogPageDto](t, rec))
+	require.Equal(t, sqlc.ListDialogsParams{ServiceID: serviceID, Size: 20}, *d.q.listDialogs)
+}
+
+func TestListDialogsInvalid(t *testing.T) {
+	serviceID := uuid.NewString()
+	for name, query := range map[string]string{
+		"нет serviceId":      "",
+		"serviceId не uuid":  "serviceId=abc",
+		"clientId не uuid":   "serviceId=" + serviceID + "&clientId=abc",
+		"неизвестный status": "serviceId=" + serviceID + "&status=removed",
+		"page меньше 0":      "serviceId=" + serviceID + "&page=-1",
+		"size больше 100":    "serviceId=" + serviceID + "&size=101",
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDeps()
+
+			rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/dialog/list?"+query, nil)
+
+			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			require.Zero(t, d.q.calls)
+		})
+	}
+}
+
+func TestListDialogsDBError(t *testing.T) {
+	d := newDeps()
+	d.q.err = errors.New("connection refused")
+
+	rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/dialog/list?serviceId="+uuid.NewString(), nil)
+
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+}
+
+func deleteDialog(t *testing.T, d *deps, id, serviceID string) (int, string) {
+	t.Helper()
+	rec := testutil.Do(t, d.server(), http.MethodDelete, "/api/dialogs/dialog?id="+id+"&serviceId="+serviceID, nil)
+	return rec.Code, rec.Body.String()
+}
+
+func TestDeleteDialog(t *testing.T) {
+	d := newDeps()
+	d.q.dialog = &sqlc.DialogsDialog{ID: uuid.New(), ServiceID: uuid.New(), Type: "private", Status: "active", Created: created}
+
+	code, body := deleteDialog(t, d, d.q.dialog.ID.String(), d.q.dialog.ServiceID.String())
+
+	require.Equal(t, http.StatusNoContent, code, body)
+	require.Empty(t, body)
+	require.True(t, d.q.dialog.Removed)
+}
+
+func TestDeleteDialogNotFound(t *testing.T) {
+	for name, removed := range map[string]bool{"чужой сервис": false, "уже удалён": true} {
+		t.Run(name, func(t *testing.T) {
+			d := newDeps()
+			d.q.dialog = &sqlc.DialogsDialog{ID: uuid.New(), ServiceID: uuid.New(), Removed: removed}
+			serviceID := d.q.dialog.ServiceID.String()
+			if !removed {
+				serviceID = uuid.NewString()
+			}
+
+			code, body := deleteDialog(t, d, d.q.dialog.ID.String(), serviceID)
+
+			require.Equal(t, http.StatusNotFound, code, body)
+			require.Equal(t, removed, d.q.dialog.Removed)
+		})
+	}
+}
+
+func TestDeleteDialogInvalidID(t *testing.T) {
+	for name, query := range map[string][2]string{
+		"нет id":            {"", uuid.NewString()},
+		"id не uuid":        {"abc", uuid.NewString()},
+		"нет serviceId":     {uuid.NewString(), ""},
+		"serviceId не uuid": {uuid.NewString(), "abc"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDeps()
+
+			code, body := deleteDialog(t, d, query[0], query[1])
+
+			require.Equal(t, http.StatusBadRequest, code, body)
+			require.Zero(t, d.q.calls)
+		})
+	}
+}
+
+func TestDeleteDialogDBError(t *testing.T) {
+	d := newDeps()
+	d.q.err = errors.New("connection refused")
+
+	code, _ := deleteDialog(t, d, uuid.NewString(), uuid.NewString())
+
+	require.Equal(t, http.StatusInternalServerError, code)
+}
+
+func postDialogRequest(t *testing.T, d *deps, path string, body any) (int, string) {
+	t.Helper()
+	rec := testutil.Do(t, d.server(), http.MethodPost, path, body)
+	return rec.Code, rec.Body.String()
+}
+
+func TestMarkDialogClientBlocked(t *testing.T) {
+	for _, status := range []string{"active", "client_blocked_bot"} {
+		t.Run(status, func(t *testing.T) {
+			d := newDeps()
+			d.q.dialog = &sqlc.DialogsDialog{ID: uuid.New(), ServiceID: uuid.New(), Status: status}
+
+			code, body := postDialogRequest(t, d, "/api/dialogs/dialog/client-blocked", map[string]any{"dialogId": d.q.dialog.ID})
+
+			require.Equal(t, http.StatusOK, code, body)
+			require.Empty(t, body)
+			require.Equal(t, "client_blocked_bot", d.q.dialog.Status)
+		})
+	}
+}
+
+func TestMarkDialogNotFound(t *testing.T) {
+	for _, path := range []string{"/api/dialogs/dialog/client-blocked", "/api/dialogs/dialog/client-unblocked"} {
+		for name, removed := range map[string]bool{"нет диалога": false, "диалог удалён": true} {
+			t.Run(path+" "+name, func(t *testing.T) {
+				d := newDeps()
+				d.q.dialog = &sqlc.DialogsDialog{ID: uuid.New(), ServiceID: uuid.New(), Status: "active", Removed: removed}
+				id := d.q.dialog.ID
+				if !removed {
+					id = uuid.New()
+				}
+
+				code, body := postDialogRequest(t, d, path, map[string]any{"dialogId": id})
+
+				require.Equal(t, http.StatusUnprocessableEntity, code, body)
+				require.Equal(t, "active", d.q.dialog.Status)
+			})
+		}
+	}
+}
+
+func TestMarkDialogInvalid(t *testing.T) {
+	for _, path := range []string{"/api/dialogs/dialog/client-blocked", "/api/dialogs/dialog/client-unblocked"} {
+		for name, body := range map[string]any{
+			"нет dialogId":     map[string]any{},
+			"dialogId не uuid": map[string]any{"dialogId": "abc"},
+			"не JSON":          "не JSON",
+		} {
+			t.Run(path+" "+name, func(t *testing.T) {
+				d := newDeps()
+
+				code, resp := postDialogRequest(t, d, path, body)
+
+				require.Equal(t, http.StatusBadRequest, code, resp)
+				require.Zero(t, d.q.calls)
+			})
+		}
+	}
+}
+
+func TestMarkDialogDBError(t *testing.T) {
+	for _, path := range []string{"/api/dialogs/dialog/client-blocked", "/api/dialogs/dialog/client-unblocked"} {
+		t.Run(path, func(t *testing.T) {
+			d := newDeps()
+			d.q.err = errors.New("connection refused")
+
+			code, _ := postDialogRequest(t, d, path, map[string]any{"dialogId": uuid.New()})
+
+			require.Equal(t, http.StatusInternalServerError, code)
+		})
+	}
+}
+
+func TestMarkDialogClientUnblocked(t *testing.T) {
+	for _, status := range []string{"client_blocked_bot", "active"} {
+		t.Run(status, func(t *testing.T) {
+			d := newDeps()
+			d.q.dialog = &sqlc.DialogsDialog{ID: uuid.New(), ServiceID: uuid.New(), Status: status}
+
+			code, body := postDialogRequest(t, d, "/api/dialogs/dialog/client-unblocked", map[string]any{"dialogId": d.q.dialog.ID})
+
+			require.Equal(t, http.StatusOK, code, body)
+			require.Empty(t, body)
+			require.Equal(t, "active", d.q.dialog.Status)
+		})
+	}
 }

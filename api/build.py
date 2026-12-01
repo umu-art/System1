@@ -59,17 +59,25 @@ def bundle_with_redocly(input_file, output_file):
 
 
 def download_openapi_generator(build_dir):
-    """Download the OpenAPI Generator CLI JAR if not already present."""
+    """Download the OpenAPI Generator CLI JAR if not already present, retrying transient failures."""
     jar_file = build_dir / "openapi-generator-cli.jar"
     if jar_file.exists():
         log.info("OpenAPI Generator CLI already present")
         return jar_file
     log.info("Downloading OpenAPI Generator CLI...")
     url = "https://repo1.maven.org/maven2/org/openapitools/openapi-generator-cli/7.27.0/openapi-generator-cli-7.27.0.jar"
-    result = subprocess.run(['wget', url, '-O', str(jar_file)], capture_output=True)
+    tmp_file = jar_file.with_suffix(".jar.part")
+    result = subprocess.run(
+        ['wget', '--tries=5', '--waitretry=10', '--timeout=60', '--retry-connrefused',
+         '--retry-on-http-error=429,500,502,503,504',
+         url, '-O', str(tmp_file)],
+        capture_output=True, text=True
+    )
     if result.returncode != 0:
-        log.error("Failed to download OpenAPI Generator CLI")
+        tmp_file.unlink(missing_ok=True)
+        log.error("Failed to download OpenAPI Generator CLI: %s", result.stderr[-2000:])
         sys.exit(1)
+    tmp_file.rename(jar_file)
     return jar_file
 
 

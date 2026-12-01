@@ -2,12 +2,34 @@ package handler
 
 import (
 	"fmt"
+	"math"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/labstack/echo/v4"
 
 	"system1/platform/internal/apperr"
+	"system1/platform/internal/httpx"
 )
+
+const (
+	defaultPage     = 0
+	defaultPageSize = 20
+	maxPageSize     = 100
+)
+
+// pageParams читает необязательные page и size.
+func pageParams(c echo.Context) (int32, int32, error) {
+	page, err := httpx.QueryInt(c, "page", defaultPage, 0, math.MaxInt32)
+	if err != nil {
+		return 0, 0, err
+	}
+	size, err := httpx.QueryInt(c, "size", defaultPageSize, 1, maxPageSize)
+	if err != nil {
+		return 0, 0, err
+	}
+	return page, size, nil
+}
 
 type field struct {
 	name  string
