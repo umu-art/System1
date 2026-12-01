@@ -1,46 +1,12 @@
 openapi: 3.1.0
 
 info:
-  title: Workflow Api
-  description: Контракт сервиса s1-workflow.
+  title: Workflow Engine API
+  description: Контракт сервиса s1-workflow-engine.
   version: 1.0.0
 
 paths:
-  /api/workflow/info:
-    get:
-      tags:
-        - workflow
-      operationId: getWorkflowInfo
-      summary: Узнать, какой сервис отвечает и в каком окружении
-      responses:
-        '200':
-          description: Сведения о сервисе
-          content:
-            application/json:
-              schema:
-                $ref: './common.yaml#/components/schemas/ServiceInfoDto'
-
-  /api/workflow/validate:
-    post:
-      tags:
-        - workflow
-      operationId: validateScenario
-      summary: Устаревшая ручка проверки сценария
-      description: Для проверки и сохранения блоков используйте API валидатора.
-      deprecated: true
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: './scenario.yaml#/components/schemas/Scenario'
-      responses:
-        '204':
-          description: Сценарий корректен
-        '501':
-          description: Устаревшая ручка. Валидация выполняется через API валидатора.
-
-  /api/workflow/runs:
+  /api/workflow-engine/run:
     parameters:
       - $ref: './common.yaml#/components/parameters/TemporaryUserId'
     post:
@@ -50,6 +16,7 @@ paths:
       summary: Запустить сохранённый воркфлоу
       description: >-
         Исполнитель сохраняет снимок графа и исполняет его до ожидания события или завершения.
+        С dialogId и clientId запуск обменивается текстами с участником личного диалога через s1-dialogs.
         Повтор того же запроса с тем же runId возвращает текущее состояние запуска.
       requestBody:
         required: true
@@ -63,15 +30,38 @@ paths:
         '400':
           description: Некорректные параметры запроса.
         '404':
-          description: Воркфлоу или входной блок недоступен.
+          description: Воркфлоу, входной блок или участник диалога недоступен.
         '409':
           description: С этим runId уже сохранён запуск с другими параметрами.
         '422':
           description: Блок не является входом или граф не может быть исполнен.
-        '502':
-          description: Валидатор не ответил корректно.
+        '503':
+          description: Обмен с сервисом диалогов недоступен.
 
-  /api/workflow/runs/{runId}:
+  /api/workflow-engine/run/by-message/{messageId}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/TemporaryUserId'
+      - name: messageId
+        in: path
+        required: true
+        description: Идентификатор входящего сообщения из s1-dialogs.
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags:
+        - workflow
+      operationId: getMessageWorkflowRun
+      summary: Получить запуск, который обработал сообщение диалога
+      responses:
+        '200':
+          $ref: '#/components/responses/WorkflowRun'
+        '400':
+          description: Некорректный идентификатор.
+        '404':
+          description: Сообщение ещё не связано с доступным владельцу запуском.
+
+  /api/workflow-engine/run/{runId}:
     parameters:
       - $ref: './common.yaml#/components/parameters/TemporaryUserId'
       - $ref: '#/components/parameters/RunId'
@@ -88,7 +78,7 @@ paths:
         '404':
           description: Запуск не найден.
 
-  /api/workflow/runs/{runId}/events:
+  /api/workflow-engine/run/{runId}/events:
     parameters:
       - $ref: './common.yaml#/components/parameters/TemporaryUserId'
       - $ref: '#/components/parameters/RunId'
@@ -98,7 +88,8 @@ paths:
       operationId: acceptWorkflowRunEvent
       summary: Продолжить ожидающий запуск
       description: >-
-        Передайте сообщение или статус платежа, который ожидает текущий блок.
+        Передайте текст для запуска без диалога или статус платежа, который ожидает текущий блок.
+        Текст для запуска с диалогом поступает из s1-dialogs.
         Повтор уже принятого события с тем же содержимым возвращает текущее состояние.
       requestBody:
         required: true
@@ -155,6 +146,14 @@ components:
           type: string
           minLength: 1
           description: ID входного блока command со scope entry либо wait_message.
+        dialogId:
+          type: string
+          format: uuid
+          description: Личный диалог сервиса сценария. Передаётся вместе с clientId.
+        clientId:
+          type: string
+          format: uuid
+          description: Участник диалога. Передаётся вместе с dialogId.
 
     WorkflowRunEventRequest:
       type: object
@@ -175,17 +174,21 @@ components:
           description: Идентификатор платежа из ожидающего блока.
         paymentStatus:
           $ref: '#/components/schemas/WorkflowPaymentStatus'
-      oneOf:
-        - required:
-            - text
-        - required:
-            - paymentId
-            - paymentStatus
-      dependentRequired:
-        paymentId:
-          - paymentStatus
-        paymentStatus:
+      if:
+        required:
           - paymentId
+      then:
+        required:
+          - paymentStatus
+        not:
+          required:
+            - text
+      else:
+        required:
+          - text
+        not:
+          required:
+            - paymentStatus
 
     WorkflowPaymentStatus:
       type: string
@@ -200,10 +203,6 @@ components:
         - runId
         - workflowId
         - status
-        - input
-        - state
-        - results
-        - messages
       properties:
         runId:
           type: string
@@ -220,21 +219,3 @@ components:
         error:
           type: string
           description: Причина остановки при статусе failed.
-        input:
-          type: object
-          description: Входные значения текущего запуска.
-          additionalProperties: true
-        state:
-          type: object
-          description: Переменные текущего запуска.
-          additionalProperties: true
-        results:
-          type: object
-          description: Результаты блоков по их ID.
-          additionalProperties: true
-        messages:
-          type: array
-          description: Сообщения, сформированные исполнителем в порядке отправки.
-          items:
-            type: object
-            additionalProperties: true

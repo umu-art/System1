@@ -1,9 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
   CheckCircle2,
+  GitBranch,
   MessageSquare,
   PanelRight,
+  Play,
   RefreshCw,
   Send,
   Terminal,
@@ -16,6 +18,7 @@ import type {
   MessageDirection,
   MessageProcessingStatus,
   ServiceClientDto,
+  WorkflowRunDto,
 } from 's1-ui-api'
 import {
   Badge,
@@ -25,17 +28,20 @@ import {
   CopyChip,
   EmptyState,
   SegmentedTabs,
+  StatusDot,
   Textarea,
 } from '@/components/ui'
-import { clientsApi, dialogsApi, messagesApi } from '@/lib/api'
+import { clientsApi, dialogsApi, getMessageRunSilent, messagesApi } from '@/lib/api'
 import { useAppState } from '@/lib/app-state'
 import { setDebugDrawerOpen } from '@/lib/debug-log'
 import { queryKeys } from '@/lib/query-keys'
+import { upsertSessionRun, useSessionRuns } from '@/lib/session-runs'
 import { cn, formatDateTime, formatTime, shortUuid } from '@/lib/utils'
 import { toast } from 'sonner'
 import { CreateDialogModal } from './CreateDialogModal'
 import { DialogInspector } from './DialogInspector'
 import { DialogsSidebar } from './DialogsSidebar'
+import { StartDialogScenarioModal } from './StartDialogScenarioModal'
 
 const PROCESSING_LABELS: Record<MessageProcessingStatus, string> = {
   pending: 'ожидает',
@@ -51,13 +57,22 @@ const DELIVERY_LABELS: Record<MessageDeliveryStatus, string> = {
 
 export function DialogsPage() {
   const queryClient = useQueryClient()
-  const { activeServiceId, activeService, focusedClientId, clearFocusedClientId } = useAppState()
+  const {
+    activeServiceId,
+    activeService,
+    focusedClientId,
+    clearFocusedClientId,
+    focusedDialogId,
+    clearFocusedDialogId,
+    openScenarioRun,
+  } = useAppState()
 
   const [statusFilter, setStatusFilter] = useState<DialogStatus | ''>('')
   const [threadSearch, setThreadSearch] = useState('')
   const [selectedDialogId, setSelectedDialogId] = useState<string>('')
   const [inspectorOpen, setInspectorOpen] = useState(true)
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
+  const [startScenarioOpen, setStartScenarioOpen] = useState(false)
 
   const [createOpen, setCreateOpen] = useState(false)
   const [manualUuidMode, setManualUuidMode] = useState(false)
@@ -70,6 +85,15 @@ export function DialogsPage() {
     direction: MessageDirection
   } | null>(null)
   const messagesScrollRef = useRef<HTMLDivElement>(null)
+  const refetchTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (refetchTimerRef.current) {
+        window.clearTimeout(refetchTimerRef.current)
+      }
+    }
+  }, [])
 
   const clientsQuery = useQuery({
     queryKey: queryKeys.clients(activeServiceId),
@@ -118,6 +142,14 @@ export function DialogsPage() {
   }, [clientMap, dialogs, threadSearch])
 
   useEffect(() => {
+    if (!focusedDialogId) return
+    if (focusedClientId) clearFocusedClientId()
+    setSelectedDialogId(focusedDialogId)
+    clearFocusedDialogId()
+  }, [focusedDialogId, focusedClientId, clearFocusedClientId, clearFocusedDialogId])
+
+  useEffect(() => {
+    if (dialogsQuery.isLoading || focusedDialogId) return
     if (filteredDialogs.length === 0) {
       setSelectedDialogId('')
       return
@@ -125,7 +157,7 @@ export function DialogsPage() {
     if (!selectedDialogId || !filteredDialogs.some((d) => d.id === selectedDialogId)) {
       setSelectedDialogId(filteredDialogs[0].id)
     }
-  }, [filteredDialogs, selectedDialogId])
+  }, [dialogsQuery.isLoading, filteredDialogs, focusedDialogId, selectedDialogId])
 
   const selectedDialog = dialogs.find((d) => d.id === selectedDialogId)
   const primaryClientId = selectedDialog?.clientIds?.[0]
@@ -143,7 +175,101 @@ export function DialogsPage() {
       }),
   })
 
-  const messages = [...(messagesQuery.data?.items ?? [])].reverse()
+  const messages = useMemo(
+    () => [...(messagesQuery.data?.items ?? [])].reverse(),
+    [messagesQuery.data],
+  )
+  const inboundMessages = useMemo(
+    () => messages.filter((m) => m.direction === 'inbound'),
+    [messages],
+  )
+
+  const sessionRuns = useSessionRuns()
+
+  const messageRunQueries = useQueries({
+    queries: inboundMessages.map((m) => {
+      const targetServiceId = activeServiceId
+      const targetDialogId = selectedDialogId
+      const targetClientId = primaryClientId
+      return {
+        queryKey: ['message-run', m.id, activeService?.ownerId || ''] as const,
+        enabled: Boolean(selectedDialogId && activeService?.ownerId),
+        staleTime: 30_000,
+        queryFn: async () => {
+          const run = await getMessageRunSilent(m.id, activeService?.ownerId)
+          if (run) {
+            upsertSessionRun(run, {
+              serviceId: targetServiceId,
+              dialogId: targetDialogId,
+              clientId: targetClientId,
+              messageId: m.id,
+            })
+          }
+          return run
+        },
+      }
+    }),
+  })
+
+  const messageRunMap = useMemo(() => {
+    const map = new Map<string, WorkflowRunDto>()
+    inboundMessages.forEach((m, idx) => {
+      const run = messageRunQueries[idx]?.data
+      if (run) {
+        map.set(m.id, run)
+      }
+    })
+    return map
+  }, [inboundMessages, messageRunQueries])
+
+  const dialogRuns = useMemo(() => {
+    const byId = new Map<string, WorkflowRunDto>()
+    for (const entry of sessionRuns) {
+      if (
+        entry.dialogId === selectedDialogId &&
+        (!entry.serviceId || entry.serviceId === activeServiceId) &&
+        !byId.has(entry.run.runId)
+      ) {
+        byId.set(entry.run.runId, entry.run)
+      }
+    }
+    for (const run of messageRunMap.values()) {
+      if (!byId.has(run.runId)) {
+        byId.set(run.runId, run)
+      }
+    }
+    return Array.from(byId.values())
+  }, [sessionRuns, messageRunMap, selectedDialogId, activeServiceId])
+
+  const activeDialogRun = useMemo(
+    () => dialogRuns.find((r) => r.status === 'waiting_message' || r.status === 'waiting_payment'),
+    [dialogRuns],
+  )
+
+  const activeRunByDialog = useMemo(() => {
+    const map = new Map<string, WorkflowRunDto>()
+    for (const entry of sessionRuns) {
+      if (
+        entry.dialogId &&
+        (!entry.serviceId || entry.serviceId === activeServiceId) &&
+        (entry.run.status === 'waiting_message' || entry.run.status === 'waiting_payment') &&
+        !map.has(entry.dialogId)
+      ) {
+        map.set(entry.dialogId, entry.run)
+      }
+    }
+    if (selectedDialogId && activeDialogRun && !map.has(selectedDialogId)) {
+      map.set(selectedDialogId, activeDialogRun)
+    }
+    return map
+  }, [sessionRuns, activeServiceId, selectedDialogId, activeDialogRun])
+
+  const runsFetching = messageRunQueries.some((q) => q.isFetching)
+  const runsLoading =
+    messagesQuery.isLoading ||
+    (inboundMessages.length > 0 &&
+      messageRunQueries.some((q) => q.isLoading) &&
+      dialogRuns.length === 0)
 
   useEffect(() => {
     messagesScrollRef.current?.scrollTo({
@@ -206,6 +332,22 @@ export function DialogsPage() {
         queryKey: queryKeys.messages(activeServiceId, selectedDialogId),
       })
       void queryClient.invalidateQueries({ queryKey: ['dialogs', activeServiceId] })
+      if (payload.direction === 'inbound') {
+        void queryClient.invalidateQueries({ queryKey: ['message-run'] })
+        const targetServiceId = activeServiceId
+        const targetDialogId = selectedDialogId
+        if (refetchTimerRef.current) {
+          window.clearTimeout(refetchTimerRef.current)
+        }
+        refetchTimerRef.current = window.setTimeout(() => {
+          void queryClient.invalidateQueries({
+            queryKey: queryKeys.messages(targetServiceId, targetDialogId),
+          })
+          void queryClient.invalidateQueries({
+            queryKey: ['message-run'],
+          })
+        }, 1200)
+      }
       setPendingMessage(null)
     },
     onError: (_err, payload) => {
@@ -304,6 +446,7 @@ export function DialogsPage() {
         focusedClient={focusedClient}
         onClearFocusedClient={clearFocusedClientId}
         clientMap={clientMap}
+        activeRunByDialog={activeRunByDialog}
         onOpenCreate={openCreateModal}
       />
 
@@ -319,6 +462,31 @@ export function DialogsPage() {
                   <Badge variant={selectedDialog.status === 'active' ? 'analytics' : 'danger'}>
                     {selectedDialog.status === 'active' ? 'Активен' : 'Бот заблокирован'}
                   </Badge>
+                  {activeDialogRun && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openScenarioRun(activeDialogRun.runId, {
+                          workflowId: activeDialogRun.workflowId,
+                        })
+                      }
+                      title="Открыть запуск в Сценариях"
+                      className="cursor-pointer"
+                    >
+                      <Badge
+                        variant={
+                          activeDialogRun.status === 'waiting_payment' ? 'copilot' : 'scenario'
+                        }
+                        className="hover:opacity-85"
+                      >
+                        <StatusDot tone="scenario" pulse className="h-1.5 w-1.5" />
+                        {activeDialogRun.status === 'waiting_payment'
+                          ? 'Ожидает оплату'
+                          : 'Ожидает ответ'}
+                        {activeDialogRun.blockId ? ` · ${activeDialogRun.blockId}` : ''}
+                      </Badge>
+                    </button>
+                  )}
                   <CopyChip value={selectedDialog.id} />
                 </div>
                 <p className="mt-0.5 font-mono text-[11px] text-muted">
@@ -330,15 +498,32 @@ export function DialogsPage() {
               <div className="flex items-center gap-1.5">
                 <Button
                   size="sm"
+                  variant="secondary"
+                  disabled={!activeService?.ownerId}
+                  onClick={() => setStartScenarioOpen(true)}
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  Запустить сценарий
+                </Button>
+                <Button
+                  size="sm"
                   variant="ghost"
-                  title="Обновить сообщения"
-                  onClick={() =>
+                  title="Обновить сообщения и запуски"
+                  onClick={() => {
                     void queryClient.invalidateQueries({
                       queryKey: queryKeys.messages(activeServiceId, selectedDialogId),
                     })
-                  }
+                    void queryClient.invalidateQueries({
+                      queryKey: ['message-run'],
+                    })
+                  }}
                 >
-                  <RefreshCw className={cn('h-3.5 w-3.5', messagesQuery.isFetching && 'animate-spin')} />
+                  <RefreshCw
+                    className={cn(
+                      'h-3.5 w-3.5',
+                      (messagesQuery.isFetching || runsFetching) && 'animate-spin',
+                    )}
+                  />
                 </Button>
                 <Button
                   size="sm"
@@ -370,6 +555,7 @@ export function DialogsPage() {
               )}
               {messages.map((m) => {
                 const isOutbound = m.direction === 'outbound'
+                const linkedRun = !isOutbound ? messageRunMap.get(m.id) : undefined
                 return (
                   <div
                     key={m.id}
@@ -401,6 +587,19 @@ export function DialogsPage() {
                         </span>
                       )}
                       <span className="tabular-nums">{formatTime(m.created)}</span>
+                      {linkedRun && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openScenarioRun(linkedRun.runId, { workflowId: linkedRun.workflowId })
+                          }
+                          title="Открыть запуск в Сценариях"
+                          className="inline-flex items-center gap-1 rounded border border-domain-scenario/30 bg-domain-scenario/10 px-1.5 py-0.5 font-mono text-[10px] text-domain-scenario transition-colors hover:border-domain-scenario/60 cursor-pointer"
+                        >
+                          <GitBranch className="h-2.5 w-2.5" />
+                          · запуск #{shortUuid(linkedRun.runId)} ({linkedRun.status})
+                        </button>
+                      )}
                       {m.direction === 'inbound' && m.processingStatus !== 'processed' && (
                         <button
                           type="button"
@@ -495,6 +694,23 @@ export function DialogsPage() {
           dialog={selectedDialog}
           messagesCount={messagesQuery.data?.total ?? messages.length}
           clientMap={clientMap}
+          dialogRuns={dialogRuns}
+          runsLoading={runsLoading}
+          serviceId={activeServiceId}
+          ownerId={activeService?.ownerId}
+          onOpenScenarioRun={openScenarioRun}
+          onStartScenario={() => setStartScenarioOpen(true)}
+        />
+      )}
+
+      {selectedDialog && (
+        <StartDialogScenarioModal
+          open={startScenarioOpen}
+          onOpenChange={setStartScenarioOpen}
+          serviceId={activeServiceId}
+          ownerId={activeService?.ownerId}
+          dialogId={selectedDialog.id}
+          clientId={primaryClientId}
         />
       )}
 

@@ -16,4 +16,21 @@ export const queryKeys = {
   ) => ['dialogs', serviceId, opts?.status || '', opts?.clientId || ''] as const,
   messages: (serviceId: string, dialogId: string) =>
     ['messages', serviceId, dialogId] as const,
+  blockManifest: () => ['block-manifest'] as const,
+  workflows: (serviceId: string, userId?: string) =>
+    ['workflows', serviceId, userId || ''] as const,
+  workflowBlocks: (workflowId: string, userId?: string) =>
+    ['workflow-blocks', workflowId, userId || ''] as const,
+  workflowRuns: (
+    serviceId: string,
+    opts?: { workflowId?: string; dialogId?: string; status?: string },
+  ) =>
+    [
+      'workflow-runs',
+      serviceId,
+      opts?.workflowId || '',
+      opts?.dialogId || '',
+      opts?.status || '',
+    ] as const,
+  workflowRun: (runId: string, userId?: string) => ['workflow-run', runId, userId || ''] as const,
 }

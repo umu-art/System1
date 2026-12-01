@@ -103,7 +103,10 @@ func TemporaryUserID(ctx context.Context) string {
 func Serve(e *echo.Echo) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	return ServeContext(ctx, e)
+}
 
+func ServeContext(ctx context.Context, e *echo.Echo) error {
 	server := &http.Server{
 		Addr:              ":" + Env("PORT", "8080"),
 		Handler:           e,

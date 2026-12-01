@@ -13,8 +13,8 @@ import (
 )
 
 type Catalog struct {
-	dto     models.WorkflowBlockCatalogDto
-	schemas map[string]*jsonschema.Schema
+	manifest models.WorkflowManifestDto
+	schemas  map[string]*jsonschema.Schema
 }
 
 func LoadCatalog(path string) (*Catalog, error) {
@@ -54,6 +54,10 @@ func LoadCatalog(path string) (*Catalog, error) {
 		if err != nil {
 			return nil, fmt.Errorf("decode schema for %s: %w", entry.Type, err)
 		}
+		_, ok := schema.(map[string]any)
+		if !ok || entry.Description == "" {
+			return nil, fmt.Errorf("incomplete descriptor for %s", entry.Type)
+		}
 		if err := compiler.AddResource("metadata.json", schema); err != nil {
 			return nil, fmt.Errorf("load schema for %s: %w", entry.Type, err)
 		}
@@ -63,7 +67,7 @@ func LoadCatalog(path string) (*Catalog, error) {
 		}
 
 		catalog.schemas[entry.Type] = compiled
-		catalog.dto.BlockTypes = append(catalog.dto.BlockTypes, models.WorkflowBlockTypeDto{
+		catalog.manifest.BlockTypes = append(catalog.manifest.BlockTypes, models.WorkflowManifestTypeDto{
 			Type: entry.Type, Description: entry.Description, Schema: entry.Schema,
 		})
 	}

@@ -13,9 +13,26 @@ import { ownersApi, servicesApi } from '@/lib/api'
 import { restoreCopilotSessionOnce } from '@/lib/copilot-store'
 import { queryKeys } from '@/lib/query-keys'
 
-export type NavTab = 'owners' | 'services' | 'channels' | 'clients' | 'dialogs' | 'copilot'
+export type NavTab =
+  | 'owners'
+  | 'services'
+  | 'blocks'
+  | 'channels'
+  | 'clients'
+  | 'dialogs'
+  | 'scenarios'
+  | 'copilot'
 
-const VALID_TABS: NavTab[] = ['owners', 'services', 'channels', 'clients', 'dialogs', 'copilot']
+const VALID_TABS: NavTab[] = [
+  'owners',
+  'services',
+  'blocks',
+  'channels',
+  'clients',
+  'dialogs',
+  'scenarios',
+  'copilot',
+]
 const TAB_STORAGE_KEY = 's1-ui-tab'
 const SERVICE_STORAGE_KEY = 's1-ui-service'
 
@@ -48,6 +65,15 @@ interface AppStateContextValue {
   focusedClientId: string | null
   clearFocusedClientId: () => void
   openClientDialogs: (clientId: string) => void
+  focusedDialogId: string | null
+  clearFocusedDialogId: () => void
+  openDialogById: (dialogId: string, serviceId?: string) => void
+  focusedWorkflowId: string | null
+  clearFocusedWorkflowId: () => void
+  openWorkflow: (workflowId: string, serviceId?: string) => void
+  focusedRunId: string | null
+  clearFocusedRunId: () => void
+  openScenarioRun: (runId: string, opts?: { workflowId?: string; serviceId?: string }) => void
 }
 
 const AppStateContext = createContext<AppStateContextValue | null>(null)
@@ -60,6 +86,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   })
   const [inspectServiceId, setInspectServiceId] = useState<string | null>(null)
   const [focusedClientId, setFocusedClientId] = useState<string | null>(null)
+  const [focusedDialogId, setFocusedDialogId] = useState<string | null>(null)
+  const [focusedWorkflowId, setFocusedWorkflowId] = useState<string | null>(null)
+  const [focusedRunId, setFocusedRunId] = useState<string | null>(null)
 
   const servicesQuery = useQuery({
     queryKey: queryKeys.services(),
@@ -87,6 +116,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const setActiveServiceId = useCallback((id: string) => {
     setActiveServiceIdState(id)
     setFocusedClientId(null)
+    setFocusedDialogId(null)
+    setFocusedWorkflowId(null)
+    setFocusedRunId(null)
     if (typeof window !== 'undefined') {
       if (id) {
         window.localStorage.setItem(SERVICE_STORAGE_KEY, id)
@@ -152,8 +184,48 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     [setActiveTab],
   )
 
+  const openDialogById = useCallback(
+    (dialogId: string, serviceId?: string) => {
+      if (serviceId && serviceId !== activeServiceId) {
+        setActiveServiceId(serviceId)
+      }
+      setFocusedClientId(null)
+      setFocusedDialogId(dialogId)
+      setActiveTab('dialogs')
+    },
+    [activeServiceId, setActiveServiceId, setActiveTab],
+  )
+
+  const openWorkflow = useCallback(
+    (workflowId: string, serviceId?: string) => {
+      if (serviceId && serviceId !== activeServiceId) {
+        setActiveServiceId(serviceId)
+      }
+      setFocusedWorkflowId(workflowId)
+      setActiveTab('scenarios')
+    },
+    [activeServiceId, setActiveServiceId, setActiveTab],
+  )
+
+  const openScenarioRun = useCallback(
+    (runId: string, opts?: { workflowId?: string; serviceId?: string }) => {
+      if (opts?.serviceId && opts.serviceId !== activeServiceId) {
+        setActiveServiceId(opts.serviceId)
+      }
+      if (opts?.workflowId) {
+        setFocusedWorkflowId(opts.workflowId)
+      }
+      setFocusedRunId(runId)
+      setActiveTab('scenarios')
+    },
+    [activeServiceId, setActiveServiceId, setActiveTab],
+  )
+
   const clearInspectServiceId = useCallback(() => setInspectServiceId(null), [])
   const clearFocusedClientId = useCallback(() => setFocusedClientId(null), [])
+  const clearFocusedDialogId = useCallback(() => setFocusedDialogId(null), [])
+  const clearFocusedWorkflowId = useCallback(() => setFocusedWorkflowId(null), [])
+  const clearFocusedRunId = useCallback(() => setFocusedRunId(null), [])
 
   const value = useMemo<AppStateContextValue>(
     () => ({
@@ -172,6 +244,15 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       focusedClientId,
       clearFocusedClientId,
       openClientDialogs,
+      focusedDialogId,
+      clearFocusedDialogId,
+      openDialogById,
+      focusedWorkflowId,
+      clearFocusedWorkflowId,
+      openWorkflow,
+      focusedRunId,
+      clearFocusedRunId,
+      openScenarioRun,
     }),
     [
       activeTab,
@@ -189,6 +270,15 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       focusedClientId,
       clearFocusedClientId,
       openClientDialogs,
+      focusedDialogId,
+      clearFocusedDialogId,
+      openDialogById,
+      focusedWorkflowId,
+      clearFocusedWorkflowId,
+      openWorkflow,
+      focusedRunId,
+      clearFocusedRunId,
+      openScenarioRun,
     ],
   )
 

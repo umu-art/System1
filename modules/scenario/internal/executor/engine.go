@@ -6,9 +6,10 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"time"
 	"unicode/utf8"
 
-	"s1_workflow_api/models"
+	"s1_workflow_engine_api/models"
 )
 
 const (
@@ -25,6 +26,11 @@ type block struct {
 
 type graph map[string]block
 
+type participant struct {
+	DialogID string
+	ClientID string
+}
+
 type run struct {
 	ID         string
 	WorkflowID string
@@ -33,6 +39,7 @@ type run struct {
 	Status     string
 	Variables  runVariables
 	Graph      graph
+	Recipient  participant
 	Data       runState
 }
 
@@ -41,38 +48,41 @@ type runVariables struct {
 	State map[string]any `json:"state"`
 }
 
+type waitRegistration struct {
+	BlockID    string    `json:"blockId"`
+	Opened     time.Time `json:"opened"`
+	Persistent bool      `json:"persistent,omitempty"`
+	PaymentID  string    `json:"paymentId,omitempty"`
+	Amount     any       `json:"amount,omitempty"`
+}
+
 type runState struct {
+	Waits     map[string]waitRegistration               `json:"waits,omitempty"`
 	Error     string                                    `json:"error,omitempty"`
 	PaymentID string                                    `json:"paymentId,omitempty"`
 	Steps     int                                       `json:"steps"`
 	Results   map[string]any                            `json:"results"`
-	Messages  []map[string]any                          `json:"messages"`
+	Messages  []storedMessage                           `json:"messages"`
 	Events    map[string]models.WorkflowRunEventRequest `json:"events"`
 }
 
 type parameters struct {
-	Scope       string
-	Command     string
-	SaveAs      string
-	Next        string
-	OnError     string
-	OnSucceeded string
-	OnCanceled  string
-	Default     string
-	Ref         string
-	Text        string
-	Media       any
-	Value       any
-	PaymentID   any
-	Amount      map[string]any
-	Input       []generationInput
-	Cases       []condition
-	Buttons     []map[string]any
-}
-
-type generationInput struct {
-	Type  string
-	Value any
+	Scope             string
+	ResetAfterReceive *bool
+	Command           string
+	SaveAs            string
+	Next              string
+	OnError           string
+	OnSucceeded       string
+	OnCanceled        string
+	Default           string
+	Ref               string
+	Text              any
+	Media             any
+	Value             any
+	PaymentID         any
+	Cases             []condition
+	Buttons           []map[string]any
 }
 
 type condition struct {
@@ -88,18 +98,18 @@ func newRun(id, workflowID, entry string, snapshot graph) *run {
 		ID: id, WorkflowID: workflowID, EntryBlock: entry, Graph: snapshot,
 		BlockID: entry, Variables: runVariables{Input: map[string]any{}, State: map[string]any{}},
 		Data: runState{
-			Results: map[string]any{}, Messages: []map[string]any{},
+			Results: map[string]any{}, Messages: []storedMessage{},
 			Events: map[string]models.WorkflowRunEventRequest{},
 		},
 	}
 }
 
-func (r *run) view() models.WorkflowRunDto {
-	return models.WorkflowRunDto{
-		RunId: r.ID, WorkflowId: r.WorkflowID, Status: r.Status, BlockId: r.BlockID,
-		Error: r.Data.Error, Input: r.Variables.Input, State: r.Variables.State, Results: r.Data.Results,
-		Messages: r.Data.Messages,
-	}
+type storedMessage struct {
+	BlockId       string          `json:"blockId"`
+	Text          string          `json:"text,omitempty"`
+	Media         json.RawMessage `json:"media,omitempty"`
+	Buttons       json.RawMessage `json:"buttons,omitempty"`
+	DialogsStatus string          `json:"dialogsStatus,omitempty"`
 }
 
 func (r *run) advance(eventText string) {
@@ -131,11 +141,55 @@ func (r *run) advance(eventText string) {
 			next = params.OnError
 		}
 		if r.Status != "" {
+			r.registerWait(id, params, time.Now().UTC())
 			return
 		}
 		r.BlockID = next
 	}
+	r.finishBranch()
+}
+
+func (r *run) registerWait(id string, p parameters, opened time.Time) string {
+	if r.Data.Waits == nil {
+		r.Data.Waits = make(map[string]waitRegistration)
+	}
+	wait := waitRegistration{BlockID: id, Opened: opened}
+	key := "block:" + id
+	if r.Status == waitingPayment {
+		wait.PaymentID = r.Data.PaymentID
+		wait.Amount = r.invoiceAmount(wait.PaymentID)
+		key = "payment:" + wait.PaymentID
+	} else {
+		r.Data.PaymentID = ""
+		wait.Persistent = r.Graph[id].Type == "wait_message" && p.ResetAfterReceive != nil && !*p.ResetAfterReceive
+	}
+	r.Data.Waits[key] = wait
+	return key
+}
+
+func (r *run) finishBranch() {
+	var latest string
+	for key, wait := range r.Data.Waits {
+		if wait.Persistent {
+			continue
+		}
+		previous := r.Data.Waits[latest]
+		if latest == "" || wait.Opened.After(previous.Opened) || (wait.Opened.Equal(previous.Opened) && key < latest) {
+			latest = key
+		}
+	}
+	if latest != "" {
+		wait := r.Data.Waits[latest]
+		r.BlockID, r.Data.PaymentID = wait.BlockID, wait.PaymentID
+		r.Status = waitingMessage
+		if wait.PaymentID != "" {
+			r.Status = waitingPayment
+		}
+		return
+	}
 	r.Status = completed
+	r.BlockID, r.Data.PaymentID = "", ""
+	r.Data.Waits = nil
 }
 
 func (r *run) execute(id, kind string, p parameters, eventText string) (string, error) {
@@ -155,11 +209,17 @@ func (r *run) execute(id, kind string, p parameters, eventText string) (string, 
 		r.Data.PaymentID = paymentID
 		r.Status = waitingPayment
 	case "send_message":
+		if r.Recipient.DialogID != "" && p.Text == nil {
+			return "", errors.New("Dialog messages require text")
+		}
 		message, err := r.message(p, eventText)
 		if err != nil {
 			return "", err
 		}
-		r.Data.Messages = append(r.Data.Messages, message)
+		if r.Recipient.DialogID != "" && strings.TrimSpace(message.Text) == "" {
+			return "", errors.New("Dialog messages require text")
+		}
+		r.addMessage(message)
 	case "condition":
 		return r.choose(p, eventText)
 	case "set_value", "add_value":
@@ -170,32 +230,44 @@ func (r *run) execute(id, kind string, p parameters, eventText string) (string, 
 		if err := r.writeVariable(kind, p.Ref, value); err != nil {
 			return "", err
 		}
-	case "create_invoice":
-		r.Data.Results[id] = r.mockInvoice(p.Amount)
-	case "generate_audio", "generate_video":
-		result, err := r.mockGeneration(kind, p.Input, eventText)
-		if err != nil {
-			return "", err
-		}
-		r.Data.Results[id] = result
+	case "create_invoice", "generate_audio", "generate_video":
+		return "", errors.New("Provider is not connected")
 	default:
 		return "", fmt.Errorf("Unsupported block type %q", kind)
 	}
 	return next, nil
 }
 
-func (r *run) accept(event models.WorkflowRunEventRequest) error {
-	id := r.BlockID
-	current := r.Graph[id]
-	if r.Status != waitingMessage && r.Status != waitingPayment {
-		return errors.New("Run is not waiting for an event")
+func (r *run) addMessage(message storedMessage) {
+	if r.Recipient.DialogID != "" {
+		message.DialogsStatus = "pending"
 	}
+	r.Data.Messages = append(r.Data.Messages, message)
+}
+
+func (r *run) acceptAt(key string, event models.WorkflowRunEventRequest) error {
+	wait, exists := r.Data.Waits[key]
+	if !exists {
+		return errors.New("Run is not waiting for this event")
+	}
+	id := wait.BlockID
+	current := r.Graph[id]
 	var p parameters
 	if err := json.Unmarshal(current.Metadata, &p); err != nil {
 		return fmt.Errorf("Invalid metadata for block %q", id)
 	}
-	switch r.Status {
-	case waitingMessage:
+	if wait.PaymentID != "" {
+		if event.PaymentId != wait.PaymentID {
+			return errors.New("Run is waiting for a different payment")
+		}
+		r.Data.Results[id] = map[string]any{
+			"paymentId": event.PaymentId, "status": event.PaymentStatus, "amount": wait.Amount,
+		}
+		r.BlockID = p.OnSucceeded
+		if event.PaymentStatus == "canceled" {
+			r.BlockID = p.OnCanceled
+		}
+	} else {
 		if event.Text == "" || (current.Type == "command" && event.Text != p.Command) {
 			return errors.New("Run is waiting for a different message")
 		}
@@ -206,17 +278,11 @@ func (r *run) accept(event models.WorkflowRunEventRequest) error {
 			}
 		}
 		r.BlockID = p.Next
-	case waitingPayment:
-		if event.PaymentId != r.Data.PaymentID {
-			return errors.New("Run is waiting for a different payment")
-		}
-		r.recordPayment(id, event)
-		r.Data.PaymentID = ""
-		r.BlockID = p.OnSucceeded
-		if event.PaymentStatus == "canceled" {
-			r.BlockID = p.OnCanceled
-		}
 	}
+	if !wait.Persistent {
+		delete(r.Data.Waits, key)
+	}
+	r.Data.PaymentID = ""
 	r.Data.Events[event.EventId] = event
 	r.advance(event.Text)
 	return nil
@@ -224,6 +290,8 @@ func (r *run) accept(event models.WorkflowRunEventRequest) error {
 
 func (r *run) fail(err error) {
 	r.Status = failed
+	r.Data.PaymentID = ""
+	r.Data.Waits = nil
 	r.Data.Error = err.Error()
 }
 

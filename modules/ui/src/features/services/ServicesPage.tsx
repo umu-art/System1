@@ -3,6 +3,7 @@ import {
   Boxes,
   Check,
   Filter,
+  GitBranch,
   MessageSquare,
   Plus,
   Radio,
@@ -478,6 +479,18 @@ export function ServicesPage() {
               >
                 <MessageSquare className="h-3.5 w-3.5" />
                 Диалоги
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  const id = selectedService.id
+                  setSelectedService(null)
+                  selectServiceAndGo(id, 'scenarios')
+                }}
+              >
+                <GitBranch className="h-3.5 w-3.5" />
+                Сценарии
               </Button>
             </div>
 
