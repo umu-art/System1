@@ -153,10 +153,10 @@ func TestWorkflowServices(t *testing.T) {
 	}
 
 	var updated validatorapi.WorkflowBlockDto
-	call("PUT", voicePath+"/block?blockId=voice.deliver", validatorapi.UpdateWorkflowBlockRequest{
+	call("PUT", voicePath+"/block?blockId=voice.failed", validatorapi.UpdateWorkflowBlockRequest{
 		Type: "send_message", Metadata: `{"text":"edited after the run started"}`,
 	}, &updated, 200)
-	if updated.Id != "voice.deliver" {
+	if updated.Id != "voice.failed" {
 		t.Fatalf("wrong updated block: %+v", updated)
 	}
 
@@ -197,30 +197,26 @@ func TestWorkflowServices(t *testing.T) {
 	state = runapi.WorkflowRunDto{}
 	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, startBody, &state, 200)
 	saved = savedRun(runID)
-	audio := saved.Results["voice.generate"]
 	if state.Status != "completed" || state.BlockId != "" || saved.Input["text"] != event.Text || len(saved.Messages) != 3 ||
-		saved.Messages[2].Media["kind"] != "audio" || audio["kind"] != "audio" || audio["assetId"] == "" {
+		saved.Results["voice.generate"] != nil || saved.Messages[2].Text != "Озвучить текст не удалось. Чтобы попробовать ещё раз, отправьте /voice." {
 		t.Fatalf("start retry changed run: %+v", state)
 	}
 
 	state = runapi.WorkflowRunDto{}
 	paymentPath := "/v1/workflow/" + payment.WorkflowId
 	call("POST", paymentPath+"/bulk/block", graphBatch(
-		block("start", "command", `{"command":"/order","scope":"entry","next":"invoice"}`),
-		block("invoice", "create_invoice", `{"shopId":"test","secretKey":"test","amount":{"value":"2.00","currency":"RUB"},"returnUrl":"https://example.org","next":"pay"}`),
-		block("pay", "wait_payment", `{"paymentId":{"ref":"invoice.result.paymentId"},"onSucceeded":"set","onCanceled":"cancel"}`),
+		block("start", "command", `{"command":"/order","scope":"entry","next":"pay"}`),
+		block("pay", "wait_payment", `{"paymentId":"test-payment","onSucceeded":"set","onCanceled":"cancel"}`),
 		block("set", "set_value", `{"ref":"state.balance","value":1,"next":"credit"}`),
-		block("credit", "add_value", `{"ref":"state.balance","value":2,"next":"video"}`),
-		block("video", "generate_video", `{"model":"test","input":[{"type":"img","value":"https://example.org/first.png"},{"type":"img","value":"https://example.org/last.png"}],"next":"done"}`),
-		block("done", "send_message", `{"media":{"ref":"video.result"}}`),
+		block("credit", "add_value", `{"ref":"state.balance","value":2,"next":"done"}`),
+		block("done", "send_message", `{"text":"Оплачено"}`),
 		block("cancel", "send_message", `{"text":"Отмена"}`),
 	), nil, 204)
 
 	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, runapi.StartWorkflowRunRequest{
 		RunId: paymentRunID, WorkflowId: payment.WorkflowId, EntryBlockId: "start",
 	}, &state, 200)
-	paymentID, _ := savedRun(paymentRunID).Results["invoice"]["paymentId"].(string)
-	if state.Status != "waiting_payment" || paymentID == "" {
+	if state.Status != "waiting_payment" {
 		t.Fatalf("did not wait for payment: %+v", state)
 	}
 
@@ -229,12 +225,12 @@ func TestWorkflowServices(t *testing.T) {
 		EventId: uuid.NewString(), PaymentId: "incorrect", PaymentStatus: "succeeded",
 	}, nil, 409)
 	request(t, engine.URL, "POST", paymentEvents, ownerID, runapi.WorkflowRunEventRequest{
-		EventId: uuid.NewString(), PaymentId: paymentID, PaymentStatus: "succeeded",
+		EventId: uuid.NewString(), PaymentId: "test-payment", PaymentStatus: "succeeded",
 	}, &state, 200)
 	state = runapi.WorkflowRunDto{}
 	request(t, engine.URL, "GET", "/v1/workflow/run/"+paymentRunID, ownerID, nil, &state, 200)
 	saved = savedRun(paymentRunID)
-	if state.Status != "completed" || saved.State["balance"] != float64(3) || saved.Results["video"]["kind"] != "video" {
+	if state.Status != "completed" || saved.State["balance"] != float64(3) || saved.Results["pay"]["status"] != "succeeded" {
 		t.Fatalf("unexpected paid run: %+v", state)
 	}
 
@@ -242,9 +238,8 @@ func TestWorkflowServices(t *testing.T) {
 	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, runapi.StartWorkflowRunRequest{
 		RunId: canceledRunID, WorkflowId: payment.WorkflowId, EntryBlockId: "start",
 	}, &canceled, 200)
-	canceledPaymentID, _ := savedRun(canceledRunID).Results["invoice"]["paymentId"].(string)
 	request(t, engine.URL, "POST", "/v1/workflow/run/"+canceledRunID+"/events", ownerID, runapi.WorkflowRunEventRequest{
-		EventId: uuid.NewString(), PaymentId: canceledPaymentID, PaymentStatus: "canceled",
+		EventId: uuid.NewString(), PaymentId: "test-payment", PaymentStatus: "canceled",
 	}, &canceled, 200)
 	saved = savedRun(canceledRunID)
 	if canceled.Status != "completed" || len(saved.State) != 0 || len(saved.Messages) != 1 || saved.Messages[0].Text != "Отмена" {
@@ -363,7 +358,6 @@ type persistedRun struct {
 	Results  map[string]map[string]any
 	Messages []struct {
 		Text          string
-		Media         map[string]any
 		DialogsStatus string
 	}
 }

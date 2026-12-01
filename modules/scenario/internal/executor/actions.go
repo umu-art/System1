@@ -8,8 +8,6 @@ import (
 	"math"
 	"net/url"
 	"strings"
-
-	"github.com/google/uuid"
 )
 
 func (r *run) writeVariable(kind, path string, value any) error {
@@ -120,49 +118,6 @@ func (r *run) message(p parameters, eventText string) (storedMessage, error) {
 		message.Buttons = encoded
 	}
 	return message, nil
-}
-
-func (r *run) mockGeneration(kind string, inputs []generationInput, eventText string) (map[string]any, error) {
-	for _, input := range inputs {
-		value, err := r.resolve(input.Value, eventText)
-		if err != nil {
-			return nil, err
-		}
-		text, isText := value.(string)
-		if input.Type == "text" {
-			if !isText || text == "" {
-				return nil, errors.New("Text input must resolve to a nonempty string")
-			}
-			continue
-		}
-		if _, fromReference := input.Value.(map[string]any); fromReference {
-			media, ok := value.(map[string]any)
-			mediaKind, _ := media["kind"].(string)
-			if !ok || (mediaKind != input.Type && !(input.Type == "img" && mediaKind == "image")) {
-				return nil, fmt.Errorf("Input must resolve to %s media", input.Type)
-			}
-		}
-	}
-
-	mime, mediaKind := "audio/wav", "audio"
-	if kind == "generate_video" {
-		mime, mediaKind = "video/mp4", "video"
-	}
-	return map[string]any{
-		"assetId": r.operationID(), "kind": mediaKind, "mimeType": mime, "simulated": true,
-	}, nil
-}
-
-func (r *run) mockInvoice(amount map[string]any) map[string]any {
-	id := r.operationID()
-	return map[string]any{
-		"paymentId": id, "paymentUrl": "https://example.invalid/pay/" + id,
-		"amount": amount, "simulated": true,
-	}
-}
-
-func (r *run) operationID() string {
-	return uuid.NewSHA1(uuid.MustParse(r.ID), []byte(fmt.Sprintf("%d", r.Data.Steps))).String()
 }
 
 func (r *run) paymentID(p parameters, eventText string) (string, error) {

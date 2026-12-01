@@ -37,7 +37,7 @@ components:
         blockTypes:
           - type: command
             description: >-
-              Принимает текстовую команду из диалога. Команда entry открывает запуск, команда run продолжает ожидающий запуск этого участника.
+              Реагирует на команду пользователя и переводит выполнение в next.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -58,15 +58,12 @@ components:
                     "type": "string",
                     "enum": ["entry", "run"]
                   }
-                },
-                "examples": [
-                  {"command": "/video", "scope": "entry", "next": "VIDEO.greeting"}
-                ]
+                }
               }
 
           - type: wait_message
             description: >-
-              Принимает текст в <id>.result.text. Внешний вход entry может открыть запуск по первой реплике. При переходе в этот блок внутри графа запуск ожидает следующую реплику.
+              Ждёт текст пользователя, сохраняет его в result.text и переходит в next.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -94,16 +91,12 @@ components:
                     "type": "string",
                     "enum": ["entry", "run"]
                   }
-                },
-                "examples": [
-                  {"priority": 0, "resetAfterReceive": true, "next": "VIDEO.check"},
-                  {"scope": "entry", "saveAs": "request", "next": "SUPPORT.reply"}
-                ]
+                }
               }
 
           - type: wait_payment
             description: >-
-              Ожидает событие об исходе конкретного платежа через API запуска. Результат содержит paymentId, status и известную сумму. Повтор того же события сохраняет результат первой обработки.
+              Ждёт исход платежа. Сохраняет paymentId, status и известную сумму в result и выбирает переход по статусу.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -130,26 +123,19 @@ components:
                     "description": "Путь в input или state, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
                   },
                   "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."}
-                },
-                "examples": [
-                  {
-                    "paymentId": {"ref": "VIDEO.invoice.result.paymentId"},
-                    "onSucceeded": "VIDEO.credit",
-                    "onCanceled": "VIDEO.payment_issue"
-                  }
-                ]
+                }
               }
 
           - type: send_message
             description: >-
-              В личном диалоге ставит текст в очередь для s1-dialogs и переходит к next. Текст может быть задан строкой или ссылкой на строковое значение. Кнопки сохраняются в состоянии запуска. Шаг с одним медиа в диалоге использует onError при ошибке.
+              Отправляет пользователю текст или медиа, при необходимости с кнопками. После отправки переходит в next, если он задан.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
                 "properties": {
                   "text": {
-                    "description": "Непустой текст или ссылка на него.",
+                    "description": "Текст сообщения или ссылка на строку. Передайте text либо media.",
                     "type": ["string", "object"],
                     "minLength": 1,
                     "properties": {
@@ -214,21 +200,6 @@ components:
                   "commandName": {"type": "string", "pattern": "^/[a-z0-9_]{1,32}$"},
                   "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."}
                 },
-                "examples": [
-                  {
-                    "text": {"ref": "event.text"}
-                  },
-                  {
-                    "text": "Оплатить видеопоздравление",
-                    "buttons": [
-                      {
-                        "text": "Оплатить",
-                        "url": {"ref": "VIDEO.invoice.result.paymentUrl"}
-                      }
-                    ],
-                    "next": "VIDEO.paid"
-                  }
-                ],
                 "if": {
                   "required": ["text"]
                 },
@@ -244,13 +215,13 @@ components:
 
           - type: set_value
             description: >-
-              Присваивает переменной литерал или значение по ссылке. Допустимость записи в конкретное поле state проверяет движок.
+              Записывает значение в переменную запуска по пути ref.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
                 "properties": {
-                  "ref": {"$ref": "#/$defs/writePath", "description": "Путь переменной для записи."},
+                  "ref": {"$ref": "#/$defs/writePath", "description": "Путь для записи в input или state."},
                   "value": {
                     "description": "Скалярный литерал либо объект {ref}. Ссылка может вернуть объект, например результат генерации.",
                     "type": ["string", "number", "boolean", "null", "object"],
@@ -271,19 +242,12 @@ components:
                     "description": "Путь в input или state, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
                   },
                   "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."}
-                },
-                "examples": [
-                  {
-                    "ref": "input.savedAudio",
-                    "value": {"ref": "VIDEO.voice.result"},
-                    "next": "VIDEO.clip"
-                  }
-                ]
+                }
               }
 
           - type: add_value
             description: >-
-              Атомарно прибавляет число к числовой переменной. Отрицательное значение уменьшает её. При начислении по оплате повтор обработки платежа должен дать одно зачисление.
+              Прибавляет value к числовой переменной по пути ref.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -310,15 +274,12 @@ components:
                     "description": "Путь в input или state, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
                   },
                   "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."}
-                },
-                "examples": [
-                  {"ref": "state.generations_allowed", "value": 1, "next": "VIDEO.voice"}
-                ]
+                }
               }
 
           - type: condition
             description: >-
-              Проверяет cases по порядку. Первое совпадение выбирает next соответствующей ветки. Если ни одна ветка не подошла, выполняет default.
+              Проверяет условия по порядку и переходит в next первого совпадения. Если совпадений нет, переходит в default.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -328,7 +289,7 @@ components:
                     "type": "array",
                     "minItems": 1,
                     "items": {"$ref": "#/$defs/branch"},
-                    "description": "Условия по порядку проверки."
+                    "description": "Для каждого условия predicate сравнивает значение по ref с value: eq — равно, lt — меньше, gt — больше. transform=length сравнивает длину текста."
                   },
                   "default": {"$ref": "#/$defs/blockId", "description": "ID блока, если все условия дали false."}
                 },
@@ -384,26 +345,12 @@ components:
                     "type": "string",
                     "enum": ["eq", "lt", "gt"]
                   }
-                },
-                "examples": [
-                  {
-                    "cases": [
-                      {
-                        "ref": "VIDEO.greeting.result.text",
-                        "transform": "length",
-                        "predicate": "lt",
-                        "value": 30,
-                        "next": "VIDEO.ask_again"
-                      }
-                    ],
-                    "default": "VIDEO.invoice"
-                  }
-                ]
+                }
               }
 
           - type: create_invoice
             description: >-
-              Формирует счёт на указанную сумму. Следующие блоки могут получить идентификатор платежа из result.paymentId и ссылку на оплату из result.paymentUrl.
+              Выставляет счёт. Идентификатор платежа доступен в result.paymentId, ссылка для оплаты — в result.paymentUrl, сумма — в result.amount.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -443,23 +390,12 @@ components:
                     "required": ["value", "currency"]
                   },
                   "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."}
-                },
-                "examples": [
-                  {
-                    "shopId": "shop-example",
-                    "secretKey": "<секретный ключ>",
-                    "amount": {"value": "199.00", "currency": "RUB"},
-                    "returnUrl": "https://example.org/return",
-                    "description": "Видеопоздравление",
-                    "next": "VIDEO.pay_link",
-                    "onError": "VIDEO.payment_issue"
-                  }
-                ]
+                }
               }
 
           - type: generate_audio
             description: >-
-              Принимает текст для озвучивания. Следующие блоки могут обратиться к result за идентификатором аудио и его MIME-типом.
+              Озвучивает текст. Результат содержит assetId, kind (audio) и mimeType. На аудио можно сослаться из следующего блока.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -506,26 +442,12 @@ components:
                     "description": "Путь в input или state, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
                   },
                   "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."}
-                },
-                "examples": [
-                  {
-                    "model": "tts-example",
-                    "input": [
-                      {"type": "text", "value": "Дорогие друзья!"},
-                      {
-                        "type": "text",
-                        "value": {"ref": "VIDEO.greeting.result.text"}
-                      }
-                    ],
-                    "next": "VIDEO.clip",
-                    "onError": "VIDEO.generation_issue"
-                  }
-                ]
+                }
               }
 
           - type: generate_video
             description: >-
-              Принимает текст, изображения, аудио и видео для генерации ролика. Следующие блоки могут обратиться к result за идентификатором видео и его MIME-типом.
+              Генерирует видео из элементов input. Результат содержит assetId, kind (video) и mimeType. На видео можно сослаться из следующего блока.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -540,7 +462,7 @@ components:
                   },
                   "input": {
                     "type": "array",
-                    "description": "Один или несколько входов. Можно смешивать типы и повторять их. Порядок сохраняется. Ограничения конкретной модели проверяются при выполнении.",
+                    "description": "Упорядоченные входы модели: текст, изображение, аудио или видео. Типы могут повторяться.",
                     "minItems": 1,
                     "items": {"$ref": "#/$defs/inputItem"}
                   },
@@ -591,27 +513,5 @@ components:
                     "type": "string",
                     "enum": ["text", "audio", "video", "img"]
                   }
-                },
-                "examples": [
-                  {
-                    "model": "video-example",
-                    "input": [
-                      {
-                        "type": "img",
-                        "value": {"ref": "input.firstFrame"}
-                      },
-                      {
-                        "type": "img",
-                        "value": {"ref": "input.lastFrame"}
-                      },
-                      {
-                        "type": "audio",
-                        "value": {"ref": "VIDEO.voice.result"}
-                      },
-                      {"type": "text", "value": "Сделай переход от первого кадра ко второму под озвучку."}
-                    ],
-                    "next": "VIDEO.deliver",
-                    "onError": "VIDEO.generation_issue"
-                  }
-                ]
+                }
               }

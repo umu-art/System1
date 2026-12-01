@@ -81,15 +81,8 @@ type parameters struct {
 	Media             any
 	Value             any
 	PaymentID         any
-	Amount            map[string]any
-	Input             []generationInput
 	Cases             []condition
 	Buttons           []map[string]any
-}
-
-type generationInput struct {
-	Type  string
-	Value any
 }
 
 type condition struct {
@@ -237,14 +230,8 @@ func (r *run) execute(id, kind string, p parameters, eventText string) (string, 
 		if err := r.writeVariable(kind, p.Ref, value); err != nil {
 			return "", err
 		}
-	case "create_invoice":
-		r.Data.Results[id] = r.mockInvoice(p.Amount)
-	case "generate_audio", "generate_video":
-		result, err := r.mockGeneration(kind, p.Input, eventText)
-		if err != nil {
-			return "", err
-		}
-		r.Data.Results[id] = result
+	case "create_invoice", "generate_audio", "generate_video":
+		return "", errors.New("Provider is not connected")
 	default:
 		return "", fmt.Errorf("Unsupported block type %q", kind)
 	}
