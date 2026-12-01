@@ -300,3 +300,78 @@ func TestListClientsDBError(t *testing.T) {
 
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 }
+
+func postServiceClient(t *testing.T, d *deps, path string, body any) (int, string) {
+	t.Helper()
+	rec := testutil.Do(t, d.server(), http.MethodPost, path, body)
+	return rec.Code, rec.Body.String()
+}
+
+func withServiceClient(d *deps, blocked bool) map[string]any {
+	d.q.serviceClient = &sqlc.GetServiceClientRow{
+		ClientID:    uuid.New(),
+		ServiceID:   uuid.New(),
+		DisplayName: "Клиент",
+		Blocked:     blocked,
+		Created:     created,
+	}
+	return map[string]any{"clientId": d.q.serviceClient.ClientID, "serviceId": d.q.serviceClient.ServiceID}
+}
+
+func TestBlockClient(t *testing.T) {
+	for name, blocked := range map[string]bool{"не заблокирован": false, "уже заблокирован": true} {
+		t.Run(name, func(t *testing.T) {
+			d := newDeps()
+			body := withServiceClient(d, blocked)
+
+			rec := testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/client/block", body)
+
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			got := testutil.DecodeJSON[dialogsapi.ServiceClientDto](t, rec)
+			require.True(t, got.Blocked)
+			require.Equal(t, d.q.serviceClient.ClientID.String(), got.ClientId)
+		})
+	}
+}
+
+func TestBlockClientNotFound(t *testing.T) {
+	d := newDeps()
+	withServiceClient(d, false)
+
+	code, body := postServiceClient(t, d, "/api/dialogs/client/block",
+		map[string]any{"clientId": uuid.NewString(), "serviceId": d.q.serviceClient.ServiceID})
+
+	require.Equal(t, http.StatusUnprocessableEntity, code, body)
+	require.False(t, d.q.serviceClient.Blocked)
+}
+
+func TestServiceClientRequestInvalid(t *testing.T) {
+	for _, path := range []string{"/api/dialogs/client/block"} {
+		for name, body := range map[string]any{
+			"нет clientId":      map[string]any{"serviceId": uuid.NewString()},
+			"clientId не uuid":  map[string]any{"clientId": "abc", "serviceId": uuid.NewString()},
+			"нет serviceId":     map[string]any{"clientId": uuid.NewString()},
+			"serviceId не uuid": map[string]any{"clientId": uuid.NewString(), "serviceId": "abc"},
+			"не JSON":           "не JSON",
+		} {
+			t.Run(path+" "+name, func(t *testing.T) {
+				d := newDeps()
+
+				code, resp := postServiceClient(t, d, path, body)
+
+				require.Equal(t, http.StatusBadRequest, code, resp)
+				require.Zero(t, d.q.calls)
+			})
+		}
+	}
+}
+
+func TestBlockClientDBError(t *testing.T) {
+	d := newDeps()
+	body := withServiceClient(d, false)
+	d.q.err = errors.New("connection refused")
+
+	code, _ := postServiceClient(t, d, "/api/dialogs/client/block", body)
+
+	require.Equal(t, http.StatusInternalServerError, code)
+}

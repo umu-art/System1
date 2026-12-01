@@ -110,3 +110,11 @@ from dialogs.messages m
 where d.service_id = @service_id
   and not d.removed
   and (sqlc.narg(dialog_id)::uuid is null or m.dialog_id = sqlc.narg(dialog_id));
+
+-- name: HasUnservedParticipant :one
+select exists(select 1
+              from dialogs.dialog_clients dc
+                       join dialogs.service_clients sc on sc.client_id = dc.client_id and sc.service_id = @service_id
+              where dc.dialog_id = @dialog_id
+                and not dc.removed
+                and (sc.blocked or sc.restricted));

@@ -52,3 +52,10 @@ set display_name = @display_name,
     updated      = now()
 where id = @id
 returning *;
+
+-- name: SetServiceClientBlocked :execrows
+update dialogs.service_clients
+set blocked = @blocked,
+    updated = now()
+where service_id = @service_id
+  and client_id = @client_id;

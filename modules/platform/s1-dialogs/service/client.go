@@ -91,6 +91,22 @@ func (s *Client) Update(ctx context.Context, id uuid.UUID, req dialogsapi.Update
 	return clientDto(row), nil
 }
 
+// SetBlocked блокирует или разблокирует клиента в сервисе, повторный вызов ничего не меняет.
+func (s *Client) SetBlocked(ctx context.Context, clientID, serviceID uuid.UUID, blocked bool) (dialogsapi.ServiceClientDto, error) {
+	n, err := s.q.SetServiceClientBlocked(ctx, sqlc.SetServiceClientBlockedParams{
+		ServiceID: serviceID,
+		ClientID:  clientID,
+		Blocked:   blocked,
+	})
+	if err != nil {
+		return dialogsapi.ServiceClientDto{}, fmt.Errorf("set service client blocked: %w", err)
+	}
+	if n == 0 {
+		return dialogsapi.ServiceClientDto{}, apperr.Unprocessable("client is not a client of the service")
+	}
+	return s.Get(ctx, clientID, serviceID)
+}
+
 func clientDto(row sqlc.DialogsClient) dialogsapi.ClientDto {
 	return dialogsapi.ClientDto{
 		Id:          row.ID.String(),

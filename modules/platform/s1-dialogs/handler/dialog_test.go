@@ -185,12 +185,6 @@ func TestRemoveDialogsDBError(t *testing.T) {
 	require.Equal(t, http.StatusInternalServerError, removeDialogs(t, d, []string{uuid.NewString()}))
 }
 
-func TestNotImplemented(t *testing.T) {
-	rec := testutil.Do(t, newDeps().server(), http.MethodPost, "/api/dialogs/client/block", nil)
-
-	require.Equal(t, http.StatusNotImplemented, rec.Code)
-}
-
 func getDialog(t *testing.T, d *deps, id, serviceID string) (int, string) {
 	t.Helper()
 	rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/dialog?id="+id+"&serviceId="+serviceID, nil)

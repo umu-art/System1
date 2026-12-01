@@ -96,12 +96,32 @@ func (h *Client) ListClients(c echo.Context) error {
 	return c.JSON(http.StatusOK, dto)
 }
 
-func (h *Client) BlockClient(_ echo.Context) error {
-	return apperr.NotImplemented()
+func (h *Client) BlockClient(c echo.Context) error {
+	return h.setBlocked(c, true)
 }
 
 func (h *Client) UnblockClient(_ echo.Context) error {
 	return apperr.NotImplemented()
+}
+
+func (h *Client) setBlocked(c echo.Context, blocked bool) error {
+	var req dialogsapi.ServiceClientRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return err
+	}
+	clientID, err := parseUUID("clientId", req.ClientId)
+	if err != nil {
+		return err
+	}
+	serviceID, err := parseUUID("serviceId", req.ServiceId)
+	if err != nil {
+		return err
+	}
+	dto, err := h.svc.SetBlocked(c.Request().Context(), clientID, serviceID, blocked)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, dto)
 }
 
 // checkClient проверяет данные клиента из профиля на платформе, displayName уже без крайних пробелов.

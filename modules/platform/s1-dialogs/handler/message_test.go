@@ -78,6 +78,25 @@ func TestCreateMessageOutbound(t *testing.T) {
 	}}, d.publisher.msgs)
 }
 
+func TestCreateMessageOutboundNotServed(t *testing.T) {
+	for name, set := range map[string]func(d *deps){
+		"клиент заблокирован или тариф не позволяет": func(d *deps) { d.q.unserved = true },
+		"клиент заблокировал бота":                   func(d *deps) { d.q.dialog.Status = "client_blocked_bot" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDeps()
+			_, dialogID := withDialog(d)
+			set(d)
+
+			code, got := postMessage(t, d, map[string]any{"dialogId": dialogID, "direction": "outbound", "text": "Ответ"})
+
+			require.Equal(t, http.StatusCreated, code)
+			require.Equal(t, dialogsapi.MESSAGEDELIVERYSTATUS_FAILED, got.DeliveryStatus)
+			require.Empty(t, d.publisher.msgs)
+		})
+	}
+}
+
 func TestCreateMessageDuplicateExternalID(t *testing.T) {
 	d := newDeps()
 	clientID, dialogID := withDialog(d)

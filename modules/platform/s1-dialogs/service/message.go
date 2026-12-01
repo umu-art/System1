@@ -119,7 +119,18 @@ func (s *Message) create(ctx context.Context, q sqlc.Querier, in MessageInput) (
 		}
 		params.ProcessingStatus = ptr(string(processing))
 	} else {
-		params.DeliveryStatus = ptr(string(dialogsapi.MESSAGEDELIVERYSTATUS_PENDING))
+		unserved, err := q.HasUnservedParticipant(ctx, sqlc.HasUnservedParticipantParams{
+			ServiceID: dialog.ServiceID,
+			DialogID:  in.DialogID,
+		})
+		if err != nil {
+			return sqlc.DialogsMessage{}, false, fmt.Errorf("check participants: %w", err)
+		}
+		delivery := dialogsapi.MESSAGEDELIVERYSTATUS_PENDING
+		if unserved || dialog.Status == string(dialogsapi.DIALOGSTATUS_CLIENT_BLOCKED_BOT) {
+			delivery = dialogsapi.MESSAGEDELIVERYSTATUS_FAILED
+		}
+		params.DeliveryStatus = ptr(string(delivery))
 	}
 
 	msg, err := q.CreateMessage(ctx, params)
@@ -232,7 +243,7 @@ func (s *Message) publish(ctx context.Context, msg sqlc.DialogsMessage) {
 		body  any
 	)
 	switch {
-	case msg.Direction == string(dialogsapi.MESSAGEDIRECTION_OUTBOUND):
+	case deref(msg.DeliveryStatus) == string(dialogsapi.MESSAGEDELIVERYSTATUS_PENDING):
 		queue = mq.QueueOutbound
 		body = mq.OutboundMessage{MessageID: msg.ID.String(), DialogID: msg.DialogID.String(), Text: msg.Text}
 	case deref(msg.ProcessingStatus) == string(dialogsapi.MESSAGEPROCESSINGSTATUS_PENDING):

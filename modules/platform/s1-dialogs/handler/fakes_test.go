@@ -44,6 +44,7 @@ type fakeQueries struct {
 	removed       []uuid.UUID
 
 	participant *sqlc.GetParticipantStatusRow
+	unserved    bool
 	existing    *sqlc.DialogsMessage
 	newMessage  *sqlc.CreateMessageParams
 	touched     bool
@@ -117,6 +118,17 @@ func (f *fakeQueries) UpdateClient(_ context.Context, arg sqlc.UpdateClientParam
 		Phone:       arg.Phone,
 		Email:       arg.Email,
 	}, nil
+}
+
+func (f *fakeQueries) SetServiceClientBlocked(_ context.Context, arg sqlc.SetServiceClientBlockedParams) (int64, error) {
+	if err := f.call(); err != nil {
+		return 0, err
+	}
+	if f.serviceClient == nil || f.serviceClient.ClientID != arg.ClientID || f.serviceClient.ServiceID != arg.ServiceID {
+		return 0, nil
+	}
+	f.serviceClient.Blocked = arg.Blocked
+	return 1, nil
 }
 
 func (f *fakeQueries) ClientExists(_ context.Context, _ uuid.UUID) (bool, error) {
@@ -204,6 +216,10 @@ func (f *fakeQueries) GetParticipantStatus(_ context.Context, _ sqlc.GetParticip
 		return sqlc.GetParticipantStatusRow{}, pgx.ErrNoRows
 	}
 	return *f.participant, nil
+}
+
+func (f *fakeQueries) HasUnservedParticipant(_ context.Context, _ sqlc.HasUnservedParticipantParams) (bool, error) {
+	return f.unserved, f.call()
 }
 
 func (f *fakeQueries) FindInboundMessage(_ context.Context, _ sqlc.FindInboundMessageParams) (sqlc.DialogsMessage, error) {
