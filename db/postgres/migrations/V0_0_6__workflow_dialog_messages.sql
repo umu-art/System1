@@ -1,3 +1,10 @@
+alter table dialogs.messages
+    add column claim_id uuid,
+    add column published_at timestamp(6) with time zone;
+
+comment on column dialogs.messages.claim_id is 'Ключ обработчика, который взял входящее сообщение.';
+comment on column dialogs.messages.published_at is 'Момент подтверждения публикации исходящего сообщения с заданным ID.';
+
 alter table workflow.runs
     add column dialog_id uuid,
     add column client_id uuid,
@@ -10,8 +17,12 @@ create table workflow.inbound_messages
 (
     id      uuid                        not null,
     created timestamp(6) with time zone default now() not null,
-    constraint pk_inbound_messages primary key (id)
+    run_id  uuid,
+    constraint pk_inbound_messages primary key (id),
+    constraint fk_inbound_messages_on_run_id foreign key (run_id) references workflow.runs on delete set null
 );
+
+create index idx_inbound_messages_run_id on workflow.inbound_messages (run_id) where run_id is not null;
 
 create table workflow.outbound_messages
 (
