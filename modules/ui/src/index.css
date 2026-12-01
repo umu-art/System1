@@ -1,0 +1,141 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-canvas: #fafafa;
+  --bg-sidebar: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f4f4f5;
+  --bg-subtle: #f4f4f5;
+
+  --border-subtle: rgba(9, 9, 11, 0.08);
+  --border-strong: rgba(9, 9, 11, 0.16);
+
+  --text-primary: #09090b;
+  --text-secondary: #52525b;
+  --text-muted: #71717a;
+
+  --inverted-bg: #09090b;
+  --inverted-fg: #fafafa;
+  --inverted-muted: #a1a1aa;
+
+  --domain-platform: #db2777;
+  --domain-scenario: #d97706;
+  --domain-copilot: #7c3aed;
+  --domain-analytics: #059669;
+  --domain-ui: #2563eb;
+  --domain-danger: #dc2626;
+}
+
+.dark {
+  --bg-canvas: #000000;
+  --bg-sidebar: #070708;
+  --bg-surface: #0e0e11;
+  --bg-elevated: #16161a;
+  --bg-subtle: #111114;
+
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.18);
+
+  --text-primary: #f5f5f7;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+
+  --inverted-bg: #f5f5f7;
+  --inverted-fg: #09090b;
+  --inverted-muted: #52525b;
+
+  --domain-platform: #ec4899;
+  --domain-scenario: #f59e0b;
+  --domain-copilot: #8b5cf6;
+  --domain-analytics: #10b981;
+  --domain-ui: #3b82f6;
+  --domain-danger: #ef4444;
+}
+
+@theme inline {
+  --font-sans: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-background: var(--bg-canvas);
+  --color-foreground: var(--text-primary);
+  --color-sidebar: var(--bg-sidebar);
+  --color-surface: var(--bg-surface);
+  --color-elevated: var(--bg-elevated);
+  --color-subtle: var(--bg-subtle);
+  --color-border: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
+  --color-secondary: var(--text-secondary);
+  --color-muted: var(--text-muted);
+
+  --color-inverted: var(--inverted-bg);
+  --color-inverted-foreground: var(--inverted-fg);
+  --color-inverted-muted: var(--inverted-muted);
+
+  --color-domain-platform: var(--domain-platform);
+  --color-domain-scenario: var(--domain-scenario);
+  --color-domain-copilot: var(--domain-copilot);
+  --color-domain-analytics: var(--domain-analytics);
+  --color-domain-ui: var(--domain-ui);
+  --color-domain-danger: var(--domain-danger);
+}
+
+@layer base {
+  * {
+    border-color: var(--border-subtle);
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.bg-dot-grid {
+  background-image: radial-gradient(var(--border-strong) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* Custom sleek scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
