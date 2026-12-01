@@ -8,6 +8,7 @@ export {
   CardTitle,
   InvertedCard,
 } from './card'
+export { ErrorBoundary } from './error-boundary'
 export { Input, Label, Textarea } from './input'
 export { JsonViewer } from './json-viewer'
 export { Modal } from './modal'

@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import { Bot, Loader2, Plus, Send } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Badge, Button, Card, JsonViewer, SegmentedTabs, Textarea } from '@/components/ui'
+import { Badge, Button, Card, ErrorBoundary, JsonViewer, SegmentedTabs, Textarea } from '@/components/ui'
 import { copilotApi, type CopilotSessionSnapshot } from '@/lib/api'
 import { cn, shortUuid } from '@/lib/utils'
 import { toast } from 'sonner'
@@ -96,7 +96,9 @@ export function CopilotPage() {
                         : 'border border-border bg-surface text-foreground',
                     )}
                   >
-                    {msg.content}
+                    {typeof msg.content === 'string'
+                      ? msg.content
+                      : JSON.stringify(msg.content, null, 2)}
                   </div>
                 </div>
               )
@@ -157,17 +159,16 @@ export function CopilotPage() {
           {inspectorTab === 'spec' ? (
             <div className="space-y-4">
               {session?.specification ? (
-                <Card className="p-4">
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="font-mono text-[11px] text-muted">
-                      revision #{session.revision}
-                    </span>
-                    {session.validation && <Badge variant="analytics">validated</Badge>}
-                  </div>
-                  <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-foreground">
-                    {session.specification}
-                  </pre>
-                </Card>
+                <ErrorBoundary
+                  resetKey={session.revision}
+                  title="Не удалось отобразить спецификацию"
+                >
+                  <SpecificationView
+                    specification={session.specification}
+                    revision={session.revision}
+                    validated={Boolean(session.validation)}
+                  />
+                </ErrorBoundary>
               ) : (
                 <div className="py-12 text-center text-xs text-muted">
                   Спецификация появится здесь, когда копилот вызовет `save_specification`
@@ -204,4 +205,58 @@ export function CopilotPage() {
       </div>
     </div>
   )
+}
+
+function SpecificationView({
+  specification,
+  revision,
+  validated,
+}: {
+  specification: unknown
+  revision: number
+  validated: boolean
+}) {
+  if (typeof specification === 'string') {
+    return (
+      <Card className="p-4">
+        <div className="mb-2 flex items-center justify-between">
+          <span className="font-mono text-[11px] text-muted">revision #{revision}</span>
+          {validated && <Badge variant="analytics">validated</Badge>}
+        </div>
+        <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-foreground">
+          {specification}
+        </pre>
+      </Card>
+    )
+  }
+
+  if (specification && typeof specification === 'object') {
+    const obj = specification as Record<string, unknown>
+    const hasPrd = typeof obj.prd === 'string' && obj.prd.trim().length > 0
+    const hasWorkflows = obj.workflows !== undefined
+
+    if (hasPrd || hasWorkflows) {
+      return (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between px-1">
+            <span className="font-mono text-[11px] text-muted">revision #{revision}</span>
+            {validated && <Badge variant="analytics">validated</Badge>}
+          </div>
+          {hasPrd && (
+            <Card className="p-4">
+              <div className="mb-2 font-mono text-[10px] uppercase tracking-wider text-muted">
+                PRD
+              </div>
+              <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-foreground">
+                {obj.prd as string}
+              </pre>
+            </Card>
+          )}
+          {hasWorkflows && <JsonViewer title="Workflows" data={obj.workflows} />}
+        </div>
+      )
+    }
+  }
+
+  return <JsonViewer title={`Specification · rev #${revision}`} data={specification} />
 }

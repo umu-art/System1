@@ -383,7 +383,7 @@ export function OwnersPage() {
             <Label>Логин (3–32 символа)</Label>
             <Input
               required
-              pattern="^[A-Za-z0-9_.-]{3,32}$"
+              pattern="[A-Za-z0-9_.\-]{3,32}"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="ded_moroz"

@@ -147,7 +147,7 @@ export interface CopilotTraceEvent {
 export interface CopilotSessionSnapshot {
   id: string
   dialog: CopilotMessage[]
-  specification: string | null
+  specification: unknown
   revision: number
   validation: Record<string, unknown> | null
   trace: CopilotTraceEvent[]
