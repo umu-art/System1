@@ -376,3 +376,78 @@ func TestReportMessageDeliveryInvalid(t *testing.T) {
 		})
 	}
 }
+
+func getMessage(t *testing.T, d *deps, id, serviceID string) (int, string) {
+	t.Helper()
+	rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/message?id="+id+"&serviceId="+serviceID, nil)
+	return rec.Code, rec.Body.String()
+}
+
+func TestGetMessage(t *testing.T) {
+	d := newDeps()
+	clientID := uuid.New()
+	d.q.messageService = uuid.New()
+	d.q.message = &sqlc.DialogsMessage{
+		ID:               uuid.New(),
+		DialogID:         uuid.New(),
+		ClientID:         &clientID,
+		Direction:        "inbound",
+		Text:             "Здравствуйте",
+		ExternalID:       ptr("4521"),
+		ProcessingStatus: ptr("pending"),
+		Created:          created,
+	}
+	msg := d.q.message
+
+	rec := testutil.Do(t, d.server(), http.MethodGet,
+		"/api/dialogs/message?id="+msg.ID.String()+"&serviceId="+d.q.messageService.String(), nil)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, dialogsapi.MessageDto{
+		Id:               msg.ID.String(),
+		DialogId:         msg.DialogID.String(),
+		ClientId:         clientID.String(),
+		Direction:        dialogsapi.MESSAGEDIRECTION_INBOUND,
+		Text:             "Здравствуйте",
+		ExternalId:       "4521",
+		ProcessingStatus: dialogsapi.MESSAGEPROCESSINGSTATUS_PENDING,
+		Created:          created,
+	}, testutil.DecodeJSON[dialogsapi.MessageDto](t, rec))
+}
+
+func TestGetMessageNotFound(t *testing.T) {
+	d := newDeps()
+	d.q.message = &sqlc.DialogsMessage{ID: uuid.New()}
+	d.q.messageService = uuid.New()
+
+	code, body := getMessage(t, d, d.q.message.ID.String(), uuid.NewString())
+
+	require.Equal(t, http.StatusNotFound, code, body)
+}
+
+func TestGetMessageInvalidID(t *testing.T) {
+	for name, query := range map[string][2]string{
+		"нет id":            {"", uuid.NewString()},
+		"id не uuid":        {"abc", uuid.NewString()},
+		"нет serviceId":     {uuid.NewString(), ""},
+		"serviceId не uuid": {uuid.NewString(), "abc"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDeps()
+
+			code, body := getMessage(t, d, query[0], query[1])
+
+			require.Equal(t, http.StatusBadRequest, code, body)
+			require.Zero(t, d.q.calls)
+		})
+	}
+}
+
+func TestGetMessageDBError(t *testing.T) {
+	d := newDeps()
+	d.q.err = errors.New("connection refused")
+
+	code, _ := getMessage(t, d, uuid.NewString(), uuid.NewString())
+
+	require.Equal(t, http.StatusInternalServerError, code)
+}

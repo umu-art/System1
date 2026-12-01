@@ -84,3 +84,11 @@ set delivery_status = @delivery_status,
     updated         = now()
 where id = @id
   and direction = 'outbound';
+
+-- name: GetMessage :one
+select m.*
+from dialogs.messages m
+         join dialogs.dialogs d on d.id = m.dialog_id
+where m.id = @id
+  and d.service_id = @service_id
+  and not d.removed;

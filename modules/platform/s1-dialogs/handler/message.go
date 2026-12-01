@@ -78,8 +78,20 @@ func messageInput(req dialogsapi.CreateMessageRequest) (service.MessageInput, er
 	return in, nil
 }
 
-func (h *Message) GetMessage(_ echo.Context) error {
-	return apperr.NotImplemented()
+func (h *Message) GetMessage(c echo.Context) error {
+	id, err := httpx.QueryUUID(c, "id")
+	if err != nil {
+		return err
+	}
+	serviceID, err := httpx.QueryUUID(c, "serviceId")
+	if err != nil {
+		return err
+	}
+	dto, err := h.svc.Get(c.Request().Context(), id, serviceID)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, dto)
 }
 
 func (h *Message) ListMessages(_ echo.Context) error {

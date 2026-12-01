@@ -256,6 +256,15 @@ func (s *Message) publish(ctx context.Context, msg sqlc.DialogsMessage) {
 	}
 }
 
+// Get возвращает сообщение из неудалённого диалога сервиса.
+func (s *Message) Get(ctx context.Context, id, serviceID uuid.UUID) (dialogsapi.MessageDto, error) {
+	msg, err := s.q.GetMessage(ctx, sqlc.GetMessageParams{ID: id, ServiceID: serviceID})
+	if err != nil {
+		return dialogsapi.MessageDto{}, fmt.Errorf("get message: %w", pg.MapErr(err))
+	}
+	return messageDto(msg), nil
+}
+
 func messageDto(row sqlc.DialogsMessage) dialogsapi.MessageDto {
 	dto := dialogsapi.MessageDto{
 		Id:               row.ID.String(),

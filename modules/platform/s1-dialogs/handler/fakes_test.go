@@ -46,13 +46,14 @@ type fakeQueries struct {
 	newMessage  *sqlc.CreateMessageParams
 	touched     bool
 
-	message      *sqlc.DialogsMessage
-	sender       sqlc.GetSenderStatusRow
-	earlier      bool
-	skipped      bool
-	markRows     int64
-	delivery     *sqlc.SetMessageDeliveryParams
-	deliveryRows int64
+	message        *sqlc.DialogsMessage
+	messageService uuid.UUID
+	sender         sqlc.GetSenderStatusRow
+	earlier        bool
+	skipped        bool
+	markRows       int64
+	delivery       *sqlc.SetMessageDeliveryParams
+	deliveryRows   int64
 }
 
 func (f *fakeQueries) call() error {
@@ -214,6 +215,16 @@ func (f *fakeQueries) CreateMessage(_ context.Context, arg sqlc.CreateMessagePar
 func (f *fakeQueries) TouchDialogLastMessage(_ context.Context, _ uuid.UUID) error {
 	f.touched = true
 	return f.call()
+}
+
+func (f *fakeQueries) GetMessage(_ context.Context, arg sqlc.GetMessageParams) (sqlc.DialogsMessage, error) {
+	if err := f.call(); err != nil {
+		return sqlc.DialogsMessage{}, err
+	}
+	if f.message == nil || f.message.ID != arg.ID || f.messageService != arg.ServiceID {
+		return sqlc.DialogsMessage{}, pgx.ErrNoRows
+	}
+	return *f.message, nil
 }
 
 func (f *fakeQueries) LockInboundMessage(_ context.Context, id uuid.UUID) (sqlc.DialogsMessage, error) {
