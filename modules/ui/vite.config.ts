@@ -12,6 +12,26 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/')) {
+            return 'vendor-react'
+          }
+          if (id.includes('node_modules/motion/') || id.includes('node_modules/framer-motion/')) {
+            return 'vendor-motion'
+          }
+          if (id.includes('node_modules/radix-ui/') || id.includes('node_modules/lucide-react/')) {
+            return 'vendor-ui'
+          }
+          if (id.includes('api/build/ts-s1-ui-api')) {
+            return 's1-ui-api'
+          }
+        },
+      },
+    },
+  },
   server: {
     proxy: {
       '/api': {

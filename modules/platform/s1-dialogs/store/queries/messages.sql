@@ -84,3 +84,37 @@ set delivery_status = @delivery_status,
     updated         = now()
 where id = @id
   and direction = 'outbound';
+
+-- name: GetMessage :one
+select m.*
+from dialogs.messages m
+         join dialogs.dialogs d on d.id = m.dialog_id
+where m.id = @id
+  and d.service_id = @service_id
+  and not d.removed;
+
+-- name: ListMessages :many
+select m.*
+from dialogs.messages m
+         join dialogs.dialogs d on d.id = m.dialog_id
+where d.service_id = @service_id
+  and not d.removed
+  and (sqlc.narg(dialog_id)::uuid is null or m.dialog_id = sqlc.narg(dialog_id))
+order by m.created desc, m.id desc
+limit @size::int offset @skip::bigint;
+
+-- name: CountMessages :one
+select count(*)
+from dialogs.messages m
+         join dialogs.dialogs d on d.id = m.dialog_id
+where d.service_id = @service_id
+  and not d.removed
+  and (sqlc.narg(dialog_id)::uuid is null or m.dialog_id = sqlc.narg(dialog_id));
+
+-- name: HasUnservedParticipant :one
+select exists(select 1
+              from dialogs.dialog_clients dc
+                       join dialogs.service_clients sc on sc.client_id = dc.client_id and sc.service_id = @service_id
+              where dc.dialog_id = @dialog_id
+                and not dc.removed
+                and (sc.blocked or sc.restricted));

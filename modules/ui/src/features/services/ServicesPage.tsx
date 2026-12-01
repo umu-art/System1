@@ -1,13 +1,41 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, Copy, Filter, MessageSquare, Plus, Radio, Trash2, UserCheck, X } from 'lucide-react'
+import {
+  Boxes,
+  Check,
+  Filter,
+  MessageSquare,
+  Plus,
+  Radio,
+  Trash2,
+  UserCheck,
+  X,
+} from 'lucide-react'
 import { Popover } from 'radix-ui'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import type { ServiceDto } from 's1-ui-api'
-import { Badge, Button, Card, Input, JsonViewer, Label, Modal, StatusDot, Textarea } from '@/components/ui'
+import {
+  Badge,
+  Button,
+  Card,
+  ConfirmDialog,
+  CopyChip,
+  EmptyState,
+  Input,
+  JsonViewer,
+  Label,
+  Modal,
+  SegmentedTabs,
+  SlideOverDrawer,
+  StatusDot,
+  Textarea,
+} from '@/components/ui'
 import { channelsApi, ownersApi, servicesApi } from '@/lib/api'
 import { useAppState } from '@/lib/app-state'
+import { queryKeys } from '@/lib/query-keys'
 import { cn, formatDateTime, shortUuid } from '@/lib/utils'
 import { toast } from 'sonner'
+
+type ServiceDrawerTab = 'overview' | 'channels' | 'json'
 
 export function ServicesPage() {
   const queryClient = useQueryClient()
@@ -23,7 +51,8 @@ export function ServicesPage() {
   const [filterOpen, setFilterOpen] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
   const [selectedService, setSelectedService] = useState<ServiceDto | null>(null)
-  const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [drawerTab, setDrawerTab] = useState<ServiceDrawerTab>('overview')
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
 
   const [formOwnerId, setFormOwnerId] = useState('')
   const [formName, setFormName] = useState('')
@@ -33,12 +62,12 @@ export function ServicesPage() {
   const [editDesc, setEditDesc] = useState('')
 
   const ownersQuery = useQuery({
-    queryKey: ['owners'],
+    queryKey: queryKeys.owners(),
     queryFn: () => ownersApi.listOwners({ page: 0, size: 100 }),
   })
 
   const servicesQuery = useQuery({
-    queryKey: ['services', ownerFilter],
+    queryKey: queryKeys.services(ownerFilter),
     queryFn: () =>
       servicesApi.listServices({
         ownerId: ownerFilter || undefined,
@@ -49,12 +78,12 @@ export function ServicesPage() {
 
   const owners = ownersQuery.data?.items ?? []
   const services = servicesQuery.data?.items ?? []
-  const ownerMap = new Map(owners.map((o) => [o.id, o]))
+  const ownerMap = useMemo(() => new Map(owners.map((o) => [o.id, o])), [owners])
   const filteredOwner = ownerFilter ? ownerMap.get(ownerFilter) : undefined
 
   const channelQueries = useQueries({
     queries: services.map((svc) => ({
-      queryKey: ['channels', svc.id],
+      queryKey: queryKeys.channels(svc.id),
       queryFn: () => channelsApi.listChannels({ serviceId: svc.id, page: 0, size: 50 }),
       staleTime: 30_000,
     })),
@@ -101,8 +130,14 @@ export function ServicesPage() {
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => servicesApi.deleteService({ id }),
-    onSuccess: () => {
-      window.location.reload()
+    onSuccess: (_data, deletedId) => {
+      toast.success('Сервис удалён')
+      setConfirmDeleteOpen(false)
+      setSelectedService(null)
+      if (activeServiceId === deletedId) {
+        setActiveServiceId('')
+      }
+      void queryClient.invalidateQueries({ queryKey: ['services'] })
     },
   })
 
@@ -115,6 +150,7 @@ export function ServicesPage() {
 
   const openServiceDetails = (svc: ServiceDto) => {
     setSelectedService(svc)
+    setDrawerTab('overview')
     setEditName(svc.name)
     setEditDesc(svc.description || '')
   }
@@ -127,12 +163,6 @@ export function ServicesPage() {
       clearInspectServiceId()
     }
   }, [inspectServiceId, services, clearInspectServiceId])
-
-  const handleCopy = async (id: string) => {
-    await navigator.clipboard.writeText(id)
-    setCopiedId(id)
-    setTimeout(() => setCopiedId(null), 1400)
-  }
 
   const handleCreateSubmit = (e: FormEvent) => {
     e.preventDefault()
@@ -156,7 +186,8 @@ export function ServicesPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 text-xs text-muted">
           <span>
-            Сервисов: <span className="font-mono text-foreground">{services.length}</span>
+            Сервисов:{' '}
+            <span className="font-mono text-foreground tabular-nums">{services.length}</span>
           </span>
           {filteredOwner && (
             <button
@@ -176,7 +207,6 @@ export function ServicesPage() {
         </Button>
       </div>
 
-      {/* Registry Table */}
       <Card className="overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -206,7 +236,7 @@ export function ServicesPage() {
                       <Popover.Content
                         align="start"
                         sideOffset={6}
-                        className="z-50 w-64 rounded-xl border border-border-strong bg-surface p-1.5 shadow-xl animate-in fade-in-0 zoom-in-95 duration-100"
+                        className="z-50 w-64 rounded-xl border border-border-strong bg-surface p-1.5 shadow-2xl animate-in fade-in-0 zoom-in-95 duration-100"
                       >
                         <div className="px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-wider text-muted">
                           Фильтр по владельцу
@@ -228,7 +258,7 @@ export function ServicesPage() {
                           {!ownerFilter && <Check className="h-3.5 w-3.5" />}
                         </button>
                         <div className="my-1 border-t border-border" />
-                        <div className="max-h-56 overflow-y-auto space-y-0.5">
+                        <div className="max-h-56 space-y-0.5 overflow-y-auto">
                           {owners.map((o) => {
                             const active = ownerFilter === o.id
                             return (
@@ -279,7 +309,7 @@ export function ServicesPage() {
               {!servicesQuery.isLoading && services.length === 0 && (
                 <tr>
                   <td colSpan={5} className="px-4 py-8 text-center text-muted">
-                    Сервисов нет
+                    {ownerFilter ? 'У выбранного владельца нет сервисов' : 'Сервисов пока нет'}
                   </td>
                 </tr>
               )}
@@ -296,7 +326,7 @@ export function ServicesPage() {
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
                         <span className="font-medium text-foreground">{svc.name}</span>
-                        {isActive && <Badge variant="inverted">Активный</Badge>}
+                        {isActive && <Badge variant="ui">Активный</Badge>}
                       </div>
                       {svc.description && (
                         <p className="mt-0.5 max-w-md truncate text-[11px] text-muted">
@@ -324,29 +354,19 @@ export function ServicesPage() {
                       ) : (
                         <div className="flex flex-wrap gap-1.5">
                           {channels.map((ch) => (
-                            <Badge key={ch.id} variant="platform">
+                            <Badge key={ch.id} variant="analytics">
+                              <StatusDot
+                                tone={ch.status === 'active' ? 'analytics' : 'muted'}
+                                className="h-1.5 w-1.5"
+                              />
                               {ch.botUsername ? `@${ch.botUsername}` : ch.platform}
                             </Badge>
                           ))}
                         </div>
                       )}
                     </td>
-                    <td className="px-4 py-3 font-mono text-[11px] text-muted">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          void handleCopy(svc.id)
-                        }}
-                        className="inline-flex items-center gap-1 hover:text-foreground cursor-pointer"
-                      >
-                        {copiedId === svc.id ? (
-                          <Check className="h-3 w-3 text-domain-analytics" />
-                        ) : (
-                          <Copy className="h-3 w-3" />
-                        )}
-                        {shortUuid(svc.id)}
-                      </button>
+                    <td className="px-4 py-3">
+                      <CopyChip value={svc.id} />
                     </td>
                     <td className="px-4 py-3 font-mono text-[11px] text-muted tabular-nums whitespace-nowrap">
                       {formatDateTime(svc.created)}
@@ -359,22 +379,60 @@ export function ServicesPage() {
         </div>
       </Card>
 
-      {/* Service Details & Settings Modal */}
-      <Modal
+      <SlideOverDrawer
         open={Boolean(selectedService)}
         onOpenChange={(o) => !o && setSelectedService(null)}
         title={selectedService?.name || 'Сервис'}
-        description={
+        subtitle={
           selectedOwner
-            ? `Владелец: ${selectedOwner.firstName} ${selectedOwner.lastName} (@${selectedOwner.username})`
+            ? `${selectedOwner.firstName} ${selectedOwner.lastName} (@${selectedOwner.username})`
             : selectedService?.id
         }
-        className="max-w-xl max-h-[85vh] overflow-y-auto"
+        badge={
+          selectedService?.id === activeServiceId ? (
+            <Badge variant="ui">Активный контекст</Badge>
+          ) : undefined
+        }
+        headerExtra={
+          <SegmentedTabs
+            layoutId="service-drawer-tabs"
+            value={drawerTab}
+            onChange={setDrawerTab}
+            options={[
+              { value: 'overview', label: 'Обзор' },
+              { value: 'channels', label: 'Каналы', badge: selectedChannels.length },
+              { value: 'json', label: 'JSON' },
+            ]}
+          />
+        }
+        footer={
+          selectedService && (
+            <div className="flex items-center justify-between gap-2">
+              <Button
+                type="button"
+                variant="danger"
+                size="sm"
+                onClick={() => setConfirmDeleteOpen(true)}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Удалить сервис
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setSelectedService(null)}
+              >
+                Закрыть
+              </Button>
+            </div>
+          )
+        }
       >
-        {selectedService && (
+        {selectedService && drawerTab === 'overview' && (
           <div className="space-y-5">
             <div className="flex flex-wrap items-center gap-2">
-              {selectedService.id !== activeServiceId ? (
+              {selectedService.id !== activeServiceId && (
                 <Button
                   size="sm"
                   onClick={() => {
@@ -384,10 +442,6 @@ export function ServicesPage() {
                 >
                   Сделать активным
                 </Button>
-              ) : (
-                <Badge variant="inverted" className="h-8 px-3 text-xs">
-                  Активный сервис
-                </Badge>
               )}
               <Button
                 size="sm"
@@ -427,38 +481,28 @@ export function ServicesPage() {
               </Button>
             </div>
 
-            <div className="space-y-2">
-              <div className="font-mono text-[10px] uppercase tracking-wider text-muted">
-                Подключённые каналы
+            <div className="grid grid-cols-2 gap-3 rounded-xl border border-border bg-subtle p-3.5 text-xs">
+              <div className="col-span-2 flex items-center justify-between gap-2">
+                <span className="font-mono text-[10px] uppercase text-muted">Service UUID</span>
+                <CopyChip value={selectedService.id} full />
               </div>
-              {selectedChannels.length === 0 ? (
-                <p className="rounded-lg border border-border bg-subtle px-3 py-2.5 text-xs text-muted">
-                  Каналов пока нет
-                </p>
-              ) : (
-                <div className="space-y-1.5">
-                  {selectedChannels.map((ch) => (
-                    <div
-                      key={ch.id}
-                      className="flex items-center justify-between rounded-lg border border-border bg-subtle px-3 py-2 text-xs"
-                    >
-                      <div className="flex items-center gap-2">
-                        <StatusDot tone={ch.status === 'active' ? 'analytics' : 'muted'} />
-                        <span className="font-medium text-foreground">
-                          {ch.botUsername ? `@${ch.botUsername}` : ch.platform}
-                        </span>
-                        <Badge variant="platform">{ch.platform.toUpperCase()}</Badge>
-                      </div>
-                      <span className="font-mono text-[11px] text-muted">{ch.status}</span>
-                    </div>
-                  ))}
+              <div>
+                <div className="font-mono text-[10px] uppercase text-muted">Владелец</div>
+                <div className="mt-1 font-medium text-foreground">
+                  {selectedOwner ? `@${selectedOwner.username}` : shortUuid(selectedService.ownerId)}
                 </div>
-              )}
+              </div>
+              <div>
+                <div className="font-mono text-[10px] uppercase text-muted">Создан</div>
+                <div className="mt-1 font-mono text-[11px] text-secondary tabular-nums">
+                  {formatDateTime(selectedService.created)}
+                </div>
+              </div>
             </div>
 
             <form onSubmit={handleEditSubmit} className="space-y-3 border-t border-border pt-4">
               <div className="font-mono text-[10px] uppercase tracking-wider text-muted">
-                Настройки сервиса
+                Параметры сервиса
               </div>
               <div className="space-y-1.5">
                 <Label>Название</Label>
@@ -474,39 +518,93 @@ export function ServicesPage() {
                 </Button>
               </div>
             </form>
-
-            <JsonViewer data={selectedService} title="ServiceDto" />
-
-            <div className="flex justify-between border-t border-border pt-3">
-              <Button
-                type="button"
-                variant="danger"
-                size="sm"
-                disabled={deleteMutation.isPending}
-                onClick={() => deleteMutation.mutate(selectedService.id)}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                Удалить сервис
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setSelectedService(null)}
-              >
-                Закрыть
-              </Button>
-            </div>
           </div>
         )}
-      </Modal>
 
-      {/* Create Service Modal */}
+        {selectedService && drawerTab === 'channels' && (
+          <div className="space-y-3">
+            {selectedChannels.length === 0 ? (
+              <EmptyState
+                icon={<Boxes className="h-4 w-4" />}
+                title="Каналов пока нет"
+                description="Подключите Telegram, VK, WhatsApp или MAX в разделе каналов этого сервиса."
+                action={
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      const id = selectedService.id
+                      setSelectedService(null)
+                      selectServiceAndGo(id, 'channels')
+                    }}
+                  >
+                    Перейти к каналам
+                  </Button>
+                }
+              />
+            ) : (
+              <>
+                <div className="space-y-2">
+                  {selectedChannels.map((ch) => (
+                    <div
+                      key={ch.id}
+                      className="flex items-center justify-between rounded-xl border border-border bg-subtle px-3.5 py-2.5 text-xs"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <StatusDot tone={ch.status === 'active' ? 'analytics' : 'muted'} />
+                        <div className="min-w-0">
+                          <div className="truncate font-medium text-foreground">
+                            {ch.botUsername ? `@${ch.botUsername}` : ch.platform}
+                          </div>
+                          <div className="font-mono text-[10px] text-muted">
+                            {ch.platform.toUpperCase()} · {shortUuid(ch.id)}
+                          </div>
+                        </div>
+                      </div>
+                      <Badge variant={ch.status === 'active' ? 'analytics' : 'default'}>
+                        {ch.status === 'active' ? 'Активен' : 'Отключён'}
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="w-full"
+                  onClick={() => {
+                    const id = selectedService.id
+                    setSelectedService(null)
+                    selectServiceAndGo(id, 'channels')
+                  }}
+                >
+                  Управлять каналами →
+                </Button>
+              </>
+            )}
+          </div>
+        )}
+
+        {selectedService && drawerTab === 'json' && (
+          <JsonViewer data={selectedService} title="ServiceDto" maxHeightClass="max-h-[70vh]" />
+        )}
+      </SlideOverDrawer>
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        onOpenChange={setConfirmDeleteOpen}
+        title="Удалить сервис?"
+        description={`Сервис «${selectedService?.name ?? ''}» будет удалён без возможности восстановления.`}
+        confirmLabel="Удалить сервис"
+        pending={deleteMutation.isPending}
+        onConfirm={() => {
+          if (selectedService) deleteMutation.mutate(selectedService.id)
+        }}
+      />
+
       <Modal
         open={createOpen}
         onOpenChange={setCreateOpen}
         title="Новый сервис"
-        description="POST /api/owners/service"
+        description="Регистрация нового сервиса на платформе"
       >
         <form onSubmit={handleCreateSubmit} className="space-y-4">
           <div className="space-y-1.5">

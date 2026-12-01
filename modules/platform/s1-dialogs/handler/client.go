@@ -26,15 +26,7 @@ func (h *Client) CreateClient(c echo.Context) error {
 		return err
 	}
 	req.DisplayName = strings.TrimSpace(req.DisplayName)
-	if req.DisplayName == "" {
-		return apperr.Invalid("displayName is required")
-	}
-	if err := maxLen(
-		field{"displayName", req.DisplayName, 255},
-		field{"language", req.Language, 10},
-		field{"phone", req.Phone, 50},
-		field{"email", req.Email, 255},
-	); err != nil {
+	if err := checkClient(req.DisplayName, req.Language, req.Phone, req.Email); err != nil {
 		return err
 	}
 	dto, err := h.svc.Create(c.Request().Context(), req)
@@ -44,8 +36,24 @@ func (h *Client) CreateClient(c echo.Context) error {
 	return c.JSON(http.StatusCreated, dto)
 }
 
-func (h *Client) UpdateClient(_ echo.Context) error {
-	return apperr.NotImplemented()
+func (h *Client) UpdateClient(c echo.Context) error {
+	var req dialogsapi.UpdateClientRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return err
+	}
+	id, err := parseUUID("clientId", req.ClientId)
+	if err != nil {
+		return err
+	}
+	req.DisplayName = strings.TrimSpace(req.DisplayName)
+	if err := checkClient(req.DisplayName, req.Language, req.Phone, req.Email); err != nil {
+		return err
+	}
+	dto, err := h.svc.Update(c.Request().Context(), id, req)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, dto)
 }
 
 func (h *Client) GetClient(c echo.Context) error {
@@ -64,14 +72,67 @@ func (h *Client) GetClient(c echo.Context) error {
 	return c.JSON(http.StatusOK, dto)
 }
 
-func (h *Client) ListClients(_ echo.Context) error {
-	return apperr.NotImplemented()
+func (h *Client) ListClients(c echo.Context) error {
+	serviceID, err := httpx.QueryUUID(c, "serviceId")
+	if err != nil {
+		return err
+	}
+	blocked, err := httpx.QueryBool(c, "blocked")
+	if err != nil {
+		return err
+	}
+	restricted, err := httpx.QueryBool(c, "restricted")
+	if err != nil {
+		return err
+	}
+	page, size, err := pageParams(c)
+	if err != nil {
+		return err
+	}
+	dto, err := h.svc.List(c.Request().Context(), serviceID, blocked, restricted, page, size)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, dto)
 }
 
-func (h *Client) BlockClient(_ echo.Context) error {
-	return apperr.NotImplemented()
+func (h *Client) BlockClient(c echo.Context) error {
+	return h.setBlocked(c, true)
 }
 
-func (h *Client) UnblockClient(_ echo.Context) error {
-	return apperr.NotImplemented()
+func (h *Client) UnblockClient(c echo.Context) error {
+	return h.setBlocked(c, false)
+}
+
+func (h *Client) setBlocked(c echo.Context, blocked bool) error {
+	var req dialogsapi.ServiceClientRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return err
+	}
+	clientID, err := parseUUID("clientId", req.ClientId)
+	if err != nil {
+		return err
+	}
+	serviceID, err := parseUUID("serviceId", req.ServiceId)
+	if err != nil {
+		return err
+	}
+	dto, err := h.svc.SetBlocked(c.Request().Context(), clientID, serviceID, blocked)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, dto)
+}
+
+// checkClient проверяет данные клиента из профиля на платформе, displayName уже без крайних пробелов.
+func checkClient(displayName, language, phone, email string) error {
+	if displayName == "" {
+		return apperr.Invalid("displayName is required")
+	}
+	return maxLen(
+		field{"displayName", displayName, 255},
+		field{"language", language, 10},
+		field{"phone", phone, 50},
+		field{"email", email, 255},
+	)
 }
