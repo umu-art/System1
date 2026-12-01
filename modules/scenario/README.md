@@ -32,12 +32,11 @@ kubectl -n system1-stage get deploy s1-workflow-engine s1-workflow-validator s1-
 kubectl -n system1-stage get deploy -l app=s1-workflow
 kubectl -n system1-stage rollout status deploy/s1-workflow-engine --timeout=120s
 kubectl -n system1-stage auth can-i create pods/portforward
-curl -fsS https://stage.system1.pro/v1/workflow/run/info | jq -e '.service == "s1-workflow-engine" and .env == "stage"'
 ```
 
 Если Pod остался в `CreateContainerConfigError`, выполните `kubectl -n system1-stage describe pod -l app=s1-workflow-engine`. При отсутствующем ключе в секции `Events` указаны его имя и Secret. Исправьте значение в источнике External Secrets и дождитесь синхронизации.
 
-Старый Deployment должен отсутствовать или иметь ноль работающих реплик. Внешний `/v1/workflow/run/info` подтверждает имя и окружение. Внутренние API для проверки графа и запуска доступны через Service на порту 80, который направляет запросы на порт 8080 контейнера.
+Старый Deployment должен отсутствовать или иметь ноль работающих реплик. Внутренние API для проверки графа и запуска доступны через Service на порту 80, который направляет запросы на порт 8080 контейнера.
 
 ## Проверка двух сообщений через curl на stage
 
@@ -64,6 +63,8 @@ TAG=${WF%%-*}
 COMMAND=/smoke_$TAG
 PROMPT="Smoke $TAG — введите имя"
 DONE="Smoke $TAG — готово"
+
+curl -fsS "$E/readyz" | jq -e '.status == "ok"'
 
 curl -fsS "$V/v1/workflow/block/manifest?userId=$OWNER_ID" |
   jq -e '.blockTypes | any(.type=="command" and (.schema | fromjson | type)=="object")'

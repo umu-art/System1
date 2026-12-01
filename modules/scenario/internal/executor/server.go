@@ -22,10 +22,9 @@ import (
 type handler struct {
 	db        *pgxpool.Pool
 	messaging *Messaging
-	env       string
 }
 
-func NewServer(db *pgxpool.Pool, env string, messaging *Messaging) *echo.Echo {
+func NewServer(db *pgxpool.Pool, messaging *Messaging) *echo.Echo {
 	e := workflowhttp.NewServer(db, `SELECT r.current_block_id, r.status, r.variables, r.state,
 		r.dialog_id, r.client_id, s.owner_id, s.removed, w.service_id, b.workflow_id, b.id, b.type, b.metadata,
 		i.id, i.run_id, o.run_id, o.sequence, o.text, o.next_attempt
@@ -38,19 +37,10 @@ func NewServer(db *pgxpool.Pool, env string, messaging *Messaging) *echo.Echo {
 		WHERE false`)
 	workflowhttp.SetTemporaryUserID(e, func(path string) bool {
 		const prefix = "/v1/workflow/run"
-		return path == prefix || (strings.HasPrefix(path, prefix+"/") &&
-			path != prefix+"/info" && path != prefix+"/validate")
+		return path == prefix || strings.HasPrefix(path, prefix+"/")
 	})
-	handlers.RouteWorkflowAPI(e, &handler{db: db, messaging: messaging, env: env})
+	handlers.RouteWorkflowAPI(e, &handler{db: db, messaging: messaging})
 	return e
-}
-
-func (h *handler) GetWorkflowInfo(c echo.Context) error {
-	return c.JSON(http.StatusOK, models.ServiceInfoDto{Service: "s1-workflow-engine", Env: h.env})
-}
-
-func (h *handler) ValidateScenario(c echo.Context) error {
-	return echo.NewHTTPError(http.StatusNotImplemented, "Use the workflow validator API")
 }
 
 func (h *handler) StartWorkflowRun(c echo.Context) error {

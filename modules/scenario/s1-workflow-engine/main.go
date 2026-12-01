@@ -38,7 +38,7 @@ func start() error {
 		}
 		group.Go(func() error { return messaging.Run(ctx) })
 	}
-	server := executor.NewServer(db, workflowhttp.Env("S1_ENV", "local"), messaging)
+	server := executor.NewServer(db, messaging)
 	group.Go(func() error { return workflowhttp.ServeContext(ctx, server) })
 	return group.Wait()
 }

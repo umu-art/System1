@@ -6,40 +6,6 @@ info:
   version: 1.0.0
 
 paths:
-  /v1/workflow/run/info:
-    get:
-      tags:
-        - workflow
-      operationId: getWorkflowInfo
-      summary: Узнать, какой сервис отвечает и в каком окружении
-      responses:
-        '200':
-          description: Сведения о сервисе
-          content:
-            application/json:
-              schema:
-                $ref: './common.yaml#/components/schemas/ServiceInfoDto'
-
-  /v1/workflow/run/validate:
-    post:
-      tags:
-        - workflow
-      operationId: validateScenario
-      summary: Устаревшая ручка проверки сценария
-      description: Для проверки и сохранения блоков используйте API валидатора.
-      deprecated: true
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: './scenario.yaml#/components/schemas/Scenario'
-      responses:
-        '204':
-          description: Сценарий корректен
-        '501':
-          description: Устаревшая ручка. Валидация выполняется через API валидатора.
-
   /v1/workflow/run:
     parameters:
       - $ref: './common.yaml#/components/parameters/TemporaryUserId'
