@@ -1,0 +1,78 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: s1-workflow-engine
+  labels:
+    app: s1-workflow-engine
+spec:
+  replicas: 2
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels:
+      app: s1-workflow-engine
+  template:
+    metadata:
+      labels:
+        app: s1-workflow-engine
+    spec:
+      containers:
+        - name: s1-workflow-engine
+          image: ghcr.io/umu-art/s1-workflow-engine
+          imagePullPolicy: Always
+
+          ports:
+            - name: http
+              containerPort: 8080
+
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: s1-workflow-engine
+                  key: DATABASE_URL
+            - name: RABBITMQ_URL
+              valueFrom:
+                secretKeyRef:
+                  name: s1-workflow-engine
+                  key: RABBITMQ_URL
+            - name: DIALOGS_URL
+              value: http://s1-dialogs
+
+          envFrom:
+            - configMapRef:
+                name: s1-env
+
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "50M"
+            limits:
+              memory: "100M"
+
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+
+      imagePullSecrets:
+        - name: github-container-registry
+
+      restartPolicy: Always

@@ -46,9 +46,10 @@ components:
           description: Тип шага.
           example: message
         params:
-          type: object
+          type: string
+          contentMediaType: application/json
           description: Параметры шага, состав зависит от типа.
-          additionalProperties: true
+
         next:
           type: array
           description: Идентификаторы шагов, в которые можно перейти.

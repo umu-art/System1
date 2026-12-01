@@ -1,16 +1,13 @@
 package executor
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"math"
 	"net/url"
 	"strings"
-
-	"github.com/google/uuid"
-
-	"s1_workflow_api/models"
 )
 
 func (r *run) writeVariable(kind, path string, value any) error {
@@ -66,20 +63,31 @@ func (r *run) writeVariable(kind, path string, value any) error {
 	return nil
 }
 
-func (r *run) message(p parameters, eventText string) (map[string]any, error) {
-	message := map[string]any{"blockId": r.BlockID}
-	if p.Text != "" {
-		message["text"] = p.Text
+func (r *run) message(p parameters, eventText string) (storedMessage, error) {
+	message := storedMessage{BlockId: r.BlockID}
+	if p.Text != nil {
+		value, err := r.resolve(p.Text, eventText)
+		if err != nil {
+			return message, err
+		}
+		text, ok := value.(string)
+		if !ok || text == "" {
+			return message, errors.New("send_message text must resolve to a non-empty string")
+		}
+		message.Text = text
 	} else {
 		value, err := r.resolve(p.Media, eventText)
 		if err != nil {
-			return nil, err
+			return message, err
 		}
 		media, ok := value.(map[string]any)
 		if !ok || media["kind"] == nil {
-			return nil, errors.New("send_message media reference must resolve to a media object")
+			return message, errors.New("send_message media reference must resolve to a media object")
 		}
-		message["media"] = media
+		message.Media, err = json.Marshal(media)
+		if err != nil {
+			return message, err
+		}
 	}
 
 	if len(p.Buttons) != 0 {
@@ -89,66 +97,27 @@ func (r *run) message(p parameters, eventText string) (map[string]any, error) {
 			if rawURL, exists := spec["url"]; exists {
 				value, err := r.resolve(rawURL, eventText)
 				if err != nil {
-					return nil, err
+					return message, err
 				}
 				link, ok := value.(string)
 				if !ok || link == "" {
-					return nil, errors.New("Button URL reference must resolve to a URL")
+					return message, errors.New("Button URL reference must resolve to a URL")
 				}
 				parsed, err := url.Parse(link)
 				if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http" && parsed.Scheme != "tg") {
-					return nil, errors.New("Button URL must use HTTP, HTTPS or tg")
+					return message, errors.New("Button URL must use HTTP, HTTPS or tg")
 				}
 				button["url"] = link
 			}
 			buttons = append(buttons, button)
 		}
-		message["buttons"] = buttons
+		encoded, err := json.Marshal(buttons)
+		if err != nil {
+			return message, err
+		}
+		message.Buttons = encoded
 	}
 	return message, nil
-}
-
-func (r *run) mockGeneration(kind string, inputs []generationInput, eventText string) (map[string]any, error) {
-	for _, input := range inputs {
-		value, err := r.resolve(input.Value, eventText)
-		if err != nil {
-			return nil, err
-		}
-		text, isText := value.(string)
-		if input.Type == "text" {
-			if !isText || text == "" {
-				return nil, errors.New("Text input must resolve to a nonempty string")
-			}
-			continue
-		}
-		if _, fromReference := input.Value.(map[string]any); fromReference {
-			media, ok := value.(map[string]any)
-			mediaKind, _ := media["kind"].(string)
-			if !ok || (mediaKind != input.Type && !(input.Type == "img" && mediaKind == "image")) {
-				return nil, fmt.Errorf("Input must resolve to %s media", input.Type)
-			}
-		}
-	}
-
-	mime, mediaKind := "audio/wav", "audio"
-	if kind == "generate_video" {
-		mime, mediaKind = "video/mp4", "video"
-	}
-	return map[string]any{
-		"assetId": r.operationID(), "kind": mediaKind, "mimeType": mime, "simulated": true,
-	}, nil
-}
-
-func (r *run) mockInvoice(amount map[string]any) map[string]any {
-	id := r.operationID()
-	return map[string]any{
-		"paymentId": id, "paymentUrl": "https://example.invalid/pay/" + id,
-		"amount": amount, "simulated": true,
-	}
-}
-
-func (r *run) operationID() string {
-	return uuid.NewSHA1(uuid.MustParse(r.ID), []byte(fmt.Sprintf("%d", r.Data.Steps))).String()
 }
 
 func (r *run) paymentID(p parameters, eventText string) (string, error) {
@@ -163,16 +132,12 @@ func (r *run) paymentID(p parameters, eventText string) (string, error) {
 	return id, nil
 }
 
-func (r *run) recordPayment(blockID string, event models.WorkflowRunEventRequest) {
-	var amount any
+func (r *run) invoiceAmount(paymentID string) any {
 	for _, value := range r.Data.Results {
 		invoice, ok := value.(map[string]any)
-		if ok && invoice["paymentId"] == event.PaymentId {
-			amount = invoice["amount"]
-			break
+		if ok && invoice["paymentId"] == paymentID {
+			return invoice["amount"]
 		}
 	}
-	r.Data.Results[blockID] = map[string]any{
-		"paymentId": event.PaymentId, "status": event.PaymentStatus, "amount": amount,
-	}
+	return nil
 }

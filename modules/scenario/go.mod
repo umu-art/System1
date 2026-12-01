@@ -6,10 +6,12 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.7.6
 	github.com/labstack/echo/v4 v4.15.1
+	github.com/rabbitmq/amqp091-go v1.17.0
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2
-	github.com/umu-art/System1/api/build/s1-workflow-validator-client v0.0.0
+	golang.org/x/sync v0.19.0
 	gopkg.in/yaml.v3 v3.0.1
-	s1_workflow_api v0.0.0
+	s1_dialogs_api v0.0.0
+	s1_workflow_engine_api v0.0.0
 	s1_workflow_validator_api v0.0.0
 )
 
@@ -26,14 +28,13 @@ require (
 	github.com/valyala/fasttemplate v1.2.2 // indirect
 	golang.org/x/crypto v0.46.0 // indirect
 	golang.org/x/net v0.48.0 // indirect
-	golang.org/x/sync v0.19.0 // indirect
 	golang.org/x/sys v0.39.0 // indirect
 	golang.org/x/text v0.32.0 // indirect
 	golang.org/x/time v0.14.0 // indirect
 )
 
-replace s1_workflow_api => ../../api/build/s1-workflow-api
+replace s1_dialogs_api => ../../api/build/s1-dialogs-api
+
+replace s1_workflow_engine_api => ../../api/build/s1-workflow-engine-api
 
 replace s1_workflow_validator_api => ../../api/build/s1-workflow-validator-api
-
-replace github.com/umu-art/System1/api/build/s1-workflow-validator-client => ../../api/build/s1-workflow-validator-client

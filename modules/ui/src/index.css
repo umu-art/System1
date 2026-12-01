@@ -1,0 +1,176 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-canvas: #f5f5f7;
+  --bg-sidebar: #fbfbfc;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f1f1f4;
+  --bg-subtle: #f4f4f6;
+  --bg-well: #ededf1;
+
+  --border-subtle: rgba(9, 9, 11, 0.08);
+  --border-strong: rgba(9, 9, 11, 0.15);
+
+  --text-primary: #09090b;
+  --text-secondary: #52525b;
+  --text-muted: #71717a;
+
+  --inverted-bg: #09090b;
+  --inverted-fg: #fafafa;
+  --inverted-muted: #a1a1aa;
+
+  --shadow-card: 0 1px 2px rgba(9, 9, 11, 0.04), 0 0 0 1px rgba(9, 9, 11, 0.02);
+  --shadow-drawer: -16px 0 48px rgba(9, 9, 11, 0.12);
+  --shadow-bezel: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 1px 2px rgba(9, 9, 11, 0.2);
+
+  --domain-platform: #db2777;
+  --domain-scenario: #d97706;
+  --domain-copilot: #7c3aed;
+  --domain-analytics: #059669;
+  --domain-ui: #2563eb;
+  --domain-danger: #dc2626;
+}
+
+.dark {
+  --bg-canvas: #070709;
+  --bg-sidebar: #0a0a0d;
+  --bg-surface: #111115;
+  --bg-elevated: #17171d;
+  --bg-subtle: #0d0d11;
+  --bg-well: #050507;
+
+  --border-subtle: rgba(255, 255, 255, 0.075);
+  --border-strong: rgba(255, 255, 255, 0.145);
+
+  --text-primary: #f5f5f7;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+
+  --inverted-bg: #f5f5f7;
+  --inverted-fg: #09090b;
+  --inverted-muted: #52525b;
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  --shadow-drawer: -16px 0 48px rgba(0, 0, 0, 0.65);
+  --shadow-bezel: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 1px 3px rgba(0, 0, 0, 0.45);
+
+  --domain-platform: #ec4899;
+  --domain-scenario: #f59e0b;
+  --domain-copilot: #8b5cf6;
+  --domain-analytics: #10b981;
+  --domain-ui: #3b82f6;
+  --domain-danger: #ef4444;
+}
+
+@theme inline {
+  --font-sans: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-background: var(--bg-canvas);
+  --color-foreground: var(--text-primary);
+  --color-sidebar: var(--bg-sidebar);
+  --color-surface: var(--bg-surface);
+  --color-elevated: var(--bg-elevated);
+  --color-subtle: var(--bg-subtle);
+  --color-well: var(--bg-well);
+  --color-border: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
+  --color-secondary: var(--text-secondary);
+  --color-muted: var(--text-muted);
+
+  --color-inverted: var(--inverted-bg);
+  --color-inverted-foreground: var(--inverted-fg);
+  --color-inverted-muted: var(--inverted-muted);
+
+  --color-domain-platform: var(--domain-platform);
+  --color-domain-scenario: var(--domain-scenario);
+  --color-domain-copilot: var(--domain-copilot);
+  --color-domain-analytics: var(--domain-analytics);
+  --color-domain-ui: var(--domain-ui);
+  --color-domain-danger: var(--domain-danger);
+}
+
+@layer base {
+  * {
+    border-color: var(--border-subtle);
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.surface-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+}
+
+.bezel-primary {
+  box-shadow: var(--shadow-bezel);
+}
+
+.inset-well {
+  background-color: var(--bg-well);
+  border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.16);
+}
+
+.bg-dot-grid {
+  background-image: radial-gradient(var(--border-strong) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+.ambient-glow {
+  background-image: radial-gradient(
+    420px 110px at 16% 0%,
+    color-mix(in srgb, var(--active-accent, var(--domain-ui)) 9%, transparent),
+    transparent 75%
+  );
+}
+
+/* Custom sleek scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

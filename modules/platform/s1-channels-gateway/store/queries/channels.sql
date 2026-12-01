@@ -1,0 +1,106 @@
+-- name: GetChannel :one
+select id,
+       created,
+       updated,
+       service_id,
+       platform,
+       external_bot_id,
+       bot_username,
+       status
+from channels_gateway.channels
+where id = @id
+  and not removed;
+
+-- name: ListChannels :many
+select id,
+       created,
+       updated,
+       service_id,
+       platform,
+       external_bot_id,
+       bot_username,
+       status
+from channels_gateway.channels
+where service_id = @service_id
+  and not removed
+  and (sqlc.narg('status')::varchar is null or status = sqlc.narg('status'))
+order by created desc, id desc
+limit @size::int offset @skip::bigint;
+
+-- name: CountChannels :one
+select count(*)
+from channels_gateway.channels
+where service_id = @service_id
+  and not removed
+  and (sqlc.narg('status')::varchar is null or status = sqlc.narg('status'));
+
+-- name: BotConnected :one
+select exists(select 1
+              from channels_gateway.channels
+              where platform = @platform
+                and external_bot_id = @external_bot_id
+                and not removed);
+
+-- name: CreateChannel :one
+insert into channels_gateway.channels (service_id, platform, token, external_bot_id, bot_username)
+values (@service_id, @platform, @token, @external_bot_id, @bot_username)
+returning id,
+    created,
+    updated,
+    service_id,
+    platform,
+    external_bot_id,
+    bot_username,
+    status;
+
+-- name: UpdateChannelToken :one
+update channels_gateway.channels
+set token        = @token,
+    bot_username = @bot_username,
+    status       = 'active',
+    updated      = now()
+where id = @id
+  and not removed
+returning id,
+    created,
+    updated,
+    service_id,
+    platform,
+    external_bot_id,
+    bot_username,
+    status;
+
+-- name: ListChannelDialogIDs :many
+select distinct dialog_id::uuid
+from channels_gateway.channel_bindings
+where channel_id = @channel_id
+  and dialog_id is not null;
+
+-- name: RemoveChannel :execrows
+update channels_gateway.channels
+set removed = true,
+    token   = null,
+    updated = now()
+where id = @id
+  and not removed;
+
+-- name: ListActiveChannels :many
+select id, service_id, token
+from channels_gateway.channels
+where status = 'active'
+  and not removed
+  and token is not null;
+
+-- name: DisableChannel :exec
+update channels_gateway.channels
+set status  = 'disabled',
+    updated = now()
+where id = @id
+  and token = @token
+  and not removed;
+
+-- name: TryLockPollers :one
+select pg_try_advisory_lock(@key::bigint);
+
+-- name: Ping :exec
+select 1;

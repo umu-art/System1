@@ -32,6 +32,12 @@ runs:
         python -m compileall -q .
         python -m pytest || [ $? -eq 5 ]
 
+    - name: Generate sqlc (Go)
+      if: inputs.script == 'go'
+      shell: bash
+      working-directory: ${{ inputs.module }}
+      run: if [ -f sqlc.yaml ]; then go tool sqlc generate; fi
+
     - name: Test (Go)
       if: inputs.script == 'go'
       shell: bash

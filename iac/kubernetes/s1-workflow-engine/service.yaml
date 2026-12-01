@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: s1-workflow-engine
+  labels:
+    app: s1-workflow-engine
+spec:
+  selector:
+    app: s1-workflow-engine
+  ports:
+    - port: 80
+      targetPort: http
+      protocol: TCP
