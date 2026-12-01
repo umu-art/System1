@@ -10,10 +10,10 @@ spec:
     - matches:
         - path:
             type: Exact
-            value: /api/workflow/info
+            value: /v1/workflow/run/info
         - path:
             type: Exact
-            value: /api/workflow/validate
+            value: /v1/workflow/run/validate
       backendRefs:
         - name: s1-workflow-engine
           port: 80

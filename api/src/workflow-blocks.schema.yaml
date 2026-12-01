@@ -26,43 +26,9 @@ components:
           minLength: 1
           example: send_message
         metadata:
-          type: object
-          additionalProperties: true
-          description: Параметры и переходы блока. Допустимые поля и их значения определяет схема типа в манифесте.
-
-    WorkflowBlockTypeDto:
-      title: WorkflowBlockTypeDto
-      type: object
-      description: Описание типа блока и схема его параметров.
-      required:
-        - type
-        - description
-        - schema
-      properties:
-        type:
-          type: string
-          description: Тип блока. Это значение указывается в WorkflowBlockDto.type.
-          example: send_message
-        description:
-          type: string
-          description: Назначение блока и его поведение при выполнении.
-        schema:
           type: string
           contentMediaType: application/json
-          description: JSON-строка со схемой Draft 2020-12 для объекта metadata.
-
-    WorkflowBlockCatalogDto:
-      title: WorkflowBlockCatalogDto
-      type: object
-      description: Каталог типов, которые принимает валидатор.
-      required:
-        - blockTypes
-      properties:
-        blockTypes:
-          type: array
-          description: Поддерживаемые типы блоков и их схемы.
-          items:
-            $ref: '#/components/schemas/WorkflowBlockTypeDto'
+          description: JSON-строка с параметрами и переходами блока. Допустимые поля и их значения определяет схема типа в манифесте.
 
   examples:
     workflow-block-catalog-example:
@@ -85,7 +51,7 @@ components:
                   "next": {"$ref": "#/$defs/blockId", "description": "ID следующего блока после успешного шага."}
                 },
                 "required": ["command", "scope", "next"],
-                "additionalProperties": false,
+                "unevaluatedProperties": false,
                 "$defs": {
                   "commandName": {"type": "string", "pattern": "^/[a-z0-9_]{1,32}$"},
                   "blockId": {
@@ -131,7 +97,7 @@ components:
                   },
                   "next": {"$ref": "#/$defs/blockId", "description": "ID следующего блока после успешного шага."}
                 },
-                "additionalProperties": false,
+                "unevaluatedProperties": false,
                 "required": ["next"],
                 "$defs": {
                   "blockId": {
@@ -159,7 +125,7 @@ components:
                   "onCanceled": {"$ref": "#/$defs/blockId", "description": "ID блока после отмены платежа."}
                 },
                 "required": ["paymentId", "onSucceeded", "onCanceled"],
-                "additionalProperties": false,
+                "unevaluatedProperties": false,
                 "$defs": {
                   "textValue": {
                     "oneOf": [
@@ -173,7 +139,7 @@ components:
                       "ref": {"$ref": "#/$defs/readPath"}
                     },
                     "required": ["ref"],
-                    "additionalProperties": false,
+                    "unevaluatedProperties": false,
                     "description": "Объект с единственным полем ref. После чтения пути движок проверяет тип полученного значения."
                   },
                   "readPath": {
@@ -218,7 +184,7 @@ components:
                   },
                   "next": {"$ref": "#/$defs/blockId", "description": "ID следующего блока после успешного шага."}
                 },
-                "additionalProperties": false,
+                "unevaluatedProperties": false,
                 "oneOf": [
                   {
                     "required": ["text"]
@@ -234,7 +200,7 @@ components:
                       "ref": {"$ref": "#/$defs/readPath"}
                     },
                     "required": ["ref"],
-                    "additionalProperties": false,
+                    "unevaluatedProperties": false,
                     "description": "Объект с единственным полем ref. После чтения пути движок проверяет тип полученного значения."
                   },
                   "readPath": {
@@ -251,7 +217,7 @@ components:
                           "command": {"$ref": "#/$defs/commandName"}
                         },
                         "required": ["text", "command"],
-                        "additionalProperties": false
+                        "unevaluatedProperties": false
                       },
                       {
                         "type": "object",
@@ -265,7 +231,7 @@ components:
                           }
                         },
                         "required": ["text", "url"],
-                        "additionalProperties": false
+                        "unevaluatedProperties": false
                       }
                     ]
                   },
@@ -309,7 +275,7 @@ components:
                   "next": {"$ref": "#/$defs/blockId", "description": "ID следующего блока после успешного шага."}
                 },
                 "required": ["ref", "value"],
-                "additionalProperties": false,
+                "unevaluatedProperties": false,
                 "$defs": {
                   "writePath": {
                     "type": "string",
@@ -324,7 +290,7 @@ components:
                       "ref": {"$ref": "#/$defs/readPath"}
                     },
                     "required": ["ref"],
-                    "additionalProperties": false,
+                    "unevaluatedProperties": false,
                     "description": "Объект с единственным полем ref. После чтения пути движок проверяет тип полученного значения."
                   },
                   "readPath": {
@@ -360,7 +326,7 @@ components:
                   "next": {"$ref": "#/$defs/blockId", "description": "ID следующего блока после успешного шага."}
                 },
                 "required": ["ref", "value"],
-                "additionalProperties": false,
+                "unevaluatedProperties": false,
                 "$defs": {
                   "writePath": {
                     "type": "string",
@@ -378,7 +344,7 @@ components:
                       "ref": {"$ref": "#/$defs/readPath"}
                     },
                     "required": ["ref"],
-                    "additionalProperties": false,
+                    "unevaluatedProperties": false,
                     "description": "Объект с единственным полем ref. После чтения пути движок проверяет тип полученного значения."
                   },
                   "readPath": {
@@ -414,7 +380,7 @@ components:
                   "default": {"$ref": "#/$defs/blockId", "description": "ID блока, если все условия дали false."}
                 },
                 "required": ["cases", "default"],
-                "additionalProperties": false,
+                "unevaluatedProperties": false,
                 "$defs": {
                   "branch": {
                     "type": "object",
@@ -428,7 +394,7 @@ components:
                       "next": {"$ref": "#/$defs/blockId"}
                     },
                     "required": ["predicate", "ref", "value", "next"],
-                    "additionalProperties": false,
+                    "unevaluatedProperties": false,
                     "allOf": [
                       {
                         "if": {
@@ -520,7 +486,7 @@ components:
                   "onError": {"$ref": "#/$defs/blockId", "description": "ID блока обработки ошибки шага."}
                 },
                 "required": ["shopId", "secretKey", "amount", "returnUrl"],
-                "additionalProperties": false,
+                "unevaluatedProperties": false,
                 "$defs": {
                   "amount": {
                     "type": "object",
@@ -533,7 +499,7 @@ components:
                       "currency": {"type": "string", "pattern": "^[A-Z]{3}$"}
                     },
                     "required": ["value", "currency"],
-                    "additionalProperties": false
+                    "unevaluatedProperties": false
                   },
                   "blockId": {
                     "type": "string",
@@ -579,7 +545,7 @@ components:
                   "onError": {"$ref": "#/$defs/blockId", "description": "ID блока обработки ошибки шага."}
                 },
                 "required": ["model", "input"],
-                "additionalProperties": false,
+                "unevaluatedProperties": false,
                 "$defs": {
                   "textInput": {
                     "type": "object",
@@ -591,7 +557,7 @@ components:
                         "description": "Непустая строка или объект {ref}, указывающий на строку."
                       }
                     },
-                    "additionalProperties": false
+                    "unevaluatedProperties": false
                   },
                   "textValue": {
                     "oneOf": [
@@ -605,7 +571,7 @@ components:
                       "ref": {"$ref": "#/$defs/readPath"}
                     },
                     "required": ["ref"],
-                    "additionalProperties": false,
+                    "unevaluatedProperties": false,
                     "description": "Объект с единственным полем ref. После чтения пути движок проверяет тип полученного значения."
                   },
                   "readPath": {
@@ -665,7 +631,7 @@ components:
                   "onError": {"$ref": "#/$defs/blockId", "description": "ID блока обработки ошибки шага."}
                 },
                 "required": ["model", "input"],
-                "additionalProperties": false,
+                "unevaluatedProperties": false,
                 "$defs": {
                   "textInput": {
                     "type": "object",
@@ -677,7 +643,7 @@ components:
                         "description": "Непустая строка или объект {ref}, указывающий на строку."
                       }
                     },
-                    "additionalProperties": false
+                    "unevaluatedProperties": false
                   },
                   "textValue": {
                     "oneOf": [
@@ -691,7 +657,7 @@ components:
                       "ref": {"$ref": "#/$defs/readPath"}
                     },
                     "required": ["ref"],
-                    "additionalProperties": false,
+                    "unevaluatedProperties": false,
                     "description": "Объект с единственным полем ref. После чтения пути движок проверяет тип полученного значения."
                   },
                   "readPath": {
@@ -720,7 +686,7 @@ components:
                         ]
                       }
                     },
-                    "additionalProperties": false
+                    "unevaluatedProperties": false
                   },
                   "blockId": {
                     "type": "string",

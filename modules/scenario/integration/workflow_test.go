@@ -54,10 +54,11 @@ func TestWorkflowServices(t *testing.T) {
 		"", nil, nil, 400)
 	call("GET", "/readyz", nil, nil, 200)
 
-	var catalogDTO validatorapi.WorkflowBlockCatalogDto
-	call("GET", "/v1/workflow/block/metadata", nil, &catalogDTO, 200)
-	if len(catalogDTO.BlockTypes) != 10 {
-		t.Fatalf("unexpected catalog: %d types", len(catalogDTO.BlockTypes))
+	var manifest validatorapi.WorkflowManifestDto
+	call("GET", "/v1/workflow/block/metadata", nil, nil, 404)
+	call("GET", "/v1/workflow/block/manifest", nil, &manifest, 200)
+	if len(manifest.BlockTypes) != 10 {
+		t.Fatalf("unexpected catalog: %d types", len(manifest.BlockTypes))
 	}
 	call("POST", "/v1/workflow", map[string]string{"serviceId": otherServiceID}, nil, 404)
 
@@ -122,19 +123,19 @@ func TestWorkflowServices(t *testing.T) {
 	startBody := runapi.StartWorkflowRunRequest{RunId: runID, WorkflowId: voice.WorkflowId, EntryBlockId: "voice.start"}
 	engine := startExecutor(t, dsn)
 	request(t, engine.URL, "GET", "/readyz", "", nil, nil, 200)
-	request(t, engine.URL, "POST", "/api/workflow/runs", ownerID, runapi.StartWorkflowRunRequest{
+	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, runapi.StartWorkflowRunRequest{
 		RunId: paymentRunID, WorkflowId: payment.WorkflowId, EntryBlockId: "start",
 	}, nil, 404)
 	var state runapi.WorkflowRunDto
-	request(t, engine.URL, "POST", "/api/workflow/runs", "", startBody, nil, 404)
-	request(t, engine.URL, "POST", "/api/workflow/runs", otherOwnerID, startBody, nil, 404)
-	request(t, engine.URL, "POST", "/api/workflow/runs", ownerID, startBody, &state, 200)
+	request(t, engine.URL, "POST", "/v1/workflow/run", "", startBody, nil, 404)
+	request(t, engine.URL, "POST", "/v1/workflow/run", otherOwnerID, startBody, nil, 404)
+	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, startBody, &state, 200)
 	if state.Status != "waiting_message" || state.BlockId != "voice.wait_text" || len(state.Messages) != 1 || state.Messages[0].DialogsStatus != "" {
 		t.Fatalf("run did not wait for text: %+v", state)
 	}
 	var updated validatorapi.WorkflowBlockDto
 	call("PUT", voicePath+"/block?blockId=voice.deliver", validatorapi.UpdateWorkflowBlockRequest{
-		Type: "send_message", Metadata: map[string]any{"text": "edited after the run started"},
+		Type: "send_message", Metadata: `{"text":"edited after the run started"}`,
 	}, &updated, 200)
 	if updated.Id != "voice.deliver" {
 		t.Fatalf("wrong updated block: %+v", updated)
@@ -143,7 +144,7 @@ func TestWorkflowServices(t *testing.T) {
 	// The new HTTP server and connection pool recover the run from PostgreSQL.
 	engine.Close()
 	engine = startExecutor(t, dsn)
-	runPath := "/api/workflow/runs/" + runID
+	runPath := "/v1/workflow/run/" + runID
 	request(t, engine.URL, "GET", runPath, "", nil, nil, 404)
 	request(t, engine.URL, "GET", runPath, otherOwnerID, nil, nil, 404)
 	request(t, engine.URL, "POST", runPath+"/events", otherOwnerID,
@@ -168,17 +169,17 @@ func TestWorkflowServices(t *testing.T) {
 		parallel.Go(func() {
 			var completed runapi.WorkflowRunDto
 			request(t, engine.URL, "POST", runPath+"/events", ownerID, event, &completed, 200)
-			media, _ := completed.Results["voice.generate"].(map[string]any)
+			media, _ := decodeObject(t, completed.Results)["voice.generate"].(map[string]any)
 			if completed.Status != "completed" || len(completed.Messages) != 3 ||
-				completed.Messages[2].Media == nil || media["kind"] != "audio" || media["assetId"] == "" {
+				decodeObject(t, completed.Messages[2].Media)["kind"] != "audio" || media["kind"] != "audio" || media["assetId"] == "" {
 				t.Errorf("resumed run did not produce one audio result using the saved graph: %+v", completed)
 			}
 		})
 	}
 	parallel.Wait()
 	state = runapi.WorkflowRunDto{}
-	request(t, engine.URL, "POST", "/api/workflow/runs", ownerID, startBody, &state, 200)
-	if state.Status != "completed" || state.BlockId != "" || state.Input["text"] != event.Text || len(state.Messages) != 3 {
+	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, startBody, &state, 200)
+	if state.Status != "completed" || state.BlockId != "" || decodeObject(t, state.Input)["text"] != event.Text || len(state.Messages) != 3 {
 		t.Fatalf("start retry changed run: %+v", state)
 	}
 
@@ -195,16 +196,16 @@ func TestWorkflowServices(t *testing.T) {
 		block("cancel", "send_message", `{"text":"Отмена"}`),
 	), nil, 204)
 
-	request(t, engine.URL, "POST", "/api/workflow/runs", ownerID, runapi.StartWorkflowRunRequest{
+	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, runapi.StartWorkflowRunRequest{
 		RunId: paymentRunID, WorkflowId: payment.WorkflowId, EntryBlockId: "start",
 	}, &state, 200)
-	invoice, _ := state.Results["invoice"].(map[string]any)
+	invoice, _ := decodeObject(t, state.Results)["invoice"].(map[string]any)
 	paymentID, _ := invoice["paymentId"].(string)
 	if state.Status != "waiting_payment" || paymentID == "" {
 		t.Fatalf("did not wait for payment: %+v", state)
 	}
 
-	paymentEvents := "/api/workflow/runs/" + paymentRunID + "/events"
+	paymentEvents := "/v1/workflow/run/" + paymentRunID + "/events"
 	request(t, engine.URL, "POST", paymentEvents, ownerID, runapi.WorkflowRunEventRequest{
 		EventId: uuid.NewString(), PaymentId: "incorrect", PaymentStatus: "succeeded",
 	}, nil, 409)
@@ -212,32 +213,32 @@ func TestWorkflowServices(t *testing.T) {
 		EventId: uuid.NewString(), PaymentId: paymentID, PaymentStatus: "succeeded",
 	}, &state, 200)
 	state = runapi.WorkflowRunDto{}
-	request(t, engine.URL, "GET", "/api/workflow/runs/"+paymentRunID, ownerID, nil, &state, 200)
-	media, _ := state.Results["video"].(map[string]any)
-	if state.Status != "completed" || state.State["balance"] != float64(3) || media["kind"] != "video" {
+	request(t, engine.URL, "GET", "/v1/workflow/run/"+paymentRunID, ownerID, nil, &state, 200)
+	media, _ := decodeObject(t, state.Results)["video"].(map[string]any)
+	if state.Status != "completed" || decodeObject(t, state.State)["balance"] != float64(3) || media["kind"] != "video" {
 		t.Fatalf("unexpected paid run: %+v", state)
 	}
 
 	var canceled runapi.WorkflowRunDto
-	request(t, engine.URL, "POST", "/api/workflow/runs", ownerID, runapi.StartWorkflowRunRequest{
+	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, runapi.StartWorkflowRunRequest{
 		RunId: canceledRunID, WorkflowId: payment.WorkflowId, EntryBlockId: "start",
 	}, &canceled, 200)
-	canceledInvoice, _ := canceled.Results["invoice"].(map[string]any)
+	canceledInvoice, _ := decodeObject(t, canceled.Results)["invoice"].(map[string]any)
 	canceledPaymentID, _ := canceledInvoice["paymentId"].(string)
-	request(t, engine.URL, "POST", "/api/workflow/runs/"+canceledRunID+"/events", ownerID, runapi.WorkflowRunEventRequest{
+	request(t, engine.URL, "POST", "/v1/workflow/run/"+canceledRunID+"/events", ownerID, runapi.WorkflowRunEventRequest{
 		EventId: uuid.NewString(), PaymentId: canceledPaymentID, PaymentStatus: "canceled",
 	}, &canceled, 200)
-	if canceled.Status != "completed" || len(canceled.State) != 0 || len(canceled.Messages) != 1 ||
+	if canceled.Status != "completed" || len(decodeObject(t, canceled.State)) != 0 || len(canceled.Messages) != 1 ||
 		canceled.Messages[0].Text != "Отмена" {
 		t.Fatalf("unexpected canceled run: %+v", canceled)
 	}
 
 	transferStart := runapi.StartWorkflowRunRequest{RunId: transferRunID, WorkflowId: voice.WorkflowId, EntryBlockId: "voice.start"}
-	request(t, engine.URL, "POST", "/api/workflow/runs", ownerID, transferStart, nil, 200)
+	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, transferStart, nil, 200)
 	call("DELETE", "/v1/workflow?workflowId="+voice.WorkflowId, nil, nil, 200)
 	call("GET", voicePath, nil, nil, 404)
 	validatorServer.Close()
-	request(t, engine.URL, "POST", "/api/workflow/runs", ownerID, runapi.StartWorkflowRunRequest{
+	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, runapi.StartWorkflowRunRequest{
 		RunId: uuid.NewString(), WorkflowId: voice.WorkflowId, EntryBlockId: "voice.start",
 	}, nil, 404)
 	request(t, engine.URL, "GET", runPath, ownerID, nil, &state, 200)
@@ -246,14 +247,14 @@ func TestWorkflowServices(t *testing.T) {
 	}
 
 	var offlineRun runapi.WorkflowRunDto
-	request(t, engine.URL, "POST", "/api/workflow/runs", ownerID, runapi.StartWorkflowRunRequest{
+	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, runapi.StartWorkflowRunRequest{
 		RunId: offlineRunID, WorkflowId: payment.WorkflowId, EntryBlockId: "start",
 	}, &offlineRun, 200)
 	if offlineRun.Status != "waiting_payment" {
 		t.Fatalf("run did not start with the validator offline: %+v", offlineRun)
 	}
 
-	transferPath := "/api/workflow/runs/" + transferRunID
+	transferPath := "/v1/workflow/run/" + transferRunID
 	request(t, engine.URL, "GET", transferPath, otherOwnerID, nil, nil, 404)
 	if _, err := db.Exec(ctx, "UPDATE owners.services SET owner_id = $1 WHERE id = $2", otherOwnerID, serviceID); err != nil {
 		t.Fatal(err)
@@ -266,7 +267,7 @@ func TestWorkflowServices(t *testing.T) {
 	answer := runapi.WorkflowRunEventRequest{EventId: uuid.NewString(), Text: "После передачи сервиса"}
 	request(t, engine.URL, "GET", transferPath, ownerID, nil, nil, 404)
 	request(t, engine.URL, "POST", transferPath+"/events", ownerID, answer, nil, 404)
-	request(t, engine.URL, "POST", "/api/workflow/runs", otherOwnerID, transferStart, &state, 200)
+	request(t, engine.URL, "POST", "/v1/workflow/run", otherOwnerID, transferStart, &state, 200)
 	if state.Status != "waiting_message" {
 		t.Fatalf("transfer changed the pending run: %+v", state)
 	}
@@ -335,11 +336,16 @@ func graphBatch(blocks ...validatorapi.WorkflowBlockDto) validatorapi.UpsertWork
 }
 
 func block(id, kind, metadata string) validatorapi.WorkflowBlockDto {
-	var params map[string]any
-	if err := json.Unmarshal([]byte(metadata), &params); err != nil {
-		panic(err)
+	return validatorapi.WorkflowBlockDto{Id: id, Type: kind, Metadata: metadata}
+}
+
+func decodeObject(t *testing.T, text string) map[string]any {
+	t.Helper()
+	var object map[string]any
+	if err := json.Unmarshal([]byte(text), &object); err != nil {
+		t.Fatal(err)
 	}
-	return validatorapi.WorkflowBlockDto{Id: id, Type: kind, Metadata: params}
+	return object
 }
 
 func request(t *testing.T, base, method, path, userID string, body, result any, status int) {

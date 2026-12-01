@@ -154,7 +154,7 @@ func TestWorkflowDialogMessages(t *testing.T) {
 	}
 	stranger := start
 	stranger.ClientId = uuid.NewString()
-	request(t, engine.URL, "POST", "/api/workflow/runs", ownerID, stranger, nil, 404)
+	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, stranger, nil, 404)
 
 	expectReply := func(wantText string) string {
 		t.Helper()
@@ -208,20 +208,20 @@ func TestWorkflowDialogMessages(t *testing.T) {
 		t.Fatal("no attempt to send greeting")
 	}
 	var greeting runapi.WorkflowRunDto
-	request(t, engine.URL, "GET", "/api/workflow/messages/"+greetingID+"/run", ownerID, nil, &greeting, 200)
+	request(t, engine.URL, "GET", "/v1/workflow/run/by-message/"+greetingID, ownerID, nil, &greeting, 200)
 	if len(greeting.Messages) != 1 || greeting.Messages[0].DialogsStatus != runapi.PENDING {
 		t.Fatalf("the engine reported the reply as confirmed before receiving HTTP 201: %+v", greeting.Messages)
 	}
 	allowRetry.Store(true)
 	greetingReply := expectReply("Принято")
-	if greeting.Status != "completed" || greeting.Input["greeting"] != "Свободный текст" {
+	if greeting.Status != "completed" || decodeObject(t, greeting.Input)["greeting"] != "Свободный текст" {
 		t.Fatalf("free text did not execute its registered entry: %+v", greeting)
 	}
-	request(t, engine.URL, "POST", "/api/workflow/runs", ownerID, start, nil, 200)
-	request(t, engine.URL, "POST", "/api/workflow/runs", ownerID, start, nil, 200)
+	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, start, nil, 200)
+	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, start, nil, 200)
 	entryMessage := postInbound("/start")
 	firstReply := expectReply("Начинаем")
-	lookup := "/api/workflow/messages/" + entryMessage + "/run"
+	lookup := "/v1/workflow/run/by-message/" + entryMessage
 	request(t, engine.URL, "GET", lookup, otherOwner, nil, nil, 404)
 	var initial runapi.WorkflowRunDto
 	request(t, engine.URL, "GET", lookup, ownerID, nil, &initial, 200)
@@ -257,9 +257,9 @@ func TestWorkflowDialogMessages(t *testing.T) {
 	}
 
 	var state runapi.WorkflowRunDto
-	request(t, engine.URL, "GET", "/api/workflow/runs/"+runID, ownerID, nil, &state, 200)
-	if state.Status != "completed" || state.Input["first"] != "Первое сообщение" ||
-		state.Input["second"] != "Второе сообщение" || len(state.Messages) != 5 {
+	request(t, engine.URL, "GET", "/v1/workflow/run/"+runID, ownerID, nil, &state, 200)
+	if state.Status != "completed" || decodeObject(t, state.Input)["first"] != "Первое сообщение" ||
+		decodeObject(t, state.Input)["second"] != "Второе сообщение" || len(state.Messages) != 5 {
 		t.Fatalf("unexpected run after messages: %+v", state)
 	}
 	for _, reply := range state.Messages {
@@ -271,7 +271,7 @@ func TestWorkflowDialogMessages(t *testing.T) {
 		t.Helper()
 		for {
 			var run runapi.WorkflowRunDto
-			request(t, engine.URL, "GET", "/api/workflow/runs/"+runID, ownerID, nil, &run, 200)
+			request(t, engine.URL, "GET", "/v1/workflow/run/"+runID, ownerID, nil, &run, 200)
 			if len(run.Messages) == 1 && run.Messages[0].DialogsStatus == want {
 				return
 			}
@@ -285,13 +285,13 @@ func TestWorkflowDialogMessages(t *testing.T) {
 	waitForStatus(greeting.RunId, runapi.ACCEPTED)
 	for _, msgID := range incomingIDs {
 		var linked runapi.WorkflowRunDto
-		request(t, engine.URL, "GET", "/api/workflow/messages/"+msgID+"/run", ownerID, nil, &linked, 200)
+		request(t, engine.URL, "GET", "/v1/workflow/run/by-message/"+msgID, ownerID, nil, &linked, 200)
 		if linked.RunId != runID || linked.Status != "completed" {
 			t.Fatalf("message %s linked to unexpected run: %+v", msgID, linked)
 		}
 	}
 	var otherState runapi.WorkflowRunDto
-	request(t, engine.URL, "GET", "/api/workflow/runs/"+otherRunID, ownerID, nil, &otherState, 200)
+	request(t, engine.URL, "GET", "/v1/workflow/run/"+otherRunID, ownerID, nil, &otherState, 200)
 	if otherState.Status != "waiting_message" || otherState.BlockId != "other" {
 		t.Fatalf("lower priority run received the message: %+v", otherState)
 	}
@@ -326,12 +326,12 @@ func TestWorkflowDialogMessages(t *testing.T) {
 	rejected.RunId, rejected.EntryBlockId = uuid.NewString(), "start"
 	rejectNext.Store(true)
 	var pending runapi.WorkflowRunDto
-	request(t, engine.URL, "POST", "/api/workflow/runs", ownerID, rejected, &pending, 200)
+	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, rejected, &pending, 200)
 	if len(pending.Messages) != 1 || pending.Messages[0].DialogsStatus != runapi.PENDING {
 		t.Fatalf("new dialog reply was not queued: %+v", pending.Messages)
 	}
 	waitForStatus(rejected.RunId, runapi.REJECTED)
-	request(t, engine.URL, "GET", "/api/workflow/runs/"+rejected.RunId, otherOwner, nil, nil, 404)
+	request(t, engine.URL, "GET", "/v1/workflow/run/"+rejected.RunId, otherOwner, nil, nil, 404)
 	t.Run("out of order notifications", func(t *testing.T) {
 		otherDialog, otherClient := seedDialog(t, ctx, db, otherService)
 		older, newer := uuid.NewString(), uuid.NewString()

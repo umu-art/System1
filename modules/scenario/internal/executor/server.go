@@ -39,8 +39,9 @@ func NewServer(db *pgxpool.Pool, env string, messaging *Messaging) *echo.Echo {
 		CROSS JOIN workflow.outbound_messages o
 		WHERE false`)
 	workflowhttp.SetTemporaryUserID(e, func(path string) bool {
-		return path == "/api/workflow/runs" || strings.HasPrefix(path, "/api/workflow/runs/") ||
-			strings.HasPrefix(path, "/api/workflow/messages/")
+		const prefix = "/v1/workflow/run"
+		return path == prefix || (strings.HasPrefix(path, prefix+"/") &&
+			path != prefix+"/info" && path != prefix+"/validate")
 	})
 	handlers.RouteWorkflowAPI(e, &handler{db: db, messaging: messaging, env: env})
 	return e
@@ -86,7 +87,7 @@ func (h *handler) StartWorkflowRun(c echo.Context) error {
 	if current.WorkflowID != workflowID || current.EntryBlock != body.EntryBlockId || current.Recipient != recipient {
 		return echo.NewHTTPError(http.StatusConflict, "runId is already used with different start parameters")
 	}
-	return c.JSON(http.StatusOK, current.view())
+	return writeRun(c, current)
 }
 
 func readParticipant(dialogID, clientID string) (participant, error) {
@@ -195,7 +196,7 @@ func (h *handler) GetWorkflowRun(c echo.Context) error {
 	if err != nil {
 		return runError(err)
 	}
-	return c.JSON(http.StatusOK, current.view())
+	return writeRun(c, current)
 }
 
 func (h *handler) GetMessageWorkflowRun(c echo.Context) error {
@@ -212,7 +213,7 @@ func (h *handler) GetMessageWorkflowRun(c echo.Context) error {
 	if err != nil {
 		return runError(err)
 	}
-	return c.JSON(http.StatusOK, current.view())
+	return writeRun(c, current)
 }
 
 func (h *handler) AcceptWorkflowRunEvent(c echo.Context) error {
@@ -268,7 +269,7 @@ func (h *handler) AcceptWorkflowRunEvent(c echo.Context) error {
 	if err != nil {
 		return runError(err)
 	}
-	return c.JSON(http.StatusOK, current.view())
+	return writeRun(c, current)
 }
 
 type rowQuerier interface {
@@ -334,4 +335,26 @@ func runError(err error) error {
 		return echo.NewHTTPError(http.StatusNotFound, "Run not found")
 	}
 	return err
+}
+
+func writeRun(c echo.Context, r *run) error {
+	input, err := json.Marshal(r.Variables.Input)
+	if err != nil {
+		return err
+	}
+	state, err := json.Marshal(r.Variables.State)
+	if err != nil {
+		return err
+	}
+	results, err := json.Marshal(r.Data.Results)
+	if err != nil {
+		return err
+	}
+	messages := make([]models.WorkflowRunMessage, 0, len(r.Data.Messages))
+	for _, m := range r.Data.Messages {
+		messages = append(messages, models.WorkflowRunMessage{BlockId: m.BlockId, Text: m.Text,
+			Media: string(m.Media), Buttons: string(m.Buttons), DialogsStatus: m.DialogsStatus})
+	}
+	return c.JSON(http.StatusOK, models.WorkflowRunDto{RunId: r.ID, WorkflowId: r.WorkflowID, Status: r.Status,
+		BlockId: r.BlockID, Error: r.Data.Error, Input: string(input), State: string(state), Results: string(results), Messages: messages})
 }

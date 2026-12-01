@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
-	"reflect"
 	"syscall"
 	"time"
 
@@ -133,15 +132,10 @@ func ServeContext(ctx context.Context, e *echo.Echo) error {
 
 func ReadJSON(c echo.Context, destination any) error {
 	decoder := json.NewDecoder(c.Request().Body)
-	decoder.UseNumber()
 	if err := decoder.Decode(destination); err != nil {
 		var httpErr *echo.HTTPError
 		if errors.As(err, &httpErr) {
 			return err
-		}
-		var fieldErr *json.UnmarshalTypeError
-		if errors.As(err, &fieldErr) && fieldErr.Type.Kind() == reflect.Map && fieldErr.Field != "" {
-			return echo.NewHTTPError(http.StatusBadRequest, "Expected a JSON object in "+fieldErr.Field)
 		}
 		return echo.NewHTTPError(http.StatusBadRequest, "Invalid JSON request")
 	}

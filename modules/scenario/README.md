@@ -1,6 +1,6 @@
 # Сервисы сценариев
 
-Клиент, в том числе копилот, может получить каталог типов через `GET /v1/workflow/manifest` и опубликовать готовый граф через `PUT /v1/workflow/{workflowId}/graph?userId=…`. Тело запроса содержит `serviceId` и массив `blocks`. Валидатор проверяет `blocks[].metadata` как JSON-объект по схеме выбранного типа и одной транзакцией создаёт или заменяет граф в `workflow_validator.workflows` и `workflow_validator.blocks`. Контракты и схемы полей лежат в [api/src](../../api/src).
+Клиент, в том числе копилот, может получить каталог типов через `GET /v1/workflow/block/manifest` и опубликовать готовый граф через `PUT /v1/workflow/{workflowId}/graph?userId=…`. Тело запроса содержит `serviceId` и массив `blocks`. Поля `blocks[].metadata` в запросе и `blockTypes[].schema` в манифесте содержат JSON в строке. Валидатор разбирает строку параметров, проверяет объект по схеме выбранного типа и одной транзакцией создаёт или заменяет граф в `workflow_validator.workflows` и `workflow_validator.blocks`. Контракты и схемы полей лежат в [api/src](../../api/src).
 
 `s1-workflow-engine` читает определение непосредственно из PostgreSQL. При старте он сохраняет снимок графа и `service_id` в `workflow.runs`. Уже открытый запуск продолжает работать по снимку после редактирования или удаления определения. Чтение запуска и обработка ручного события проверяют текущего владельца сервиса в `owners.services`. Временный параметр `userId` нужен до появления аутентификации. Управление графами и запусками доступно внутри кластера.
 
@@ -11,7 +11,7 @@
 3. Исполнитель записывает новое состояние, связь `workflow.inbound_messages.run_id` и исходящие тексты в `workflow.outbound_messages` одной транзакцией. Затем подтверждает вход через `POST /api/dialogs/message/processed`. При повторной доставке уже обработанного ID исполнитель может повторить подтверждение. Если процесс остановился или потерял ответ `take` до сохранения состояния, повторный `take` возвращает 409. Для такого зависшего входа потребуется разбор на стороне диалогов.
 4. Исполнитель отправляет текст через `POST /api/dialogs/message` с `direction=outbound`. `s1-dialogs` публикует ответ для `s1-channels-gateway` в `s1.dialogs.outbound`. После временного сбоя исполнитель повторяет отправку. Если ответ HTTP потерян после сохранения сообщения, повтор может создать дубликат. Поле `messages[].dialogsStatus` показывает `pending`, `accepted` или `rejected`. `accepted` означает, что `s1-dialogs` вернул HTTP 201 при сохранении текста. Публикация в RabbitMQ проверяется отдельно. Фактическое получение проверяется в канале клиента.
 
-В личном диалоге поддерживается текст. Кнопки сохраняются в представлении запуска. Отправка сообщения без текста завершает диалоговый запуск ошибкой. Для создания счёта и генерации аудио или видео исполнитель переходит по `onError`, если в графе задан такой переход. Иначе запуск завершается ошибкой. Для ручного прогона есть `POST /api/workflow/runs` с `runId`, `workflowId` и `entryBlockId`, затем `POST /api/workflow/runs/{runId}/events` с новым `eventId`. Без привязки к диалогу результаты сообщений доступны в `messages`, оплата и генерация симулируются. Состояние возвращает `GET /api/workflow/runs/{runId}?userId=…`. Пример графа для ручного прогона находится в [workflow.example.json](../../docs/workflow/workflow.example.json).
+В личном диалоге поддерживается текст. Кнопки сохраняются в представлении запуска. Отправка сообщения без текста завершает диалоговый запуск ошибкой. Для создания счёта и генерации аудио или видео исполнитель переходит по `onError`, если в графе задан такой переход. Иначе запуск завершается ошибкой. Для ручного прогона есть `POST /v1/workflow/run` с `runId`, `workflowId` и `entryBlockId`, затем `POST /v1/workflow/run/{runId}/events` с новым `eventId`. Без привязки к диалогу результаты сообщений доступны в `messages`, оплата и генерация симулируются. Поля запуска `input`, `state` и `results` содержат JSON-объекты в строках. Опциональные `messages[].media` и `messages[].buttons` содержат соответственно объект и массив в строке. Состояние возвращает `GET /v1/workflow/run/{runId}?userId=…`. Пример графа для ручного прогона находится в [workflow.example.json](../../docs/workflow/workflow.example.json).
 
 ## Локальная сквозная проверка
 
@@ -43,12 +43,12 @@ kubectl -n system1-stage get deploy s1-workflow-engine s1-workflow-validator s1-
 kubectl -n system1-stage get deploy -l app=s1-workflow
 kubectl -n system1-stage rollout status deploy/s1-workflow-engine --timeout=120s
 kubectl -n system1-stage auth can-i create pods/portforward
-curl -fsS https://stage.system1.pro/api/workflow/info | jq -e '.service == "s1-workflow-engine" and .env == "stage"'
+curl -fsS https://stage.system1.pro/v1/workflow/run/info | jq -e '.service == "s1-workflow-engine" and .env == "stage"'
 ```
 
 Если Pod остался в `CreateContainerConfigError`, выполните `kubectl -n system1-stage describe pod -l app=s1-workflow-engine`. При отсутствующем ключе в секции `Events` указаны его имя и Secret. Исправьте значение в источнике External Secrets и дождитесь синхронизации.
 
-Старый Deployment должен отсутствовать или иметь ноль работающих реплик. Внешний `/api/workflow/info` подтверждает имя и окружение. Внутренние API для проверки графа и запуска доступны через Service на порту 80, который направляет запросы на порт 8080 контейнера.
+Старый Deployment должен отсутствовать или иметь ноль работающих реплик. Внешний `/v1/workflow/run/info` подтверждает имя и окружение. Внутренние API для проверки графа и запуска доступны через Service на порту 80, который направляет запросы на порт 8080 контейнера.
 
 ## Проверка двух сообщений через curl на stage
 
@@ -75,15 +75,15 @@ COMMAND=/smoke_$TAG
 PROMPT="Smoke $TAG — введите имя"
 DONE="Smoke $TAG — готово"
 
-curl -fsS "$V/v1/workflow/manifest?userId=$OWNER_ID" |
-  jq -e '.blockTypes | any(.type=="command" and (.schema | type)=="object")'
+curl -fsS "$V/v1/workflow/block/manifest?userId=$OWNER_ID" |
+  jq -e '.blockTypes | any(.type=="command" and (.schema | fromjson | type)=="object")'
 
 jq -n --arg s "$SERVICE_ID" --arg cmd "$COMMAND" --arg ask "$PROMPT" --arg done "$DONE" \
   '{serviceId:$s, blocks:[
     {id:"start",type:"command",metadata:{command:$cmd,scope:"entry",next:"ask"}},
     {id:"ask",type:"send_message",metadata:{text:$ask,next:"name"}},
     {id:"name",type:"wait_message",metadata:{saveAs:"name",next:"done"}},
-    {id:"done",type:"send_message",metadata:{text:$done}}]}' |
+    {id:"done",type:"send_message",metadata:{text:$done}}]} | .blocks |= map(.metadata |= tojson)' |
   curl -fsS -X PUT "$V/v1/workflow/$WF/graph?userId=$OWNER_ID" \
     -H 'Content-Type: application/json' --data-binary @- |
   jq -e --arg wf "$WF" --arg s "$SERVICE_ID" '.workflowId==$wf and .serviceId==$s'
@@ -105,7 +105,7 @@ lookup() {
   local id=$1 deadline=$((SECONDS + 45)) code
   while (( SECONDS < deadline )); do
     code=$(curl -sS --max-time 5 -o "$response" -w '%{http_code}' \
-      "$E/api/workflow/messages/$id/run?userId=$OWNER_ID") || return 1
+      "$E/v1/workflow/run/by-message/$id?userId=$OWNER_ID") || return 1
     case "$code" in
       200) cat "$response"; return ;;
       404) sleep 1 ;;
@@ -128,11 +128,11 @@ printf 'workflow=%s firstMessage=%s run=%s\n' "$WF" "$FIRST" "$RUN"
 SECOND=$(incoming 'Саша' "$WF-name")
 FINISHED=$(lookup "$SECOND")
 jq -e --arg run "$RUN" --arg wf "$WF" \
-  '.workflowId==$wf and .runId==$run and .status=="completed" and .input.name=="Саша"' <<<"$FINISHED"
+  '.workflowId==$wf and .runId==$run and .status=="completed" and (.input | fromjson | .name)=="Саша"' <<<"$FINISHED"
 
 deadline=$((SECONDS + 45))
 while :; do
-  curl -fsS --max-time 5 "$E/api/workflow/runs/$RUN?userId=$OWNER_ID" -o "$response"
+  curl -fsS --max-time 5 "$E/v1/workflow/run/$RUN?userId=$OWNER_ID" -o "$response"
   if jq -e --arg ask "$PROMPT" --arg done "$DONE" \
     '([.messages[].text]==[$ask,$done]) and all(.messages[]; .dialogsStatus=="accepted")' "$response" >/dev/null; then
     break

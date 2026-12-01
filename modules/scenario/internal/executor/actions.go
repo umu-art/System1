@@ -1,6 +1,7 @@
 package executor
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -9,8 +10,6 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-
-	"s1_workflow_engine_api/models"
 )
 
 func (r *run) writeVariable(kind, path string, value any) error {
@@ -66,8 +65,8 @@ func (r *run) writeVariable(kind, path string, value any) error {
 	return nil
 }
 
-func (r *run) message(p parameters, eventText string) (models.WorkflowRunMessage, error) {
-	message := models.WorkflowRunMessage{BlockId: r.BlockID}
+func (r *run) message(p parameters, eventText string) (storedMessage, error) {
+	message := storedMessage{BlockId: r.BlockID}
 	if p.Text != "" {
 		message.Text = p.Text
 	} else {
@@ -79,7 +78,10 @@ func (r *run) message(p parameters, eventText string) (models.WorkflowRunMessage
 		if !ok || media["kind"] == nil {
 			return message, errors.New("send_message media reference must resolve to a media object")
 		}
-		message.Media = media
+		message.Media, err = json.Marshal(media)
+		if err != nil {
+			return message, err
+		}
 	}
 
 	if len(p.Buttons) != 0 {
@@ -103,7 +105,11 @@ func (r *run) message(p parameters, eventText string) (models.WorkflowRunMessage
 			}
 			buttons = append(buttons, button)
 		}
-		message.Buttons = buttons
+		encoded, err := json.Marshal(buttons)
+		if err != nil {
+			return message, err
+		}
+		message.Buttons = encoded
 	}
 	return message, nil
 }

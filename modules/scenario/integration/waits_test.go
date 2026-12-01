@@ -50,14 +50,14 @@ func TestWorkflowPersistentWaitAndConcurrentPayments(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	request(t, engine.URL, "POST", "/api/workflow/runs", ownerID, runapi.StartWorkflowRunRequest{
+	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, runapi.StartWorkflowRunRequest{
 		RunId: runID, WorkflowId: workflow.WorkflowId, EntryBlockId: "collect",
 	}, nil, 200)
 	// В старых запусках точка ожидания хранится только в current_block_id.
 	if _, err := db.Exec(ctx, "UPDATE workflow.runs SET state = state - 'waits' WHERE id = $1", runID); err != nil {
 		t.Fatal(err)
 	}
-	events := "/api/workflow/runs/" + runID + "/events"
+	events := "/v1/workflow/run/" + runID + "/events"
 	for _, payment := range []string{"invoice-1", "invoice-2"} {
 		var state runapi.WorkflowRunDto
 		request(t, engine.URL, "POST", events, ownerID, runapi.WorkflowRunEventRequest{

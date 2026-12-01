@@ -17,7 +17,7 @@ func TestCatalogExamples(t *testing.T) {
 	}
 	e := NewServer(nil, catalog)
 	rec := httptest.NewRecorder()
-	e.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/workflow/manifest", nil))
+	e.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/workflow/block/manifest", nil))
 	var manifest models.WorkflowManifestDto
 	if rec.Code != 200 {
 		t.Fatalf("manifest returned HTTP %d: %s", rec.Code, rec.Body.String())
@@ -30,10 +30,14 @@ func TestCatalogExamples(t *testing.T) {
 	}
 	for _, entry := range manifest.BlockTypes {
 		t.Run(entry.Type, func(t *testing.T) {
-			if entry.Description == "" || entry.Schema["properties"] == nil {
+			var schema map[string]any
+			if err := json.Unmarshal([]byte(entry.Schema), &schema); err != nil {
+				t.Fatal(err)
+			}
+			if entry.Description == "" || schema["properties"] == nil {
 				t.Fatal("manifest is missing the block description or fields")
 			}
-			examples, ok := entry.Schema["examples"].([]any)
+			examples, ok := schema["examples"].([]any)
 			if !ok || len(examples) == 0 {
 				t.Fatal("manifest is missing block examples")
 			}
@@ -42,7 +46,11 @@ func TestCatalogExamples(t *testing.T) {
 				if !ok {
 					t.Fatalf("expected metadata object, got %T", sample)
 				}
-				if err := catalog.validate(models.WorkflowBlockDto{Id: "test", Type: entry.Type, Metadata: object}); err != nil {
+				encoded, err := json.Marshal(object)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := catalog.validate(models.WorkflowBlockDto{Id: "test", Type: entry.Type, Metadata: string(encoded)}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -61,10 +69,12 @@ func TestRejectsInvalidMetadata(t *testing.T) {
 		status   int
 		contains string
 	}{
-		{`"{\"text\":\"hi\"}"`, 400, "JSON object"},
-		{`null`, 422, "metadata object"},
-		{`{"text":100}`, 422, "text"},
-		{`{"unknown":true}`, 422, "metadata"},
+		{`{"text":"hi"}`, 400, "Invalid JSON request"},
+		{`null`, 422, "invalid JSON"},
+		{`"{"`, 422, "invalid JSON"},
+		{`"{} {}"`, 422, "invalid JSON"},
+		{`"{\"text\":100}"`, 422, "text"},
+		{`"{\"unknown\":true}"`, 422, "metadata"},
 	} {
 		t.Run(test.metadata, func(t *testing.T) {
 			body := `{"serviceId":"00000000-0000-0000-0000-000000000001","blocks":[{"id":"send","type":"send_message","metadata":` + test.metadata + `}]}`

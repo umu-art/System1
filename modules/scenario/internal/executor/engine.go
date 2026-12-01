@@ -62,7 +62,7 @@ type runState struct {
 	PaymentID string                                    `json:"paymentId,omitempty"`
 	Steps     int                                       `json:"steps"`
 	Results   map[string]any                            `json:"results"`
-	Messages  []models.WorkflowRunMessage               `json:"messages"`
+	Messages  []storedMessage                           `json:"messages"`
 	Events    map[string]models.WorkflowRunEventRequest `json:"events"`
 }
 
@@ -105,18 +105,19 @@ func newRun(id, workflowID, entry string, snapshot graph) *run {
 		ID: id, WorkflowID: workflowID, EntryBlock: entry, Graph: snapshot,
 		BlockID: entry, Variables: runVariables{Input: map[string]any{}, State: map[string]any{}},
 		Data: runState{
-			Results: map[string]any{}, Messages: []models.WorkflowRunMessage{},
+			Results: map[string]any{}, Messages: []storedMessage{},
 			Events: map[string]models.WorkflowRunEventRequest{},
 		},
 	}
 }
 
-func (r *run) view() models.WorkflowRunDto {
-	return models.WorkflowRunDto{
-		RunId: r.ID, WorkflowId: r.WorkflowID, Status: r.Status, BlockId: r.BlockID,
-		Error: r.Data.Error, Input: r.Variables.Input, State: r.Variables.State, Results: r.Data.Results,
-		Messages: r.Data.Messages,
-	}
+// Keep the persisted snapshot format independent of the public JSON-string fields.
+type storedMessage struct {
+	BlockId       string                       `json:"blockId"`
+	Text          string                       `json:"text,omitempty"`
+	Media         json.RawMessage              `json:"media,omitempty"`
+	Buttons       json.RawMessage              `json:"buttons,omitempty"`
+	DialogsStatus models.WorkflowDialogsStatus `json:"dialogsStatus,omitempty"`
 }
 
 func (r *run) advance(eventText string) {
@@ -254,7 +255,7 @@ func (r *run) execute(id, kind string, p parameters, eventText string) (string, 
 	return next, nil
 }
 
-func (r *run) addMessage(message models.WorkflowRunMessage) {
+func (r *run) addMessage(message storedMessage) {
 	if r.Recipient.DialogID != "" {
 		message.DialogsStatus = models.PENDING
 	}

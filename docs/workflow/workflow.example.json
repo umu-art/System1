@@ -3,93 +3,42 @@
     {
       "id": "voice.start",
       "type": "command",
-      "metadata": {
-        "command": "/voice",
-        "scope": "entry",
-        "next": "voice.prompt"
-      }
+      "metadata": "{\"command\": \"/voice\", \"scope\": \"entry\", \"next\": \"voice.prompt\"}"
     },
     {
       "id": "voice.prompt",
       "type": "send_message",
-      "metadata": {
-        "text": "Пришлите текст для озвучки. Подойдёт от 5 до 200 символов.",
-        "next": "voice.wait_text"
-      }
+      "metadata": "{\"text\": \"Пришлите текст для озвучки. Подойдёт от 5 до 200 символов.\", \"next\": \"voice.wait_text\"}"
     },
     {
       "id": "voice.wait_text",
       "type": "wait_message",
-      "metadata": {
-        "saveAs": "text",
-        "priority": 10,
-        "resetAfterReceive": true,
-        "next": "voice.check_length"
-      }
+      "metadata": "{\"saveAs\": \"text\", \"priority\": 10, \"resetAfterReceive\": true, \"next\": \"voice.check_length\"}"
     },
     {
       "id": "voice.check_length",
       "type": "condition",
-      "metadata": {
-        "cases": [
-          {
-            "predicate": "lt",
-            "ref": "input.text",
-            "transform": "length",
-            "value": 5,
-            "next": "voice.retry"
-          },
-          {
-            "predicate": "gt",
-            "ref": "input.text",
-            "transform": "length",
-            "value": 200,
-            "next": "voice.retry"
-          }
-        ],
-        "default": "voice.generate"
-      }
+      "metadata": "{\"cases\": [{\"predicate\": \"lt\", \"ref\": \"input.text\", \"transform\": \"length\", \"value\": 5, \"next\": \"voice.retry\"}, {\"predicate\": \"gt\", \"ref\": \"input.text\", \"transform\": \"length\", \"value\": 200, \"next\": \"voice.retry\"}], \"default\": \"voice.generate\"}"
     },
     {
       "id": "voice.retry",
       "type": "send_message",
-      "metadata": {
-        "text": "Длина текста должна быть от 5 до 200 символов. Пришлите другой текст.",
-        "next": "voice.wait_text"
-      }
+      "metadata": "{\"text\": \"Длина текста должна быть от 5 до 200 символов. Пришлите другой текст.\", \"next\": \"voice.wait_text\"}"
     },
     {
       "id": "voice.generate",
       "type": "generate_audio",
-      "metadata": {
-        "model": "tts-example",
-        "input": [
-          {
-            "type": "text",
-            "value": {
-              "ref": "voice.wait_text.result.text"
-            }
-          }
-        ],
-        "next": "voice.deliver",
-        "onError": "voice.failed"
-      }
+      "metadata": "{\"model\": \"tts-example\", \"input\": [{\"type\": \"text\", \"value\": {\"ref\": \"voice.wait_text.result.text\"}}], \"next\": \"voice.deliver\", \"onError\": \"voice.failed\"}"
     },
     {
       "id": "voice.deliver",
       "type": "send_message",
-      "metadata": {
-        "media": {
-          "ref": "voice.generate.result"
-        }
-      }
+      "metadata": "{\"media\": {\"ref\": \"voice.generate.result\"}}"
     },
     {
       "id": "voice.failed",
       "type": "send_message",
-      "metadata": {
-        "text": "Озвучить текст не удалось. Чтобы попробовать ещё раз, отправьте /voice."
-      }
+      "metadata": "{\"text\": \"Озвучить текст не удалось. Чтобы попробовать ещё раз, отправьте /voice.\"}"
     }
   ]
 }

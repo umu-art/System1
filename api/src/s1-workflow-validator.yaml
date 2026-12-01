@@ -199,8 +199,8 @@ paths:
         Передайте блоки целиком. У каждого блока в батче должен быть свой `id`.
         Блок с новым `id` добавляется, а блок с существующим `id` целиком заменяет сохранённый.
 
-        Валидатор находит `type` в манифесте (`GET /v1/workflow/manifest`) и проверяет
-        объект `metadata` по схеме этого типа.
+        Валидатор находит `type` в манифесте (`GET /v1/workflow/block/manifest`) и проверяет
+        JSON из строки `metadata` по схеме этого типа.
         Каждый переход в `next`, `onError`, `default`, `cases[*].next`, `onSucceeded` или `onCanceled`
         должен вести к блоку этого воркфлоу.
         Цель может быть уже сохранена или находиться в любом месте того же батча.
@@ -251,11 +251,7 @@ paths:
               example:
                 id: voice.wait_text
                 type: wait_message
-                metadata:
-                  saveAs: "text"
-                  priority: 10
-                  resetAfterReceive: true
-                  next: "voice.check_length"
+                metadata: '{"saveAs":"text","priority":10,"resetAfterReceive":true,"next":"voice.check_length"}'
         '404':
           description: Блок не найден среди доступных блоков указанного воркфлоу.
         '400':
@@ -268,7 +264,7 @@ paths:
       summary: Заменить блок воркфлоу
       description: >-
         Блок выбирается по параметру запроса `blockId`. Передайте новые значения обоих полей — `type` и `metadata`.
-        Валидатор находит `type` в манифесте, проверяет объект `metadata`
+        Валидатор находит `type` в манифесте, проверяет JSON из строки `metadata`
         по схеме этого типа и проверяет переходы к сохранённым блокам этого воркфлоу.
       parameters:
         - $ref: '#/components/parameters/WorkflowBlockId'
@@ -280,11 +276,7 @@ paths:
               $ref: '#/components/schemas/UpdateWorkflowBlockRequest'
             example:
               type: wait_message
-              metadata:
-                saveAs: "text"
-                priority: 20
-                resetAfterReceive: true
-                next: "voice.check_length"
+              metadata: '{"saveAs":"text","priority":20,"resetAfterReceive":true,"next":"voice.check_length"}'
       responses:
         '200':
           description: Блок обновлён.
@@ -295,11 +287,7 @@ paths:
               example:
                 id: voice.wait_text
                 type: wait_message
-                metadata:
-                  saveAs: "text"
-                  priority: 20
-                  resetAfterReceive: true
-                  next: "voice.check_length"
+                metadata: '{"saveAs":"text","priority":20,"resetAfterReceive":true,"next":"voice.check_length"}'
         '404':
           description: Блок не найден среди доступных блоков указанного воркфлоу.
         '422':
@@ -354,16 +342,13 @@ paths:
                 blocks:
                   - id: voice.start
                     type: command
-                    metadata:
-                      command: "/voice"
-                      scope: "entry"
-                      next: "voice.prompt"
+                    metadata: '{"command":"/voice","scope":"entry","next":"voice.prompt"}'
         '400':
           description: Некорректные параметры запроса.
         '404':
           description: Воркфлоу, блок или сервис недоступен владельцу.
 
-  /v1/workflow/manifest:
+  /v1/workflow/block/manifest:
     get:
       tags:
         - block
@@ -379,30 +364,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WorkflowManifestDto'
-
-  /v1/workflow/block/metadata:
-    parameters:
-      - $ref: './common.yaml#/components/parameters/TemporaryUserId'
-    get:
-      tags:
-        - block
-      operationId: getWorkflowBlockMetadata
-      summary: Получить каталог типов блоков
-      description: >-
-        Для каждого типа поле `schema` содержит JSON Schema в виде строки. Для получения схем
-        в виде объектов используйте GET /v1/workflow/manifest.
-      responses:
-        '200':
-          description: Каталог типов и схемы параметров.
-          content:
-            application/json:
-              schema:
-                $ref: ./workflow-blocks.schema.yaml#/components/schemas/WorkflowBlockCatalogDto
-              examples:
-                supported-types:
-                  $ref: ./workflow-blocks.schema.yaml#/components/examples/workflow-block-catalog-example
-        '400':
-          description: Некорректное или повторно указанное значение userId.
 
 components:
   parameters:
@@ -451,9 +412,9 @@ components:
           type: string
           description: Назначение блока при выполнении.
         schema:
-          type: object
-          additionalProperties: true
-          description: Схема Draft 2020-12 для metadata блока.
+          type: string
+          contentMediaType: application/json
+          description: JSON-строка со схемой Draft 2020-12 для metadata блока.
 
     PublishWorkflowGraphRequest:
       type: object
@@ -562,9 +523,9 @@ components:
           description: Тип блока из каталога.
           example: wait_message
         metadata:
-          type: object
-          additionalProperties: true
-          description: Параметры и переходы блока. Формат задаёт схема типа в манифесте.
+          type: string
+          contentMediaType: application/json
+          description: JSON-строка с параметрами и переходами блока. Формат задаёт схема типа в манифесте.
 
     ValidationErrorDto:
       type: object

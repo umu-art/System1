@@ -144,7 +144,7 @@ func remindActiveRun(ctx context.Context, tx pgx.Tx, workflowID, entryID, servic
 			text = "Сценарий уже запущен и ожидает результат оплаты."
 		}
 		current.Data.Events[event.EventId] = event
-		current.addMessage(models.WorkflowRunMessage{BlockId: current.BlockID, Text: text})
+		current.addMessage(storedMessage{BlockId: current.BlockID, Text: text})
 		return current, saveProgress(ctx, tx, current, sent, nil)
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {

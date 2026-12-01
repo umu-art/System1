@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -68,19 +67,19 @@ func TestPublishWorkflowGraph(t *testing.T) {
 
 	var list validatorapi.WorkflowBlockListDto
 	request(t, server.URL, "GET", path+"/block/list", ownerID, nil, &list, 200)
-	if len(list.Blocks) != 2 || list.Blocks[0].Metadata["next"] != "reply" || list.Blocks[1].Metadata["text"] != "Hello" {
+	if len(list.Blocks) != 2 || decodeObject(t, list.Blocks[0].Metadata)["next"] != "reply" || decodeObject(t, list.Blocks[1].Metadata)["text"] != "Hello" {
 		t.Fatalf("unsuccessful publication changed the graph: %+v", list)
 	}
-	graph.Blocks = []validatorapi.WorkflowBlockDto{{Id: "counter", Type: "set_value", Metadata: map[string]any{
-		"ref": "state.counter", "value": json.Number("9007199254740993"),
-	}}}
+	graph.Blocks = []validatorapi.WorkflowBlockDto{block("counter", "set_value", `{"ref":"state.counter","value":9007199254740993}`)}
 	request(t, server.URL, "PUT", path+"/graph", ownerID, graph, nil, 200)
 	request(t, server.URL, "GET", path+"/block?blockId=reply", ownerID, nil, nil, 404)
-	var raw struct {
-		Metadata map[string]json.RawMessage `json:"metadata"`
-	}
+	var raw validatorapi.WorkflowBlockDto
 	request(t, server.URL, "GET", path+"/block?blockId=counter", ownerID, nil, &raw, 200)
-	if got := strings.TrimSpace(string(raw.Metadata["value"])); got != "9007199254740993" {
+	var params map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw.Metadata), &params); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(params["value"]); got != "9007199254740993" {
 		t.Fatalf("number changed during publication: %s", got)
 	}
 	// Two publications for the same service must not both claim the same command.
@@ -126,6 +125,6 @@ func TestPublishWorkflowGraph(t *testing.T) {
 	request(t, server.URL, "POST", path+"/bulk/block", ownerID, graphBatch(wait), nil, 204)
 	wait.Id = "wait2"
 	request(t, server.URL, "POST", path+"/bulk/block", ownerID, graphBatch(wait), nil, 422)
-	wait.Metadata["scope"] = "run"
+	wait.Metadata = `{"scope":"run","saveAs":"text","next":"counter"}`
 	request(t, server.URL, "POST", path+"/bulk/block", ownerID, graphBatch(wait), nil, 204)
 }

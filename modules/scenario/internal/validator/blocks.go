@@ -1,9 +1,7 @@
 package validator
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -34,10 +32,6 @@ func blockResponse(c echo.Context, err error, status int) error {
 	return c.NoContent(status)
 }
 
-func (h *handler) GetWorkflowBlockMetadata(c echo.Context) error {
-	return c.JSON(http.StatusOK, h.catalog.dto)
-}
-
 func (h *handler) GetWorkflowManifest(c echo.Context) error {
 	return c.JSON(http.StatusOK, h.catalog.manifest)
 }
@@ -48,7 +42,7 @@ func (h *handler) GetWorkflowBlock(c echo.Context) error {
 		return err
 	}
 	block, err := scanBlock(h.db.QueryRow(c.Request().Context(), `
-		SELECT b.id, b.type, b.metadata FROM workflow_validator.blocks b
+		SELECT b.id, b.type, b.metadata::text FROM workflow_validator.blocks b
 		JOIN workflow_validator.workflows w ON w.id = b.workflow_id
 		JOIN owners.services s ON s.id = w.service_id
 		WHERE w.id = $1 AND b.id = $2 AND s.owner_id = $3 AND NOT s.removed`,
@@ -128,7 +122,11 @@ func (h *handler) DeleteWorkflowBlock(c echo.Context) error {
 			return err
 		}
 		for _, block := range blocks {
-			for _, target := range transitions(block.Metadata) {
+			targets, err := transitions(block.Metadata)
+			if err != nil {
+				return err
+			}
+			for _, target := range targets {
 				if target == blockID {
 					return validationError(fmt.Sprintf("Block %q references %q", block.Id, blockID))
 				}
@@ -185,14 +183,18 @@ func writeBlocks(ctx context.Context, tx pgx.Tx, workflowID, serviceID string, b
 		ids[block.Id] = true
 	}
 	for _, block := range blocks {
-		for _, target := range transitions(block.Metadata) {
-			if !ids[target] {
+		targets, err := transitions(block.Metadata)
+		if err != nil {
+			return err
+		}
+		for _, target := range targets {
+			if target != "" && !ids[target] {
 				return validationError(fmt.Sprintf("Block %q references missing block %q", block.Id, target))
 			}
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO workflow_validator.blocks (workflow_id, id, type, metadata)
-			VALUES ($1, $2, $3, $4)
+			VALUES ($1, $2, $3, $4::jsonb)
 			ON CONFLICT (workflow_id, id)
 			DO UPDATE SET type = EXCLUDED.type, metadata = EXCLUDED.metadata`,
 			workflowID, block.Id, block.Type, block.Metadata); err != nil {
@@ -230,7 +232,7 @@ func checkEntryTriggers(ctx context.Context, tx pgx.Tx, workflowID, serviceID st
 
 func listBlocks(ctx context.Context, tx pgx.Tx, workflowID string) ([]models.WorkflowBlockDto, error) {
 	rows, err := tx.Query(ctx, `
-		SELECT id, type, metadata FROM workflow_validator.blocks
+		SELECT id, type, metadata::text FROM workflow_validator.blocks
 		WHERE workflow_id = $1 ORDER BY id`, workflowID)
 	if err != nil {
 		return nil, err
@@ -242,13 +244,7 @@ func listBlocks(ctx context.Context, tx pgx.Tx, workflowID string) ([]models.Wor
 
 func scanBlock(row pgx.Row) (models.WorkflowBlockDto, error) {
 	var block models.WorkflowBlockDto
-	var metadata []byte
-	if err := row.Scan(&block.Id, &block.Type, &metadata); err != nil {
-		return block, err
-	}
-	decoder := json.NewDecoder(bytes.NewReader(metadata))
-	decoder.UseNumber()
-	err := decoder.Decode(&block.Metadata)
+	err := row.Scan(&block.Id, &block.Type, &block.Metadata)
 	return block, err
 }
 

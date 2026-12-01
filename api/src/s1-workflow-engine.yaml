@@ -6,7 +6,7 @@ info:
   version: 1.0.0
 
 paths:
-  /api/workflow/info:
+  /v1/workflow/run/info:
     get:
       tags:
         - workflow
@@ -20,7 +20,7 @@ paths:
               schema:
                 $ref: './common.yaml#/components/schemas/ServiceInfoDto'
 
-  /api/workflow/validate:
+  /v1/workflow/run/validate:
     post:
       tags:
         - workflow
@@ -40,7 +40,7 @@ paths:
         '501':
           description: Устаревшая ручка. Валидация выполняется через API валидатора.
 
-  /api/workflow/runs:
+  /v1/workflow/run:
     parameters:
       - $ref: './common.yaml#/components/parameters/TemporaryUserId'
     post:
@@ -72,7 +72,7 @@ paths:
         '503':
           description: Обмен с сервисом диалогов недоступен.
 
-  /api/workflow/messages/{messageId}/run:
+  /v1/workflow/run/by-message/{messageId}:
     parameters:
       - $ref: './common.yaml#/components/parameters/TemporaryUserId'
       - name: messageId
@@ -95,7 +95,7 @@ paths:
         '404':
           description: Сообщение ещё не связано с доступным владельцу запуском.
 
-  /api/workflow/runs/{runId}:
+  /v1/workflow/run/{runId}:
     parameters:
       - $ref: './common.yaml#/components/parameters/TemporaryUserId'
       - $ref: '#/components/parameters/RunId'
@@ -112,7 +112,7 @@ paths:
         '404':
           description: Запуск не найден.
 
-  /api/workflow/runs/{runId}/events:
+  /v1/workflow/run/{runId}/events:
     parameters:
       - $ref: './common.yaml#/components/parameters/TemporaryUserId'
       - $ref: '#/components/parameters/RunId'
@@ -254,17 +254,20 @@ components:
           type: string
           description: Причина остановки при статусе failed.
         input:
-          type: object
+          type: string
+          contentMediaType: application/json
           description: Входные значения текущего запуска.
-          additionalProperties: true
+
         state:
-          type: object
+          type: string
+          contentMediaType: application/json
           description: Переменные текущего запуска.
-          additionalProperties: true
+
         results:
-          type: object
+          type: string
+          contentMediaType: application/json
           description: Результаты блоков по их ID.
-          additionalProperties: true
+
         messages:
           type: array
           description: Сообщения, сформированные исполнителем в порядке отправки.
@@ -282,13 +285,14 @@ components:
         text:
           type: string
         media:
-          type: object
-          additionalProperties: true
+          type: string
+          contentMediaType: application/json
+
         buttons:
-          type: array
-          items:
-            type: object
-            additionalProperties: true
+          type: string
+          contentMediaType: application/json
+          description: JSON-строка с массивом кнопок.
+
         dialogsStatus:
           $ref: '#/components/schemas/WorkflowDialogsStatus'
 

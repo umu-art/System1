@@ -10,7 +10,7 @@ import httpx
 
 def expect_state(engine, message_id, owner, status):
     for _ in range(100):
-        result = engine.get(f"/api/workflow/messages/{message_id}/run", params={"userId": owner})
+        result = engine.get(f"/v1/workflow/run/by-message/{message_id}", params={"userId": owner})
         if result.status_code != 404:
             state = result.raise_for_status().json()
             assert state["status"] == status, state
@@ -21,7 +21,7 @@ def expect_state(engine, message_id, owner, status):
 
 def expect_accepted(engine, run_id, owner):
     for _ in range(100):
-        run = engine.get(f"/api/workflow/runs/{run_id}", params={"userId": owner}).raise_for_status().json()
+        run = engine.get(f"/v1/workflow/run/{run_id}", params={"userId": owner}).raise_for_status().json()
         messages = run["messages"]
         assert [item["text"] for item in messages] == ["Введите имя", "Готово"], messages
         statuses = [item["dialogsStatus"] for item in messages]
@@ -61,21 +61,26 @@ def main():
         {"id": "name", "type": "wait_message", "metadata": {"saveAs": "name", "next": "done"}},
         {"id": "done", "type": "send_message", "metadata": {"text": "Готово"}},
     ]
+    def graph_payload():
+        return {"serviceId": service, "blocks": [dict(block, metadata=json.dumps(block["metadata"])) for block in blocks]}
+
     user = {"userId": owner}
     workflow_id = str(uuid4())
     with httpx.Client(base_url=validator_url, params=user) as validator, \
          httpx.Client(base_url=os.environ["TEST_WORKFLOW_ENGINE_URL"]) as engine, \
          httpx.Client(base_url=os.environ["TEST_DIALOGS_URL"]) as dialogs:
-        manifest = validator.get("/v1/workflow/manifest").raise_for_status().json()
-        types = {item["type"]: item["schema"] for item in manifest["blockTypes"]}
+        manifest = validator.get("/v1/workflow/block/manifest").raise_for_status().json()
+        types = {item["type"]: json.loads(item["schema"]) for item in manifest["blockTypes"]}
         assert "priority" in types["wait_message"]["properties"]
         assert all(block["type"] in types for block in blocks)
-        published = validator.put(f"/v1/workflow/{workflow_id}/graph", json={"serviceId": service, "blocks": blocks})
+        published = validator.put(f"/v1/workflow/{workflow_id}/graph", json=graph_payload())
         assert published.raise_for_status().json()["workflowId"] == workflow_id
         try:
             saved = validator.get(f"/v1/workflow/{workflow_id}/block/list").raise_for_status().json()
+            for block in saved["blocks"]:
+                block["metadata"] = json.loads(block["metadata"])
             assert sorted(saved["blocks"], key=lambda b: b["id"]) == sorted(blocks, key=lambda b: b["id"])
-            assert engine.get("/api/workflow/info").raise_for_status().json()["service"] == "s1-workflow-engine"
+            assert engine.get("/v1/workflow/run/info").raise_for_status().json()["service"] == "s1-workflow-engine"
             client_id = dialogs.post("/api/dialogs/client", json={"displayName": "Workflow smoke"}).raise_for_status().json()["id"]
             dialog = dialogs.post("/api/dialogs/dialog", json={"serviceId": service, "clientId": client_id, "type": "private"})
             dialog_id = dialog.raise_for_status().json()["id"]
@@ -90,11 +95,11 @@ def main():
             started = expect_state(engine, start_id, owner, "waiting_message")
             assert started["workflowId"] == workflow_id and started["blockId"] == "name"
             blocks[-1]["metadata"]["text"] = "Новая редакция"
-            validator.put(f"/v1/workflow/{workflow_id}/graph", json={"serviceId": service, "blocks": blocks}).raise_for_status()
+            validator.put(f"/v1/workflow/{workflow_id}/graph", json=graph_payload()).raise_for_status()
             answer_id = incoming("Саша")
             completed = expect_state(engine, answer_id, owner, "completed")
-            assert completed["runId"] == started["runId"] and completed["input"]["name"] == "Саша"
-            denied = engine.get(f"/api/workflow/messages/{answer_id}/run", params={"userId": str(uuid4())})
+            assert completed["runId"] == started["runId"] and json.loads(completed["input"])["name"] == "Саша"
+            denied = engine.get(f"/v1/workflow/run/by-message/{answer_id}", params={"userId": str(uuid4())})
             assert denied.status_code == 404
             expect_accepted(engine, completed["runId"], owner)
             check_outbound(dialog_id)
