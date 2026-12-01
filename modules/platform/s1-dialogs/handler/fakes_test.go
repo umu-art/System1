@@ -28,6 +28,8 @@ type fakeQueries struct {
 
 	serviceClient  *sqlc.GetServiceClientRow
 	newClient      *sqlc.CreateClientParams
+	client         *sqlc.DialogsClient
+	updatedClient  *sqlc.UpdateClientParams
 	serviceClients []sqlc.ListServiceClientsRow
 	listClients    *sqlc.ListServiceClientsParams
 	countClients   *sqlc.CountServiceClientsParams
@@ -92,6 +94,24 @@ func (f *fakeQueries) CreateClient(_ context.Context, arg sqlc.CreateClientParam
 	return sqlc.DialogsClient{
 		ID:          uuid.New(),
 		Created:     created,
+		DisplayName: arg.DisplayName,
+		Language:    arg.Language,
+		Phone:       arg.Phone,
+		Email:       arg.Email,
+	}, nil
+}
+
+func (f *fakeQueries) UpdateClient(_ context.Context, arg sqlc.UpdateClientParams) (sqlc.DialogsClient, error) {
+	if err := f.call(); err != nil {
+		return sqlc.DialogsClient{}, err
+	}
+	if f.client == nil || f.client.ID != arg.ID {
+		return sqlc.DialogsClient{}, pgx.ErrNoRows
+	}
+	f.updatedClient = &arg
+	return sqlc.DialogsClient{
+		ID:          arg.ID,
+		Created:     f.client.Created,
 		DisplayName: arg.DisplayName,
 		Language:    arg.Language,
 		Phone:       arg.Phone,

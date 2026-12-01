@@ -2,11 +2,14 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	dialogsapi "s1_dialogs_api/models"
+	"system1/platform/internal/apperr"
 	"system1/platform/internal/pg"
 	"system1/platform/s1-dialogs/store/sqlc"
 )
@@ -66,6 +69,24 @@ func (s *Client) Create(ctx context.Context, req dialogsapi.CreateClientRequest)
 	})
 	if err != nil {
 		return dialogsapi.ClientDto{}, fmt.Errorf("create client: %w", pg.MapErr(err))
+	}
+	return clientDto(row), nil
+}
+
+// Update заменяет данные клиента присланными, пустые необязательные поля становятся NULL.
+func (s *Client) Update(ctx context.Context, id uuid.UUID, req dialogsapi.UpdateClientRequest) (dialogsapi.ClientDto, error) {
+	row, err := s.q.UpdateClient(ctx, sqlc.UpdateClientParams{
+		ID:          id,
+		DisplayName: req.DisplayName,
+		Language:    nullIfEmpty(req.Language),
+		Phone:       nullIfEmpty(req.Phone),
+		Email:       nullIfEmpty(req.Email),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return dialogsapi.ClientDto{}, apperr.Unprocessable("client not found")
+	}
+	if err != nil {
+		return dialogsapi.ClientDto{}, fmt.Errorf("update client: %w", err)
 	}
 	return clientDto(row), nil
 }

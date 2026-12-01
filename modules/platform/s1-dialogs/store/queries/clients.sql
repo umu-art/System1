@@ -42,3 +42,13 @@ from dialogs.service_clients sc
 where sc.service_id = @service_id
   and (sqlc.narg(blocked)::boolean is null or sc.blocked = sqlc.narg(blocked))
   and (sqlc.narg(restricted)::boolean is null or sc.restricted = sqlc.narg(restricted));
+
+-- name: UpdateClient :one
+update dialogs.clients
+set display_name = @display_name,
+    language     = sqlc.narg(language),
+    phone        = sqlc.narg(phone),
+    email        = sqlc.narg(email),
+    updated      = now()
+where id = @id
+returning *;

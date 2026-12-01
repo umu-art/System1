@@ -79,6 +79,82 @@ func TestCreateClientDBError(t *testing.T) {
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 }
 
+func TestUpdateClient(t *testing.T) {
+	d := newDeps()
+	d.q.client = &sqlc.DialogsClient{
+		ID:          uuid.New(),
+		Created:     created,
+		DisplayName: "Маша",
+		Language:    ptr("ru"),
+		Phone:       ptr("79161234567"),
+		Email:       ptr("masha@example.com"),
+	}
+	id := d.q.client.ID
+
+	rec := testutil.Do(t, d.server(), http.MethodPut, "/api/dialogs/client", map[string]any{
+		"clientId":    id.String(),
+		"displayName": "  Мария  ",
+		"language":    "en",
+		"phone":       "",
+	})
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, dialogsapi.ClientDto{
+		Id:          id.String(),
+		DisplayName: "Мария",
+		Language:    "en",
+		Created:     created,
+	}, testutil.DecodeJSON[dialogsapi.ClientDto](t, rec))
+	require.Equal(t, sqlc.UpdateClientParams{ID: id, DisplayName: "Мария", Language: ptr("en")}, *d.q.updatedClient)
+}
+
+func TestUpdateClientNotFound(t *testing.T) {
+	d := newDeps()
+
+	rec := testutil.Do(t, d.server(), http.MethodPut, "/api/dialogs/client", map[string]any{
+		"clientId":    uuid.NewString(),
+		"displayName": "Маша",
+	})
+
+	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+}
+
+func TestUpdateClientInvalid(t *testing.T) {
+	id := uuid.NewString()
+	for name, body := range map[string]any{
+		"нет clientId":            map[string]any{"displayName": "Маша"},
+		"clientId не uuid":        map[string]any{"clientId": "abc", "displayName": "Маша"},
+		"нет displayName":         map[string]any{"clientId": id},
+		"displayName из пробелов": map[string]any{"clientId": id, "displayName": "   "},
+		"длинный displayName":     map[string]any{"clientId": id, "displayName": strings.Repeat("я", 256)},
+		"длинный language":        map[string]any{"clientId": id, "displayName": "Маша", "language": strings.Repeat("r", 11)},
+		"длинный phone":           map[string]any{"clientId": id, "displayName": "Маша", "phone": strings.Repeat("7", 51)},
+		"длинный email":           map[string]any{"clientId": id, "displayName": "Маша", "email": strings.Repeat("m", 256)},
+		"не JSON":                 "не JSON",
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDeps()
+
+			rec := testutil.Do(t, d.server(), http.MethodPut, "/api/dialogs/client", body)
+
+			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			require.Zero(t, d.q.calls)
+		})
+	}
+}
+
+func TestUpdateClientDBError(t *testing.T) {
+	d := newDeps()
+	d.q.err = errors.New("connection refused")
+
+	rec := testutil.Do(t, d.server(), http.MethodPut, "/api/dialogs/client", map[string]any{
+		"clientId":    uuid.NewString(),
+		"displayName": "Маша",
+	})
+
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+}
+
 func getClient(t *testing.T, d *deps, clientID, serviceID string) (int, string) {
 	t.Helper()
 	rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/client?id="+clientID+"&serviceId="+serviceID, nil)
