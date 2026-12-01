@@ -209,6 +209,17 @@ func (f *fakeQueries) RemoveDialog(_ context.Context, arg sqlc.RemoveDialogParam
 	return 1, nil
 }
 
+func (f *fakeQueries) SetDialogStatus(_ context.Context, arg sqlc.SetDialogStatusParams) (int64, error) {
+	if err := f.call(); err != nil {
+		return 0, err
+	}
+	if f.dialog == nil || f.dialog.ID != arg.ID || f.dialog.Removed {
+		return 0, nil
+	}
+	f.dialog.Status = arg.Status
+	return 1, nil
+}
+
 func (f *fakeQueries) LockDialog(_ context.Context, id uuid.UUID) (sqlc.DialogsDialog, error) {
 	if err := f.call(); err != nil {
 		return sqlc.DialogsDialog{}, err

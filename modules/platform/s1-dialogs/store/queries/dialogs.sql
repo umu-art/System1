@@ -93,3 +93,10 @@ set removed = true,
 where id = @id
   and service_id = @service_id
   and not removed;
+
+-- name: SetDialogStatus :execrows
+update dialogs.dialogs
+set status  = @status,
+    updated = now()
+where id = @id
+  and not removed;

@@ -113,8 +113,8 @@ func (h *Dialog) ListDialogs(c echo.Context) error {
 	return c.JSON(http.StatusOK, dto)
 }
 
-func (h *Dialog) MarkDialogClientBlocked(_ echo.Context) error {
-	return apperr.NotImplemented()
+func (h *Dialog) MarkDialogClientBlocked(c echo.Context) error {
+	return h.setStatus(c, dialogsapi.DIALOGSTATUS_CLIENT_BLOCKED_BOT)
 }
 
 func (h *Dialog) MarkDialogClientUnblocked(_ echo.Context) error {
@@ -138,6 +138,21 @@ func (h *Dialog) RemoveDialogs(c echo.Context) error {
 		ids[i] = id
 	}
 	if err := h.svc.RemoveBatch(c.Request().Context(), ids); err != nil {
+		return err
+	}
+	return c.NoContent(http.StatusOK)
+}
+
+func (h *Dialog) setStatus(c echo.Context, status dialogsapi.DialogStatus) error {
+	var req dialogsapi.DialogRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return err
+	}
+	id, err := parseUUID("dialogId", req.DialogId)
+	if err != nil {
+		return err
+	}
+	if err := h.svc.SetStatus(c.Request().Context(), id, status); err != nil {
 		return err
 	}
 	return c.NoContent(http.StatusOK)

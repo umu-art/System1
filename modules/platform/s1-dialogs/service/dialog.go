@@ -135,6 +135,18 @@ func (s *Dialog) Remove(ctx context.Context, id, serviceID uuid.UUID) error {
 	return nil
 }
 
+// SetStatus меняет статус неудалённого диалога, повторный вызов ничего не меняет.
+func (s *Dialog) SetStatus(ctx context.Context, id uuid.UUID, status dialogsapi.DialogStatus) error {
+	n, err := s.q.SetDialogStatus(ctx, sqlc.SetDialogStatusParams{ID: id, Status: string(status)})
+	if err != nil {
+		return fmt.Errorf("set dialog status: %w", err)
+	}
+	if n == 0 {
+		return apperr.Unprocessable("dialog not found")
+	}
+	return nil
+}
+
 // RemoveBatch мягко удаляет диалоги, уже удалённые и несуществующие пропускает.
 func (s *Dialog) RemoveBatch(ctx context.Context, ids []uuid.UUID) error {
 	if err := s.q.RemoveDialogs(ctx, ids); err != nil {

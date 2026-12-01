@@ -395,3 +395,76 @@ func TestDeleteDialogDBError(t *testing.T) {
 
 	require.Equal(t, http.StatusInternalServerError, code)
 }
+
+func postDialogRequest(t *testing.T, d *deps, path string, body any) (int, string) {
+	t.Helper()
+	rec := testutil.Do(t, d.server(), http.MethodPost, path, body)
+	return rec.Code, rec.Body.String()
+}
+
+func TestMarkDialogClientBlocked(t *testing.T) {
+	for _, status := range []string{"active", "client_blocked_bot"} {
+		t.Run(status, func(t *testing.T) {
+			d := newDeps()
+			d.q.dialog = &sqlc.DialogsDialog{ID: uuid.New(), ServiceID: uuid.New(), Status: status}
+
+			code, body := postDialogRequest(t, d, "/api/dialogs/dialog/client-blocked", map[string]any{"dialogId": d.q.dialog.ID})
+
+			require.Equal(t, http.StatusOK, code, body)
+			require.Empty(t, body)
+			require.Equal(t, "client_blocked_bot", d.q.dialog.Status)
+		})
+	}
+}
+
+func TestMarkDialogNotFound(t *testing.T) {
+	for _, path := range []string{"/api/dialogs/dialog/client-blocked"} {
+		for name, removed := range map[string]bool{"нет диалога": false, "диалог удалён": true} {
+			t.Run(path+" "+name, func(t *testing.T) {
+				d := newDeps()
+				d.q.dialog = &sqlc.DialogsDialog{ID: uuid.New(), ServiceID: uuid.New(), Status: "active", Removed: removed}
+				id := d.q.dialog.ID
+				if !removed {
+					id = uuid.New()
+				}
+
+				code, body := postDialogRequest(t, d, path, map[string]any{"dialogId": id})
+
+				require.Equal(t, http.StatusUnprocessableEntity, code, body)
+				require.Equal(t, "active", d.q.dialog.Status)
+			})
+		}
+	}
+}
+
+func TestMarkDialogInvalid(t *testing.T) {
+	for _, path := range []string{"/api/dialogs/dialog/client-blocked"} {
+		for name, body := range map[string]any{
+			"нет dialogId":     map[string]any{},
+			"dialogId не uuid": map[string]any{"dialogId": "abc"},
+			"не JSON":          "не JSON",
+		} {
+			t.Run(path+" "+name, func(t *testing.T) {
+				d := newDeps()
+
+				code, resp := postDialogRequest(t, d, path, body)
+
+				require.Equal(t, http.StatusBadRequest, code, resp)
+				require.Zero(t, d.q.calls)
+			})
+		}
+	}
+}
+
+func TestMarkDialogDBError(t *testing.T) {
+	for _, path := range []string{"/api/dialogs/dialog/client-blocked"} {
+		t.Run(path, func(t *testing.T) {
+			d := newDeps()
+			d.q.err = errors.New("connection refused")
+
+			code, _ := postDialogRequest(t, d, path, map[string]any{"dialogId": uuid.New()})
+
+			require.Equal(t, http.StatusInternalServerError, code)
+		})
+	}
+}
