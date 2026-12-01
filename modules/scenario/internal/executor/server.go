@@ -333,23 +333,7 @@ func runError(err error) error {
 }
 
 func writeRun(c echo.Context, r *run) error {
-	input, err := json.Marshal(r.Variables.Input)
-	if err != nil {
-		return err
-	}
-	state, err := json.Marshal(r.Variables.State)
-	if err != nil {
-		return err
-	}
-	results, err := json.Marshal(r.Data.Results)
-	if err != nil {
-		return err
-	}
-	messages := make([]models.WorkflowRunMessage, 0, len(r.Data.Messages))
-	for _, m := range r.Data.Messages {
-		messages = append(messages, models.WorkflowRunMessage{BlockId: m.BlockId, Text: m.Text,
-			Media: string(m.Media), Buttons: string(m.Buttons), DialogsStatus: m.DialogsStatus})
-	}
-	return c.JSON(http.StatusOK, models.WorkflowRunDto{RunId: r.ID, WorkflowId: r.WorkflowID, Status: r.Status,
-		BlockId: r.BlockID, Error: r.Data.Error, Input: string(input), State: string(state), Results: string(results), Messages: messages})
+	return c.JSON(http.StatusOK, models.WorkflowRunDto{
+		RunId: r.ID, WorkflowId: r.WorkflowID, Status: r.Status, BlockId: r.BlockID, Error: r.Data.Error,
+	})
 }

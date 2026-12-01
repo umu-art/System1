@@ -67,8 +67,16 @@ func (r *run) writeVariable(kind, path string, value any) error {
 
 func (r *run) message(p parameters, eventText string) (storedMessage, error) {
 	message := storedMessage{BlockId: r.BlockID}
-	if p.Text != "" {
-		message.Text = p.Text
+	if p.Text != nil {
+		value, err := r.resolve(p.Text, eventText)
+		if err != nil {
+			return message, err
+		}
+		text, ok := value.(string)
+		if !ok || text == "" {
+			return message, errors.New("send_message text must resolve to a non-empty string")
+		}
+		message.Text = text
 	} else {
 		value, err := r.resolve(p.Media, eventText)
 		if err != nil {

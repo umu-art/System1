@@ -126,13 +126,32 @@ func TestWorkflowServices(t *testing.T) {
 	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, runapi.StartWorkflowRunRequest{
 		RunId: paymentRunID, WorkflowId: payment.WorkflowId, EntryBlockId: "start",
 	}, nil, 404)
+	savedRun := func(id string) persistedRun {
+		t.Helper()
+		var saved persistedRun
+		err := db.QueryRow(ctx, `SELECT variables->'input', variables->'state', state->'results', state->'messages'
+            FROM workflow.runs WHERE id = $1`, id).Scan(&saved.Input, &saved.State, &saved.Results, &saved.Messages)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return saved
+	}
 	var state runapi.WorkflowRunDto
 	request(t, engine.URL, "POST", "/v1/workflow/run", "", startBody, nil, 404)
 	request(t, engine.URL, "POST", "/v1/workflow/run", otherOwnerID, startBody, nil, 404)
 	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, startBody, &state, 200)
-	if state.Status != "waiting_message" || state.BlockId != "voice.wait_text" || len(state.Messages) != 1 || state.Messages[0].DialogsStatus != "" {
+	saved := savedRun(runID)
+	if state.Status != "waiting_message" || state.BlockId != "voice.wait_text" || len(saved.Messages) != 1 || saved.Messages[0].DialogsStatus != "" {
 		t.Fatalf("run did not wait for text: %+v", state)
 	}
+	var response map[string]json.RawMessage
+	request(t, engine.URL, "GET", "/v1/workflow/run/"+runID, ownerID, nil, &response, 200)
+	for _, key := range []string{"input", "state", "results", "messages"} {
+		if _, exists := response[key]; exists {
+			t.Fatalf("internal field %q appeared in the run response", key)
+		}
+	}
+
 	var updated validatorapi.WorkflowBlockDto
 	call("PUT", voicePath+"/block?blockId=voice.deliver", validatorapi.UpdateWorkflowBlockRequest{
 		Type: "send_message", Metadata: `{"text":"edited after the run started"}`,
@@ -156,7 +175,7 @@ func TestWorkflowServices(t *testing.T) {
 	}
 	event := runapi.WorkflowRunEventRequest{EventId: uuid.NewString(), Text: "Да"}
 	request(t, engine.URL, "POST", runPath+"/events", ownerID, event, &state, 200)
-	if state.Status != "waiting_message" || len(state.Messages) != 2 {
+	if state.Status != "waiting_message" || len(savedRun(runID).Messages) != 2 {
 		t.Fatalf("short text did not take retry branch: %+v", state)
 	}
 	sameEvent := event
@@ -169,17 +188,18 @@ func TestWorkflowServices(t *testing.T) {
 		parallel.Go(func() {
 			var completed runapi.WorkflowRunDto
 			request(t, engine.URL, "POST", runPath+"/events", ownerID, event, &completed, 200)
-			media, _ := decodeObject(t, completed.Results)["voice.generate"].(map[string]any)
-			if completed.Status != "completed" || len(completed.Messages) != 3 ||
-				decodeObject(t, completed.Messages[2].Media)["kind"] != "audio" || media["kind"] != "audio" || media["assetId"] == "" {
-				t.Errorf("resumed run did not produce one audio result using the saved graph: %+v", completed)
+			if completed.Status != "completed" {
+				t.Errorf("unexpected status after resuming run: %+v", completed)
 			}
 		})
 	}
 	parallel.Wait()
 	state = runapi.WorkflowRunDto{}
 	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, startBody, &state, 200)
-	if state.Status != "completed" || state.BlockId != "" || decodeObject(t, state.Input)["text"] != event.Text || len(state.Messages) != 3 {
+	saved = savedRun(runID)
+	audio := saved.Results["voice.generate"]
+	if state.Status != "completed" || state.BlockId != "" || saved.Input["text"] != event.Text || len(saved.Messages) != 3 ||
+		saved.Messages[2].Media["kind"] != "audio" || audio["kind"] != "audio" || audio["assetId"] == "" {
 		t.Fatalf("start retry changed run: %+v", state)
 	}
 
@@ -199,8 +219,7 @@ func TestWorkflowServices(t *testing.T) {
 	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, runapi.StartWorkflowRunRequest{
 		RunId: paymentRunID, WorkflowId: payment.WorkflowId, EntryBlockId: "start",
 	}, &state, 200)
-	invoice, _ := decodeObject(t, state.Results)["invoice"].(map[string]any)
-	paymentID, _ := invoice["paymentId"].(string)
+	paymentID, _ := savedRun(paymentRunID).Results["invoice"]["paymentId"].(string)
 	if state.Status != "waiting_payment" || paymentID == "" {
 		t.Fatalf("did not wait for payment: %+v", state)
 	}
@@ -214,8 +233,8 @@ func TestWorkflowServices(t *testing.T) {
 	}, &state, 200)
 	state = runapi.WorkflowRunDto{}
 	request(t, engine.URL, "GET", "/v1/workflow/run/"+paymentRunID, ownerID, nil, &state, 200)
-	media, _ := decodeObject(t, state.Results)["video"].(map[string]any)
-	if state.Status != "completed" || decodeObject(t, state.State)["balance"] != float64(3) || media["kind"] != "video" {
+	saved = savedRun(paymentRunID)
+	if state.Status != "completed" || saved.State["balance"] != float64(3) || saved.Results["video"]["kind"] != "video" {
 		t.Fatalf("unexpected paid run: %+v", state)
 	}
 
@@ -223,13 +242,12 @@ func TestWorkflowServices(t *testing.T) {
 	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, runapi.StartWorkflowRunRequest{
 		RunId: canceledRunID, WorkflowId: payment.WorkflowId, EntryBlockId: "start",
 	}, &canceled, 200)
-	canceledInvoice, _ := decodeObject(t, canceled.Results)["invoice"].(map[string]any)
-	canceledPaymentID, _ := canceledInvoice["paymentId"].(string)
+	canceledPaymentID, _ := savedRun(canceledRunID).Results["invoice"]["paymentId"].(string)
 	request(t, engine.URL, "POST", "/v1/workflow/run/"+canceledRunID+"/events", ownerID, runapi.WorkflowRunEventRequest{
 		EventId: uuid.NewString(), PaymentId: canceledPaymentID, PaymentStatus: "canceled",
 	}, &canceled, 200)
-	if canceled.Status != "completed" || len(decodeObject(t, canceled.State)) != 0 || len(canceled.Messages) != 1 ||
-		canceled.Messages[0].Text != "Отмена" {
+	saved = savedRun(canceledRunID)
+	if canceled.Status != "completed" || len(saved.State) != 0 || len(saved.Messages) != 1 || saved.Messages[0].Text != "Отмена" {
 		t.Fatalf("unexpected canceled run: %+v", canceled)
 	}
 
@@ -339,13 +357,15 @@ func block(id, kind, metadata string) validatorapi.WorkflowBlockDto {
 	return validatorapi.WorkflowBlockDto{Id: id, Type: kind, Metadata: metadata}
 }
 
-func decodeObject(t *testing.T, text string) map[string]any {
-	t.Helper()
-	var object map[string]any
-	if err := json.Unmarshal([]byte(text), &object); err != nil {
-		t.Fatal(err)
+type persistedRun struct {
+	Input    map[string]any
+	State    map[string]any
+	Results  map[string]map[string]any
+	Messages []struct {
+		Text          string
+		Media         map[string]any
+		DialogsStatus string
 	}
-	return object
 }
 
 func request(t *testing.T, base, method, path, userID string, body, result any, status int) {

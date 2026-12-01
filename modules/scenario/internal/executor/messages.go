@@ -16,7 +16,6 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	dialogsapi "s1_dialogs_api/models"
-	"s1_workflow_engine_api/models"
 )
 
 const (
@@ -261,14 +260,14 @@ func (m *Messaging) sendReply(ctx context.Context) (bool, error) {
 		sent = true
 		reply.Direction = dialogsapi.MESSAGEDIRECTION_OUTBOUND
 
-		dialogsStatus := models.REJECTED
+		dialogsStatus := "rejected"
 		if removed {
 			slog.Warn("workflow reply discarded for a removed service", "run_id", runID, "sequence", sequence)
 		} else {
 			status, err := m.dialogs.request(ctx, http.MethodPost, "/api/dialogs/message", reply, http.StatusCreated, nil)
 			switch {
 			case err == nil && status == http.StatusCreated:
-				dialogsStatus = models.ACCEPTED
+				dialogsStatus = "accepted"
 			case err == nil && (status == http.StatusNotFound || status == http.StatusConflict):
 				slog.Warn("workflow reply declined by dialogs", "run_id", runID, "sequence", sequence, "status", status)
 			default:
@@ -280,7 +279,7 @@ func (m *Messaging) sendReply(ctx context.Context) (bool, error) {
 		}
 		_, err = tx.Exec(ctx, `UPDATE workflow.runs
 			SET state = jsonb_set(state, ARRAY['messages', ($2::integer - 1)::text, 'dialogsStatus'], to_jsonb($3::text))
-			WHERE id = $1`, runID, sequence, string(dialogsStatus))
+			WHERE id = $1`, runID, sequence, dialogsStatus)
 		if err != nil {
 			return err
 		}

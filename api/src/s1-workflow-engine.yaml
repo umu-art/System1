@@ -199,10 +199,6 @@ components:
         - runId
         - workflowId
         - status
-        - input
-        - state
-        - results
-        - messages
       properties:
         runId:
           type: string
@@ -219,58 +215,3 @@ components:
         error:
           type: string
           description: Причина остановки при статусе failed.
-        input:
-          type: string
-          contentMediaType: application/json
-          description: Входные значения текущего запуска.
-
-        state:
-          type: string
-          contentMediaType: application/json
-          description: Переменные текущего запуска.
-
-        results:
-          type: string
-          contentMediaType: application/json
-          description: Результаты блоков по их ID.
-
-        messages:
-          type: array
-          description: Сообщения, сформированные исполнителем в порядке отправки.
-          items:
-            $ref: '#/components/schemas/WorkflowRunMessage'
-
-    WorkflowRunMessage:
-      type: object
-      required:
-        - blockId
-      properties:
-        blockId:
-          type: string
-          description: ID блока, сформировавшего сообщение.
-        text:
-          type: string
-        media:
-          type: string
-          contentMediaType: application/json
-
-        buttons:
-          type: string
-          contentMediaType: application/json
-          description: JSON-строка с массивом кнопок.
-
-        dialogsStatus:
-          $ref: '#/components/schemas/WorkflowDialogsStatus'
-
-    WorkflowDialogsStatus:
-      type: string
-      enum:
-        - pending
-        - accepted
-        - rejected
-      description: >-
-        Статус передачи текста в s1-dialogs. pending означает ожидание подтверждения, включая повторные попытки.
-        accepted означает, что s1-dialogs сохранил сообщение и вернул HTTP 201.
-        rejected означает окончательный отказ s1-dialogs или удаление сервиса до отправки.
-        Подтверждение доставки пользователю относится к каналу связи.
-        Поле может отсутствовать у исторических сообщений и при запуске без диалога.

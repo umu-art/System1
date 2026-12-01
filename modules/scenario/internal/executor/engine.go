@@ -77,7 +77,7 @@ type parameters struct {
 	OnCanceled        string
 	Default           string
 	Ref               string
-	Text              string
+	Text              any
 	Media             any
 	Value             any
 	PaymentID         any
@@ -111,13 +111,12 @@ func newRun(id, workflowID, entry string, snapshot graph) *run {
 	}
 }
 
-// Keep the persisted snapshot format independent of the public JSON-string fields.
 type storedMessage struct {
-	BlockId       string                       `json:"blockId"`
-	Text          string                       `json:"text,omitempty"`
-	Media         json.RawMessage              `json:"media,omitempty"`
-	Buttons       json.RawMessage              `json:"buttons,omitempty"`
-	DialogsStatus models.WorkflowDialogsStatus `json:"dialogsStatus,omitempty"`
+	BlockId       string          `json:"blockId"`
+	Text          string          `json:"text,omitempty"`
+	Media         json.RawMessage `json:"media,omitempty"`
+	Buttons       json.RawMessage `json:"buttons,omitempty"`
+	DialogsStatus string          `json:"dialogsStatus,omitempty"`
 }
 
 func (r *run) advance(eventText string) {
@@ -217,12 +216,15 @@ func (r *run) execute(id, kind string, p parameters, eventText string) (string, 
 		r.Data.PaymentID = paymentID
 		r.Status = waitingPayment
 	case "send_message":
-		if r.Recipient.DialogID != "" && strings.TrimSpace(p.Text) == "" {
+		if r.Recipient.DialogID != "" && p.Text == nil {
 			return "", errors.New("Dialog messages require text")
 		}
 		message, err := r.message(p, eventText)
 		if err != nil {
 			return "", err
+		}
+		if r.Recipient.DialogID != "" && strings.TrimSpace(message.Text) == "" {
+			return "", errors.New("Dialog messages require text")
 		}
 		r.addMessage(message)
 	case "condition":
@@ -257,7 +259,7 @@ func (r *run) execute(id, kind string, p parameters, eventText string) (string, 
 
 func (r *run) addMessage(message storedMessage) {
 	if r.Recipient.DialogID != "" {
-		message.DialogsStatus = models.PENDING
+		message.DialogsStatus = "pending"
 	}
 	r.Data.Messages = append(r.Data.Messages, message)
 }
