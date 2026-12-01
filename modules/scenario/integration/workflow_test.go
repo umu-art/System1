@@ -301,36 +301,34 @@ func startExecutor(t *testing.T, dsn string) *httptest.Server {
 
 func seedOwner(t *testing.T, ctx context.Context, db *pgxpool.Pool) (string, string, string, string) {
 	t.Helper()
-	owner, service := seedOwnerService(t, ctx, db)
-	otherOwner, otherService := seedOwnerService(t, ctx, db)
-	return owner, service, otherOwner, otherService
-}
-
-func seedOwnerService(t *testing.T, ctx context.Context, db *pgxpool.Pool) (string, string) {
-	t.Helper()
-	owner, service := uuid.NewString(), uuid.NewString()
-	if _, err := db.Exec(ctx, `
+	create := func() (string, string) {
+		owner, service := uuid.NewString(), uuid.NewString()
+		if _, err := db.Exec(ctx, `
 			INSERT INTO owners.owners (id, username, first_name, last_name, email, password_hash)
 			VALUES ($1, $2, 'Integration', 'Test', $3, 'unused')`, owner, owner, owner+"@example.invalid"); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		for _, query := range []string{
-			"DELETE FROM workflow_validator.workflows WHERE service_id = $1",
-			"DELETE FROM owners.services WHERE id = $1",
-		} {
-			if _, err := db.Exec(context.Background(), query, service); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			for _, query := range []string{
+				"DELETE FROM workflow_validator.workflows WHERE service_id = $1",
+				"DELETE FROM owners.services WHERE id = $1",
+			} {
+				if _, err := db.Exec(context.Background(), query, service); err != nil {
+					t.Error(err)
+				}
+			}
+			if _, err := db.Exec(context.Background(), "DELETE FROM owners.owners WHERE id = $1", owner); err != nil {
 				t.Error(err)
 			}
+		})
+		if _, err := db.Exec(ctx, "INSERT INTO owners.services (id, owner_id, name) VALUES ($1, $2, 'Workflow test')", service, owner); err != nil {
+			t.Fatal(err)
 		}
-		if _, err := db.Exec(context.Background(), "DELETE FROM owners.owners WHERE id = $1", owner); err != nil {
-			t.Error(err)
-		}
-	})
-	if _, err := db.Exec(ctx, "INSERT INTO owners.services (id, owner_id, name) VALUES ($1, $2, 'Workflow test')", service, owner); err != nil {
-		t.Fatal(err)
+		return owner, service
 	}
-	return owner, service
+	owner, service := create()
+	otherOwner, otherService := create()
+	return owner, service, otherOwner, otherService
 }
 
 func graphBatch(blocks ...validatorapi.WorkflowBlockDto) validatorapi.UpsertWorkflowBlocksRequest {
