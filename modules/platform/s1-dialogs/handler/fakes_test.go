@@ -26,8 +26,11 @@ type fakeQueries struct {
 	err   error
 	calls int
 
-	serviceClient *sqlc.GetServiceClientRow
-	newClient     *sqlc.CreateClientParams
+	serviceClient  *sqlc.GetServiceClientRow
+	newClient      *sqlc.CreateClientParams
+	serviceClients []sqlc.ListServiceClientsRow
+	listClients    *sqlc.ListServiceClientsParams
+	countClients   *sqlc.CountServiceClientsParams
 
 	clientExists  bool
 	dialog        *sqlc.DialogsDialog
@@ -62,6 +65,16 @@ func (f *fakeQueries) GetServiceClient(_ context.Context, arg sqlc.GetServiceCli
 		return sqlc.GetServiceClientRow{}, pgx.ErrNoRows
 	}
 	return *f.serviceClient, nil
+}
+
+func (f *fakeQueries) ListServiceClients(_ context.Context, arg sqlc.ListServiceClientsParams) ([]sqlc.ListServiceClientsRow, error) {
+	f.listClients = &arg
+	return f.serviceClients, f.call()
+}
+
+func (f *fakeQueries) CountServiceClients(_ context.Context, arg sqlc.CountServiceClientsParams) (int64, error) {
+	f.countClients = &arg
+	return int64(len(f.serviceClients)), f.call()
 }
 
 func (f *fakeQueries) CreateClient(_ context.Context, arg sqlc.CreateClientParams) (sqlc.DialogsClient, error) {

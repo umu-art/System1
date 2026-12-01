@@ -143,3 +143,84 @@ func TestGetClientDBError(t *testing.T) {
 
 	require.Equal(t, http.StatusInternalServerError, code)
 }
+
+func TestListClients(t *testing.T) {
+	d := newDeps()
+	serviceID := uuid.New()
+	d.q.serviceClients = []sqlc.ListServiceClientsRow{
+		{ClientID: uuid.New(), ServiceID: serviceID, DisplayName: "Маша", Blocked: true, Created: created},
+	}
+	row := d.q.serviceClients[0]
+
+	rec := testutil.Do(t, d.server(), http.MethodGet,
+		"/api/dialogs/client/list?serviceId="+serviceID.String()+"&blocked=true&restricted=false&page=2&size=5", nil)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, dialogsapi.ServiceClientPageDto{
+		Items: []dialogsapi.ServiceClientDto{{
+			ClientId:    row.ClientID.String(),
+			ServiceId:   serviceID.String(),
+			DisplayName: "Маша",
+			Blocked:     true,
+			Created:     created,
+		}},
+		Page:  2,
+		Size:  5,
+		Total: 1,
+	}, testutil.DecodeJSON[dialogsapi.ServiceClientPageDto](t, rec))
+	require.Equal(t, sqlc.ListServiceClientsParams{
+		ServiceID:  serviceID,
+		Blocked:    ptr(true),
+		Restricted: ptr(false),
+		Skip:       10,
+		Size:       5,
+	}, *d.q.listClients)
+	require.Equal(t, sqlc.CountServiceClientsParams{
+		ServiceID:  serviceID,
+		Blocked:    ptr(true),
+		Restricted: ptr(false),
+	}, *d.q.countClients)
+}
+
+func TestListClientsDefaults(t *testing.T) {
+	d := newDeps()
+	serviceID := uuid.New()
+
+	rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/client/list?serviceId="+serviceID.String(), nil)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, dialogsapi.ServiceClientPageDto{Items: []dialogsapi.ServiceClientDto{}, Page: 0, Size: 20, Total: 0},
+		testutil.DecodeJSON[dialogsapi.ServiceClientPageDto](t, rec))
+	require.Equal(t, sqlc.ListServiceClientsParams{ServiceID: serviceID, Skip: 0, Size: 20}, *d.q.listClients)
+}
+
+func TestListClientsInvalid(t *testing.T) {
+	serviceID := uuid.NewString()
+	for name, query := range map[string]string{
+		"нет serviceId":      "",
+		"serviceId не uuid":  "serviceId=abc",
+		"blocked не bool":    "serviceId=" + serviceID + "&blocked=yes",
+		"restricted не bool": "serviceId=" + serviceID + "&restricted=1x",
+		"page меньше 0":      "serviceId=" + serviceID + "&page=-1",
+		"size 0":             "serviceId=" + serviceID + "&size=0",
+		"size больше 100":    "serviceId=" + serviceID + "&size=101",
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDeps()
+
+			rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/client/list?"+query, nil)
+
+			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			require.Zero(t, d.q.calls)
+		})
+	}
+}
+
+func TestListClientsDBError(t *testing.T) {
+	d := newDeps()
+	d.q.err = errors.New("connection refused")
+
+	rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/client/list?serviceId="+uuid.NewString(), nil)
+
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+}

@@ -30,6 +30,33 @@ func (s *Client) Get(ctx context.Context, clientID, serviceID uuid.UUID) (dialog
 	return serviceClientDto(row), nil
 }
 
+// List возвращает страницу клиентов сервиса, новые первыми; фильтр nil не ограничивает выборку.
+func (s *Client) List(ctx context.Context, serviceID uuid.UUID, blocked, restricted *bool, page, size int32) (dialogsapi.ServiceClientPageDto, error) {
+	rows, err := s.q.ListServiceClients(ctx, sqlc.ListServiceClientsParams{
+		ServiceID:  serviceID,
+		Blocked:    blocked,
+		Restricted: restricted,
+		Skip:       int64(page) * int64(size),
+		Size:       size,
+	})
+	if err != nil {
+		return dialogsapi.ServiceClientPageDto{}, fmt.Errorf("list service clients: %w", err)
+	}
+	total, err := s.q.CountServiceClients(ctx, sqlc.CountServiceClientsParams{
+		ServiceID:  serviceID,
+		Blocked:    blocked,
+		Restricted: restricted,
+	})
+	if err != nil {
+		return dialogsapi.ServiceClientPageDto{}, fmt.Errorf("count service clients: %w", err)
+	}
+	items := make([]dialogsapi.ServiceClientDto, len(rows))
+	for i, row := range rows {
+		items[i] = serviceClientDto(sqlc.GetServiceClientRow(row))
+	}
+	return dialogsapi.ServiceClientPageDto{Items: items, Page: page, Size: size, Total: int32(total)}, nil
+}
+
 func (s *Client) Create(ctx context.Context, req dialogsapi.CreateClientRequest) (dialogsapi.ClientDto, error) {
 	row, err := s.q.CreateClient(ctx, sqlc.CreateClientParams{
 		DisplayName: req.DisplayName,

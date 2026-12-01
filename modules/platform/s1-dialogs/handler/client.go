@@ -64,8 +64,28 @@ func (h *Client) GetClient(c echo.Context) error {
 	return c.JSON(http.StatusOK, dto)
 }
 
-func (h *Client) ListClients(_ echo.Context) error {
-	return apperr.NotImplemented()
+func (h *Client) ListClients(c echo.Context) error {
+	serviceID, err := httpx.QueryUUID(c, "serviceId")
+	if err != nil {
+		return err
+	}
+	blocked, err := httpx.QueryBool(c, "blocked")
+	if err != nil {
+		return err
+	}
+	restricted, err := httpx.QueryBool(c, "restricted")
+	if err != nil {
+		return err
+	}
+	page, size, err := pageParams(c)
+	if err != nil {
+		return err
+	}
+	dto, err := h.svc.List(c.Request().Context(), serviceID, blocked, restricted, page, size)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, dto)
 }
 
 func (h *Client) BlockClient(_ echo.Context) error {
