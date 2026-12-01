@@ -36,6 +36,9 @@ type fakeQueries struct {
 	dialog        *sqlc.DialogsDialog
 	newDialog     *sqlc.CreateDialogParams
 	dialogClients []uuid.UUID
+	dialogs       []sqlc.ListDialogsRow
+	listDialogs   *sqlc.ListDialogsParams
+	countDialogs  *sqlc.CountDialogsParams
 	removed       []uuid.UUID
 
 	participant *sqlc.GetParticipantStatusRow
@@ -122,6 +125,16 @@ func (f *fakeQueries) GetDialog(_ context.Context, arg sqlc.GetDialogParams) (sq
 		return sqlc.DialogsDialog{}, pgx.ErrNoRows
 	}
 	return *f.dialog, nil
+}
+
+func (f *fakeQueries) ListDialogs(_ context.Context, arg sqlc.ListDialogsParams) ([]sqlc.ListDialogsRow, error) {
+	f.listDialogs = &arg
+	return f.dialogs, f.call()
+}
+
+func (f *fakeQueries) CountDialogs(_ context.Context, arg sqlc.CountDialogsParams) (int64, error) {
+	f.countDialogs = &arg
+	return int64(len(f.dialogs)), f.call()
 }
 
 func (f *fakeQueries) CreateDialog(_ context.Context, arg sqlc.CreateDialogParams) (sqlc.DialogsDialog, error) {

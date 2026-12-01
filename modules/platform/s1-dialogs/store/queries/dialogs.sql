@@ -54,3 +54,34 @@ from dialogs.dialogs
 where id = @id
   and service_id = @service_id
   and not removed;
+
+-- name: ListDialogs :many
+select d.*,
+       array(select dc.client_id
+             from dialogs.dialog_clients dc
+             where dc.dialog_id = d.id
+               and not dc.removed
+             order by dc.created, dc.client_id)::uuid[] as client_ids
+from dialogs.dialogs d
+where d.service_id = @service_id
+  and not d.removed
+  and (sqlc.narg(status)::varchar is null or d.status = sqlc.narg(status))
+  and (sqlc.narg(client_id)::uuid is null or exists(select 1
+                                                     from dialogs.dialog_clients dc
+                                                     where dc.dialog_id = d.id
+                                                       and dc.client_id = sqlc.narg(client_id)
+                                                       and not dc.removed))
+order by d.last_message_at desc nulls last, d.created desc, d.id desc
+limit @size::int offset @skip::bigint;
+
+-- name: CountDialogs :one
+select count(*)
+from dialogs.dialogs d
+where d.service_id = @service_id
+  and not d.removed
+  and (sqlc.narg(status)::varchar is null or d.status = sqlc.narg(status))
+  and (sqlc.narg(client_id)::uuid is null or exists(select 1
+                                                     from dialogs.dialog_clients dc
+                                                     where dc.dialog_id = d.id
+                                                       and dc.client_id = sqlc.narg(client_id)
+                                                       and not dc.removed));

@@ -186,7 +186,7 @@ func TestRemoveDialogsDBError(t *testing.T) {
 }
 
 func TestNotImplemented(t *testing.T) {
-	rec := testutil.Do(t, newDeps().server(), http.MethodGet, "/api/dialogs/dialog/list", nil)
+	rec := testutil.Do(t, newDeps().server(), http.MethodPost, "/api/dialogs/client/block", nil)
 
 	require.Equal(t, http.StatusNotImplemented, rec.Code)
 }
@@ -261,4 +261,81 @@ func TestGetDialogDBError(t *testing.T) {
 	code, _ := getDialog(t, d, uuid.NewString(), uuid.NewString())
 
 	require.Equal(t, http.StatusInternalServerError, code)
+}
+
+func TestListDialogs(t *testing.T) {
+	d := newDeps()
+	serviceID, clientID := uuid.New(), uuid.New()
+	d.q.dialogs = []sqlc.ListDialogsRow{
+		{ID: uuid.New(), ServiceID: serviceID, Type: "private", Status: "active", Created: created, ClientIds: []uuid.UUID{clientID}},
+	}
+	row := d.q.dialogs[0]
+
+	rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/dialog/list?serviceId="+serviceID.String()+
+		"&clientId="+clientID.String()+"&status=active&page=1&size=10", nil)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, dialogsapi.DialogPageDto{
+		Items: []dialogsapi.DialogDto{{
+			Id:        row.ID.String(),
+			ServiceId: serviceID.String(),
+			ClientIds: []string{clientID.String()},
+			Type:      dialogsapi.DIALOGTYPE_PRIVATE,
+			Status:    dialogsapi.DIALOGSTATUS_ACTIVE,
+			Created:   created,
+		}},
+		Page:  1,
+		Size:  10,
+		Total: 1,
+	}, testutil.DecodeJSON[dialogsapi.DialogPageDto](t, rec))
+	require.Equal(t, sqlc.ListDialogsParams{
+		ServiceID: serviceID,
+		Status:    ptr("active"),
+		ClientID:  &clientID,
+		Skip:      10,
+		Size:      10,
+	}, *d.q.listDialogs)
+	require.Equal(t, sqlc.CountDialogsParams{ServiceID: serviceID, Status: ptr("active"), ClientID: &clientID}, *d.q.countDialogs)
+}
+
+func TestListDialogsDefaults(t *testing.T) {
+	d := newDeps()
+	serviceID := uuid.New()
+
+	rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/dialog/list?serviceId="+serviceID.String(), nil)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, dialogsapi.DialogPageDto{Items: []dialogsapi.DialogDto{}, Page: 0, Size: 20, Total: 0},
+		testutil.DecodeJSON[dialogsapi.DialogPageDto](t, rec))
+	require.Equal(t, sqlc.ListDialogsParams{ServiceID: serviceID, Size: 20}, *d.q.listDialogs)
+}
+
+func TestListDialogsInvalid(t *testing.T) {
+	serviceID := uuid.NewString()
+	for name, query := range map[string]string{
+		"нет serviceId":      "",
+		"serviceId не uuid":  "serviceId=abc",
+		"clientId не uuid":   "serviceId=" + serviceID + "&clientId=abc",
+		"неизвестный status": "serviceId=" + serviceID + "&status=removed",
+		"page меньше 0":      "serviceId=" + serviceID + "&page=-1",
+		"size больше 100":    "serviceId=" + serviceID + "&size=101",
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDeps()
+
+			rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/dialog/list?"+query, nil)
+
+			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			require.Zero(t, d.q.calls)
+		})
+	}
+}
+
+func TestListDialogsDBError(t *testing.T) {
+	d := newDeps()
+	d.q.err = errors.New("connection refused")
+
+	rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/dialog/list?serviceId="+uuid.NewString(), nil)
+
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
 }
