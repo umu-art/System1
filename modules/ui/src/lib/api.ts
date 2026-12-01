@@ -29,7 +29,15 @@ function shortPath(input: RequestInfo | URL): string {
   }
 }
 
-const loggedFetch: typeof fetch = async (input, init) => {
+interface LoggedFetchOptions {
+  silentStatuses?: number[]
+}
+
+async function loggedFetch(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+  opts?: LoggedFetchOptions,
+): Promise<Response> {
   const method = (init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase()
   const path = shortPath(input)
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
@@ -75,7 +83,7 @@ const loggedFetch: typeof fetch = async (input, init) => {
       errorMessage,
     })
 
-    if (!res.ok) {
+    if (!res.ok && !opts?.silentStatuses?.includes(res.status)) {
       const title = `${res.status} · ${method} ${path.split('?')[0]}`
       const opts = {
         description: errorMessage || `Запрос завершился с кодом ${res.status} (${latencyMs} ms)`,
@@ -163,10 +171,16 @@ export const copilotApi = {
     return (await res.json()) as CopilotSessionSnapshot
   },
 
-  async getSession(sessionId: string): Promise<CopilotSessionSnapshot> {
-    const res = await loggedFetch(`/api/scenario-builder/beta/sessions/${sessionId}`, {
-      headers: { Accept: 'application/json' },
-    })
+  async getSession(
+    sessionId: string,
+    opts?: { silentNotFound?: boolean },
+  ): Promise<CopilotSessionSnapshot | null> {
+    const res = await loggedFetch(
+      `/api/scenario-builder/beta/sessions/${sessionId}`,
+      { headers: { Accept: 'application/json' } },
+      opts?.silentNotFound ? { silentStatuses: [404] } : undefined,
+    )
+    if (res.status === 404 && opts?.silentNotFound) return null
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     return (await res.json()) as CopilotSessionSnapshot
   },

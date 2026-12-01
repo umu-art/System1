@@ -1,65 +1,138 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
-  Check,
   CheckCircle2,
-  ChevronDown,
-  Plus,
+  MessageSquare,
+  PanelRight,
+  RefreshCw,
   Send,
   Terminal,
   Trash2,
 } from 'lucide-react'
-import { Popover } from 'radix-ui'
-import { useEffect, useState, type FormEvent } from 'react'
-import type { DialogStatus, MessageDirection } from 's1-ui-api'
-import { Badge, Button, Card, Input, Label, Modal, StatusDot, Textarea } from '@/components/ui'
-import { dialogsApi, messagesApi } from '@/lib/api'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import type {
+  DialogStatus,
+  MessageDeliveryStatus,
+  MessageDirection,
+  MessageProcessingStatus,
+  ServiceClientDto,
+} from 's1-ui-api'
+import {
+  Badge,
+  Button,
+  Card,
+  ConfirmDialog,
+  CopyChip,
+  EmptyState,
+  SegmentedTabs,
+  Textarea,
+} from '@/components/ui'
+import { clientsApi, dialogsApi, messagesApi } from '@/lib/api'
 import { useAppState } from '@/lib/app-state'
 import { setDebugDrawerOpen } from '@/lib/debug-log'
+import { queryKeys } from '@/lib/query-keys'
 import { cn, formatDateTime, formatTime, shortUuid } from '@/lib/utils'
 import { toast } from 'sonner'
+import { CreateDialogModal } from './CreateDialogModal'
+import { DialogInspector } from './DialogInspector'
+import { DialogsSidebar } from './DialogsSidebar'
+
+const PROCESSING_LABELS: Record<MessageProcessingStatus, string> = {
+  pending: 'ожидает',
+  processing: 'в обработке',
+  processed: 'обработано',
+}
+
+const DELIVERY_LABELS: Record<MessageDeliveryStatus, string> = {
+  pending: 'в очереди',
+  sent: 'доставлено',
+  failed: 'сбой отправки',
+}
 
 export function DialogsPage() {
   const queryClient = useQueryClient()
-  const { activeServiceId, activeService } = useAppState()
+  const { activeServiceId, activeService, focusedClientId, clearFocusedClientId } = useAppState()
 
   const [statusFilter, setStatusFilter] = useState<DialogStatus | ''>('')
-  const [filterOpen, setFilterOpen] = useState(false)
+  const [threadSearch, setThreadSearch] = useState('')
   const [selectedDialogId, setSelectedDialogId] = useState<string>('')
+  const [inspectorOpen, setInspectorOpen] = useState(true)
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
+
   const [createOpen, setCreateOpen] = useState(false)
+  const [manualUuidMode, setManualUuidMode] = useState(false)
   const [newClientId, setNewClientId] = useState('')
 
   const [direction, setDirection] = useState<MessageDirection>('outbound')
   const [msgText, setMsgText] = useState('')
+  const [pendingMessage, setPendingMessage] = useState<{
+    text: string
+    direction: MessageDirection
+  } | null>(null)
+  const messagesScrollRef = useRef<HTMLDivElement>(null)
+
+  const clientsQuery = useQuery({
+    queryKey: queryKeys.clients(activeServiceId),
+    enabled: Boolean(activeServiceId),
+    staleTime: 30_000,
+    queryFn: () => clientsApi.listClients({ serviceId: activeServiceId, page: 0, size: 100 }),
+  })
 
   const dialogsQuery = useQuery({
-    queryKey: ['dialogs', activeServiceId, statusFilter],
+    queryKey: queryKeys.dialogs(activeServiceId, {
+      status: statusFilter,
+      clientId: focusedClientId,
+    }),
     enabled: Boolean(activeServiceId),
     queryFn: () =>
       dialogsApi.listDialogs({
         serviceId: activeServiceId,
+        clientId: focusedClientId || undefined,
         status: statusFilter || undefined,
         page: 0,
         size: 50,
       }),
   })
 
+  const clients = clientsQuery.data?.items ?? []
+  const clientMap = useMemo(
+    () => new Map<string, ServiceClientDto>(clients.map((c) => [c.clientId, c])),
+    [clients],
+  )
+  const focusedClient = focusedClientId ? clientMap.get(focusedClientId) : undefined
+
   const dialogs = dialogsQuery.data?.items ?? []
 
+  const filteredDialogs = useMemo(() => {
+    const q = threadSearch.trim().toLowerCase()
+    if (!q) return dialogs
+    return dialogs.filter((d) => {
+      const client = d.clientIds?.[0] ? clientMap.get(d.clientIds[0]) : undefined
+      return (
+        d.id.toLowerCase().includes(q) ||
+        (d.clientIds?.[0] ?? '').toLowerCase().includes(q) ||
+        (client?.displayName.toLowerCase().includes(q) ?? false) ||
+        (client?.phone ?? '').toLowerCase().includes(q)
+      )
+    })
+  }, [clientMap, dialogs, threadSearch])
+
   useEffect(() => {
-    if (dialogs.length === 0) {
+    if (filteredDialogs.length === 0) {
       setSelectedDialogId('')
       return
     }
-    if (!selectedDialogId || !dialogs.some((d) => d.id === selectedDialogId)) {
-      setSelectedDialogId(dialogs[0].id)
+    if (!selectedDialogId || !filteredDialogs.some((d) => d.id === selectedDialogId)) {
+      setSelectedDialogId(filteredDialogs[0].id)
     }
-  }, [dialogs, selectedDialogId])
+  }, [filteredDialogs, selectedDialogId])
 
   const selectedDialog = dialogs.find((d) => d.id === selectedDialogId)
+  const primaryClientId = selectedDialog?.clientIds?.[0]
+  const primaryClient = primaryClientId ? clientMap.get(primaryClientId) : undefined
 
   const messagesQuery = useQuery({
-    queryKey: ['messages', activeServiceId, selectedDialogId],
+    queryKey: queryKeys.messages(activeServiceId, selectedDialogId),
     enabled: Boolean(activeServiceId && selectedDialogId),
     queryFn: () =>
       messagesApi.listMessages({
@@ -71,6 +144,13 @@ export function DialogsPage() {
   })
 
   const messages = [...(messagesQuery.data?.items ?? [])].reverse()
+
+  useEffect(() => {
+    messagesScrollRef.current?.scrollTo({
+      top: messagesScrollRef.current.scrollHeight,
+      behavior: 'smooth',
+    })
+  }, [messages.length, pendingMessage, selectedDialogId])
 
   const createDialogMutation = useMutation({
     mutationFn: () =>
@@ -91,30 +171,46 @@ export function DialogsPage() {
   })
 
   const deleteDialogMutation = useMutation({
-    mutationFn: (id: string) =>
-      dialogsApi.deleteDialog({ id, serviceId: activeServiceId }),
-    onSuccess: () => {
-      window.location.reload()
+    mutationFn: (id: string) => dialogsApi.deleteDialog({ id, serviceId: activeServiceId }),
+    onSuccess: (_data, deletedId) => {
+      toast.success('Диалог удалён')
+      setConfirmDeleteOpen(false)
+      if (selectedDialogId === deletedId) {
+        setSelectedDialogId('')
+      }
+      void queryClient.invalidateQueries({ queryKey: ['dialogs', activeServiceId] })
     },
   })
 
   const sendMessageMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (payload: { text: string; direction: MessageDirection }) =>
       messagesApi.createMessage({
         createMessageRequest: {
           dialogId: selectedDialogId,
-          clientId:
-            direction === 'inbound' ? selectedDialog?.clientIds?.[0] : undefined,
-          direction,
-          text: msgText.trim(),
+          clientId: payload.direction === 'inbound' ? selectedDialog?.clientIds?.[0] : undefined,
+          direction: payload.direction,
+          text: payload.text,
         },
       }),
-    onSuccess: () => {
-      toast.success(direction === 'outbound' ? 'Ответ сохранён и отправлен в очередь' : 'Входящее сообщение сохранено')
+    onMutate: (payload) => {
+      setPendingMessage(payload)
       setMsgText('')
-      void queryClient.invalidateQueries({
-        queryKey: ['messages', activeServiceId, selectedDialogId],
+    },
+    onSuccess: async (_data, payload) => {
+      toast.success(
+        payload.direction === 'outbound'
+          ? 'Ответ сохранён и поставлен в очередь отправки'
+          : 'Тестовое входящее сообщение сохранено',
+      )
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.messages(activeServiceId, selectedDialogId),
       })
+      void queryClient.invalidateQueries({ queryKey: ['dialogs', activeServiceId] })
+      setPendingMessage(null)
+    },
+    onError: (_err, payload) => {
+      setPendingMessage(null)
+      setMsgText(payload.text)
     },
   })
 
@@ -124,10 +220,17 @@ export function DialogsPage() {
     onSuccess: () => {
       toast.success('Сообщение отмечено обработанным')
       void queryClient.invalidateQueries({
-        queryKey: ['messages', activeServiceId, selectedDialogId],
+        queryKey: queryKeys.messages(activeServiceId, selectedDialogId),
       })
     },
   })
+
+  const openCreateModal = () => {
+    const defaultClient = focusedClientId || clients[0]?.clientId || ''
+    setNewClientId(defaultClient)
+    setManualUuidMode(clients.length === 0)
+    setCreateOpen(true)
+  }
 
   const handleCreateDialog = (e: FormEvent) => {
     e.preventDefault()
@@ -137,16 +240,19 @@ export function DialogsPage() {
 
   const handleSend = (e: FormEvent) => {
     e.preventDefault()
-    if (!selectedDialogId || !msgText.trim()) return
-    sendMessageMutation.mutate()
+    const trimmed = msgText.trim()
+    if (!selectedDialogId || !trimmed || sendMessageMutation.isPending) return
+    sendMessageMutation.mutate({ text: trimmed, direction })
   }
 
   if (!activeServiceId) {
     return (
       <div className="p-6">
-        <Card className="p-10 text-center text-xs text-muted">
-          Выберите активный сервис в сайдбаре.
-        </Card>
+        <EmptyState
+          icon={<MessageSquare className="h-5 w-5" />}
+          title="Не выбран активный сервис"
+          description="Выберите сервис в сайдбаре, чтобы открыть его диалоги и сообщения."
+        />
       </div>
     )
   }
@@ -162,8 +268,8 @@ export function DialogsPage() {
                 <p className="text-sm font-medium text-foreground">
                   Не удалось загрузить диалоги сервиса «{activeService?.name}»
                 </p>
-                <p className="mt-0.5 font-mono text-xs text-muted">
-                  GET /api/dialogs/dialog/list вернул ошибку — подробности в API Debug Log
+                <p className="mt-0.5 text-xs text-muted">
+                  Подробности HTTP-запроса доступны в панели API Debug Log.
                 </p>
               </div>
             </div>
@@ -184,141 +290,82 @@ export function DialogsPage() {
 
   return (
     <div className="flex h-full min-h-0">
-      {/* Left: Dialogs list */}
-      <div className="flex w-80 shrink-0 flex-col border-r border-border bg-sidebar">
-        <div className="flex items-center justify-between gap-2 border-b border-border p-3">
-          <Popover.Root open={filterOpen} onOpenChange={setFilterOpen}>
-            <Popover.Trigger asChild>
-              <button
-                type="button"
-                className="flex h-8 flex-1 items-center justify-between gap-2 rounded-lg border border-border-strong bg-surface px-3 text-xs font-medium text-foreground transition-colors hover:border-foreground/40 cursor-pointer"
-              >
-                <span className="truncate">
-                  {statusFilter === ''
-                    ? `Все диалоги (${dialogs.length})`
-                    : statusFilter === 'active'
-                      ? 'Активные'
-                      : 'Бот заблокирован'}
-                </span>
-                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted" />
-              </button>
-            </Popover.Trigger>
-            <Popover.Portal>
-              <Popover.Content
-                align="start"
-                sideOffset={6}
-                className="z-50 w-56 rounded-xl border border-border-strong bg-surface p-1.5 shadow-xl animate-in fade-in-0 zoom-in-95 duration-100"
-              >
-                {(
-                  [
-                    ['', `Все диалоги (${dialogs.length})`],
-                    ['active', 'Активные'],
-                    ['client_blocked_bot', 'Бот заблокирован'],
-                  ] as const
-                ).map(([val, label]) => (
-                  <button
-                    key={val || 'all'}
-                    type="button"
-                    onClick={() => {
-                      setStatusFilter(val)
-                      setFilterOpen(false)
-                    }}
-                    className={cn(
-                      'flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors cursor-pointer',
-                      statusFilter === val
-                        ? 'bg-elevated font-medium text-foreground'
-                        : 'text-secondary hover:bg-subtle hover:text-foreground',
-                    )}
-                  >
-                    <span>{label}</span>
-                    {statusFilter === val && <Check className="h-3.5 w-3.5" />}
-                  </button>
-                ))}
-              </Popover.Content>
-            </Popover.Portal>
-          </Popover.Root>
-          <Button size="sm" variant="secondary" onClick={() => setCreateOpen(true)}>
-            <Plus className="h-3.5 w-3.5" />
-          </Button>
-        </div>
+      <DialogsSidebar
+        dialogs={filteredDialogs}
+        totalDialogs={dialogs.length}
+        isLoading={dialogsQuery.isLoading}
+        selectedDialogId={selectedDialogId}
+        onSelectDialog={setSelectedDialogId}
+        statusFilter={statusFilter}
+        onStatusFilterChange={setStatusFilter}
+        threadSearch={threadSearch}
+        onThreadSearchChange={setThreadSearch}
+        focusedClientId={focusedClientId}
+        focusedClient={focusedClient}
+        onClearFocusedClient={clearFocusedClientId}
+        clientMap={clientMap}
+        onOpenCreate={openCreateModal}
+      />
 
-        <div className="flex-1 overflow-y-auto divide-y divide-border">
-          {dialogsQuery.isLoading && (
-            <div className="p-6 text-center text-xs text-muted">Загрузка…</div>
-          )}
-          {!dialogsQuery.isLoading && dialogs.length === 0 && (
-            <div className="p-6 text-center text-xs text-muted">
-              У сервиса пока нет диалогов
-            </div>
-          )}
-          {dialogs.map((d) => {
-            const active = d.id === selectedDialogId
-            return (
-              <button
-                key={d.id}
-                type="button"
-                onClick={() => setSelectedDialogId(d.id)}
-                className={cn(
-                  'flex w-full flex-col gap-1.5 px-4 py-3 text-left transition-colors cursor-pointer',
-                  active ? 'bg-elevated' : 'hover:bg-subtle',
-                )}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <StatusDot tone={d.status === 'active' ? 'analytics' : 'danger'} />
-                    <span className="truncate font-mono text-xs font-medium text-foreground">
-                      {shortUuid(d.id)}
-                    </span>
-                  </div>
-                  <span className="shrink-0 font-mono text-[10px] text-muted tabular-nums">
-                    {formatTime(d.lastMessageAt ?? d.created)}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-muted">
-                  <span>client: {shortUuid(d.clientIds?.[0])}</span>
-                  <span>{d.status}</span>
-                </div>
-              </button>
-            )
-          })}
-        </div>
-      </div>
-
-      {/* Right: Messages + Composer */}
       <div className="flex min-w-0 flex-1 flex-col bg-background">
         {selectedDialog ? (
           <>
-            <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-3">
+            <div className="flex items-center justify-between gap-3 border-b border-border bg-sidebar/50 px-5 py-3">
               <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs font-semibold text-foreground">
-                    {selectedDialog.id}
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="truncate text-sm font-semibold text-foreground">
+                    {primaryClient?.displayName || shortUuid(selectedDialog.id)}
                   </span>
                   <Badge variant={selectedDialog.status === 'active' ? 'analytics' : 'danger'}>
-                    {selectedDialog.status}
+                    {selectedDialog.status === 'active' ? 'Активен' : 'Бот заблокирован'}
                   </Badge>
+                  <CopyChip value={selectedDialog.id} />
                 </div>
                 <p className="mt-0.5 font-mono text-[11px] text-muted">
-                  Создан: {formatDateTime(selectedDialog.created)} · client:{' '}
-                  {selectedDialog.clientIds?.[0] ?? '—'}
+                  Создан {formatDateTime(selectedDialog.created)}
+                  {primaryClient?.phone ? ` · ${primaryClient.phone}` : ''}
                 </p>
               </div>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => deleteDialogMutation.mutate(selectedDialog.id)}
-              >
-                <Trash2 className="h-3.5 w-3.5 text-domain-danger" />
-              </Button>
+
+              <div className="flex items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  title="Обновить сообщения"
+                  onClick={() =>
+                    void queryClient.invalidateQueries({
+                      queryKey: queryKeys.messages(activeServiceId, selectedDialogId),
+                    })
+                  }
+                >
+                  <RefreshCw className={cn('h-3.5 w-3.5', messagesQuery.isFetching && 'animate-spin')} />
+                </Button>
+                <Button
+                  size="sm"
+                  variant={inspectorOpen ? 'secondary' : 'ghost'}
+                  title="Показать/скрыть инспектор диалога"
+                  onClick={() => setInspectorOpen((v) => !v)}
+                >
+                  <PanelRight className="h-3.5 w-3.5" />
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  title="Удалить диалог"
+                  onClick={() => setConfirmDeleteOpen(true)}
+                >
+                  <Trash2 className="h-3.5 w-3.5 text-domain-danger" />
+                </Button>
+              </div>
             </div>
 
-            <div className="flex-1 space-y-3 overflow-y-auto p-5">
+            <div ref={messagesScrollRef} className="flex-1 space-y-3 overflow-y-auto p-5">
               {messagesQuery.isLoading && (
                 <div className="py-10 text-center text-xs text-muted">Загрузка сообщений…</div>
               )}
-              {!messagesQuery.isLoading && messages.length === 0 && (
-                <div className="py-10 text-center text-xs text-muted">
-                  В этом диалоге пока нет сообщений
+              {!messagesQuery.isLoading && messages.length === 0 && !pendingMessage && (
+                <div className="py-12 text-center text-xs text-muted">
+                  В этом диалоге пока нет сообщений. Отправьте первое сообщение ниже.
                 </div>
               )}
               {messages.map((m) => {
@@ -330,61 +377,99 @@ export function DialogsPage() {
                   >
                     <div
                       className={cn(
-                        'max-w-lg rounded-xl px-4 py-2.5 text-sm leading-relaxed',
+                        'max-w-lg whitespace-pre-wrap rounded-xl px-4 py-2.5 text-sm leading-relaxed',
                         isOutbound
-                          ? 'bg-inverted text-inverted-foreground'
-                          : 'border border-border bg-surface text-foreground',
+                          ? 'bezel-primary bg-inverted text-inverted-foreground'
+                          : 'surface-card text-foreground',
                       )}
                     >
                       {m.text}
                     </div>
-                    <div className="flex items-center gap-2 px-1 font-mono text-[10px] text-muted">
-                      <span>{m.direction}</span>
+                    <div className="flex flex-wrap items-center gap-2 px-1 font-mono text-[10px] text-muted">
+                      <span>{isOutbound ? 'сервис' : 'клиент'}</span>
                       {m.processingStatus && (
-                        <span>proc: {m.processingStatus}</span>
+                        <span>· движок: {PROCESSING_LABELS[m.processingStatus]}</span>
                       )}
                       {m.deliveryStatus && (
-                        <span>deliv: {m.deliveryStatus}</span>
+                        <span
+                          className={cn(
+                            m.deliveryStatus === 'failed' && 'text-domain-danger',
+                            m.deliveryStatus === 'sent' && 'text-domain-analytics',
+                          )}
+                        >
+                          · {DELIVERY_LABELS[m.deliveryStatus]}
+                        </span>
                       )}
                       <span className="tabular-nums">{formatTime(m.created)}</span>
                       {m.direction === 'inbound' && m.processingStatus !== 'processed' && (
                         <button
                           type="button"
                           onClick={() => markProcessedMutation.mutate(m.id)}
-                          className="inline-flex items-center gap-1 text-foreground hover:underline cursor-pointer"
+                          className="inline-flex items-center gap-1 rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] text-foreground transition-colors hover:border-border-strong cursor-pointer"
                         >
-                          <CheckCircle2 className="h-3 w-3" />
-                          processed
+                          <CheckCircle2 className="h-2.5 w-2.5 text-domain-analytics" />
+                          Отметить processed
                         </button>
                       )}
                     </div>
                   </div>
                 )
               })}
+              {pendingMessage && (
+                <div
+                  className={cn(
+                    'flex flex-col gap-1',
+                    pendingMessage.direction === 'outbound' ? 'items-end' : 'items-start',
+                  )}
+                >
+                  <div
+                    className={cn(
+                      'max-w-lg whitespace-pre-wrap rounded-xl px-4 py-2.5 text-sm leading-relaxed opacity-80',
+                      pendingMessage.direction === 'outbound'
+                        ? 'bezel-primary bg-inverted text-inverted-foreground'
+                        : 'surface-card text-foreground',
+                    )}
+                  >
+                    {pendingMessage.text}
+                  </div>
+                  <div className="px-1 font-mono text-[10px] text-muted">отправка…</div>
+                </div>
+              )}
             </div>
 
             <form
               onSubmit={handleSend}
-              className="border-t border-border bg-sidebar p-4 space-y-2.5"
+              className="space-y-2.5 border-t border-border bg-sidebar p-4"
             >
-              <div className="flex items-center gap-2">
-                <select
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <SegmentedTabs
+                  layoutId="dialog-direction"
                   value={direction}
-                  onChange={(e) => setDirection(e.target.value as MessageDirection)}
-                  className="h-8 rounded-lg border border-border-strong bg-surface px-2.5 font-mono text-xs text-foreground focus:outline-none cursor-pointer"
-                >
-                  <option value="outbound">outbound (ответ сервиса)</option>
-                  <option value="inbound">inbound (от клиента)</option>
-                </select>
-                <span className="font-mono text-[11px] text-muted">
-                  POST /api/dialogs/message
-                </span>
+                  onChange={setDirection}
+                  options={[
+                    { value: 'outbound', label: 'Ответ сервиса (outbound)' },
+                    { value: 'inbound', label: 'Тест от клиента (inbound)' },
+                  ]}
+                />
               </div>
               <div className="flex items-end gap-2">
                 <Textarea
                   value={msgText}
                   onChange={(e) => setMsgText(e.target.value)}
-                  placeholder="Текст сообщения…"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault()
+                      const trimmed = msgText.trim()
+                      if (trimmed && !sendMessageMutation.isPending) {
+                        sendMessageMutation.mutate({ text: trimmed, direction })
+                      }
+                    }
+                  }}
+                  placeholder={
+                    direction === 'outbound'
+                      ? 'Напишите ответ от имени сервиса…'
+                      : 'Симулировать входящую реплику клиента…'
+                  }
                   className="min-h-[44px] max-h-32 resize-none py-2.5"
                 />
                 <Button
@@ -399,38 +484,44 @@ export function DialogsPage() {
             </form>
           </>
         ) : (
-          <div className="flex flex-1 items-center justify-center text-xs text-muted">
+          <div className="flex flex-1 items-center justify-center p-6 text-xs text-muted">
             Выберите диалог слева или создайте новый
           </div>
         )}
       </div>
 
-      <Modal
+      {selectedDialog && inspectorOpen && (
+        <DialogInspector
+          dialog={selectedDialog}
+          messagesCount={messagesQuery.data?.total ?? messages.length}
+          clientMap={clientMap}
+        />
+      )}
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        onOpenChange={setConfirmDeleteOpen}
+        title="Удалить диалог?"
+        description={`Диалог ${selectedDialog ? shortUuid(selectedDialog.id) : ''} и его история сообщений в этом сервисе будут удалены.`}
+        confirmLabel="Удалить диалог"
+        pending={deleteDialogMutation.isPending}
+        onConfirm={() => {
+          if (selectedDialog) deleteDialogMutation.mutate(selectedDialog.id)
+        }}
+      />
+
+      <CreateDialogModal
         open={createOpen}
         onOpenChange={setCreateOpen}
-        title="Создать диалог"
-        description="POST /api/dialogs/dialog"
-      >
-        <form onSubmit={handleCreateDialog} className="space-y-4">
-          <div className="space-y-1.5">
-            <Label>Client UUID</Label>
-            <Input
-              required
-              value={newClientId}
-              onChange={(e) => setNewClientId(e.target.value)}
-              placeholder="UUID клиента"
-            />
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="ghost" onClick={() => setCreateOpen(false)}>
-              Отмена
-            </Button>
-            <Button type="submit" disabled={createDialogMutation.isPending}>
-              Создать
-            </Button>
-          </div>
-        </form>
-      </Modal>
+        serviceName={activeService?.name ?? '—'}
+        clients={clients}
+        clientId={newClientId}
+        onClientIdChange={setNewClientId}
+        manualUuidMode={manualUuidMode}
+        onToggleManualMode={() => setManualUuidMode((v) => !v)}
+        pending={createDialogMutation.isPending}
+        onSubmit={handleCreateDialog}
+      />
     </div>
   )
 }

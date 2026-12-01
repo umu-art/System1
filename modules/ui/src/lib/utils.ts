@@ -24,27 +24,27 @@ export function formatDateTime(date: Date | string | undefined): string {
   })
 }
 
-export function formatRelativeTime(date: Date | string | undefined): string {
-  if (!date) return '—'
-  const d = typeof date === 'string' ? new Date(date) : date
-  const diffSec = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000))
-  if (diffSec < 60) return `${diffSec}с назад`
-  const diffMin = Math.floor(diffSec / 60)
-  if (diffMin < 60) return `${diffMin}м назад`
-  const diffHr = Math.floor(diffMin / 60)
-  if (diffHr < 24) return `${diffHr}ч назад`
-  return `${Math.floor(diffHr / 24)}д назад`
-}
-
 export function shortUuid(id: string | undefined): string {
   if (!id) return '—'
   return id.length > 13 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id
 }
 
-export function formatRub(amount: number): string {
-  return new Intl.NumberFormat('ru-RU', {
-    style: 'currency',
-    currency: 'RUB',
-    maximumFractionDigits: 0,
-  }).format(amount)
+export function getInitials(
+  primary?: string,
+  secondary?: string,
+  fallback = '??',
+): string {
+  const first = primary?.trim() ?? ''
+  const second = secondary?.trim() ?? ''
+  if (first && second) {
+    return `${first[0]}${second[0]}`.toUpperCase()
+  }
+  const parts = first.split(/\s+/).filter(Boolean)
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+  }
+  if (first) {
+    return first.slice(0, 2).toUpperCase()
+  }
+  return fallback
 }
