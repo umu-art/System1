@@ -346,7 +346,7 @@ func TestBlockClientNotFound(t *testing.T) {
 }
 
 func TestServiceClientRequestInvalid(t *testing.T) {
-	for _, path := range []string{"/api/dialogs/client/block"} {
+	for _, path := range []string{"/api/dialogs/client/block", "/api/dialogs/client/unblock"} {
 		for name, body := range map[string]any{
 			"нет clientId":      map[string]any{"serviceId": uuid.NewString()},
 			"clientId не uuid":  map[string]any{"clientId": "abc", "serviceId": uuid.NewString()},
@@ -374,4 +374,31 @@ func TestBlockClientDBError(t *testing.T) {
 	code, _ := postServiceClient(t, d, "/api/dialogs/client/block", body)
 
 	require.Equal(t, http.StatusInternalServerError, code)
+}
+
+func TestUnblockClient(t *testing.T) {
+	for name, blocked := range map[string]bool{"заблокирован": true, "уже разблокирован": false} {
+		t.Run(name, func(t *testing.T) {
+			d := newDeps()
+			body := withServiceClient(d, blocked)
+
+			rec := testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/client/unblock", body)
+
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			got := testutil.DecodeJSON[dialogsapi.ServiceClientDto](t, rec)
+			require.False(t, got.Blocked)
+			require.Equal(t, d.q.serviceClient.ClientID.String(), got.ClientId)
+		})
+	}
+}
+
+func TestUnblockClientNotFound(t *testing.T) {
+	d := newDeps()
+	withServiceClient(d, true)
+
+	code, body := postServiceClient(t, d, "/api/dialogs/client/unblock",
+		map[string]any{"clientId": d.q.serviceClient.ClientID, "serviceId": uuid.NewString()})
+
+	require.Equal(t, http.StatusUnprocessableEntity, code, body)
+	require.True(t, d.q.serviceClient.Blocked)
 }

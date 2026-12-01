@@ -100,8 +100,8 @@ func (h *Client) BlockClient(c echo.Context) error {
 	return h.setBlocked(c, true)
 }
 
-func (h *Client) UnblockClient(_ echo.Context) error {
-	return apperr.NotImplemented()
+func (h *Client) UnblockClient(c echo.Context) error {
+	return h.setBlocked(c, false)
 }
 
 func (h *Client) setBlocked(c echo.Context, blocked bool) error {
