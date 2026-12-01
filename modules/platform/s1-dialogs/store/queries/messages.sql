@@ -92,3 +92,21 @@ from dialogs.messages m
 where m.id = @id
   and d.service_id = @service_id
   and not d.removed;
+
+-- name: ListMessages :many
+select m.*
+from dialogs.messages m
+         join dialogs.dialogs d on d.id = m.dialog_id
+where d.service_id = @service_id
+  and not d.removed
+  and (sqlc.narg(dialog_id)::uuid is null or m.dialog_id = sqlc.narg(dialog_id))
+order by m.created desc, m.id desc
+limit @size::int offset @skip::bigint;
+
+-- name: CountMessages :one
+select count(*)
+from dialogs.messages m
+         join dialogs.dialogs d on d.id = m.dialog_id
+where d.service_id = @service_id
+  and not d.removed
+  and (sqlc.narg(dialog_id)::uuid is null or m.dialog_id = sqlc.narg(dialog_id));

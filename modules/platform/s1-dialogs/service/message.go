@@ -265,6 +265,28 @@ func (s *Message) Get(ctx context.Context, id, serviceID uuid.UUID) (dialogsapi.
 	return messageDto(msg), nil
 }
 
+// List возвращает страницу сообщений неудалённых диалогов сервиса, новые первыми.
+func (s *Message) List(ctx context.Context, serviceID uuid.UUID, dialogID *uuid.UUID, page, size int32) (dialogsapi.MessagePageDto, error) {
+	rows, err := s.q.ListMessages(ctx, sqlc.ListMessagesParams{
+		ServiceID: serviceID,
+		DialogID:  dialogID,
+		Skip:      int64(page) * int64(size),
+		Size:      size,
+	})
+	if err != nil {
+		return dialogsapi.MessagePageDto{}, fmt.Errorf("list messages: %w", err)
+	}
+	total, err := s.q.CountMessages(ctx, sqlc.CountMessagesParams{ServiceID: serviceID, DialogID: dialogID})
+	if err != nil {
+		return dialogsapi.MessagePageDto{}, fmt.Errorf("count messages: %w", err)
+	}
+	items := make([]dialogsapi.MessageDto, len(rows))
+	for i, row := range rows {
+		items[i] = messageDto(row)
+	}
+	return dialogsapi.MessagePageDto{Items: items, Page: page, Size: size, Total: int32(total)}, nil
+}
+
 func messageDto(row sqlc.DialogsMessage) dialogsapi.MessageDto {
 	dto := dialogsapi.MessageDto{
 		Id:               row.ID.String(),

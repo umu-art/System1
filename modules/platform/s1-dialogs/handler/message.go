@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 
 	dialogsapi "s1_dialogs_api/models"
@@ -94,8 +95,28 @@ func (h *Message) GetMessage(c echo.Context) error {
 	return c.JSON(http.StatusOK, dto)
 }
 
-func (h *Message) ListMessages(_ echo.Context) error {
-	return apperr.NotImplemented()
+func (h *Message) ListMessages(c echo.Context) error {
+	serviceID, err := httpx.QueryUUID(c, "serviceId")
+	if err != nil {
+		return err
+	}
+	var dialogID *uuid.UUID
+	if c.QueryParam("dialogId") != "" {
+		id, err := httpx.QueryUUID(c, "dialogId")
+		if err != nil {
+			return err
+		}
+		dialogID = &id
+	}
+	page, size, err := pageParams(c)
+	if err != nil {
+		return err
+	}
+	dto, err := h.svc.List(c.Request().Context(), serviceID, dialogID, page, size)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, dto)
 }
 
 func (h *Message) ReportMessageDelivery(c echo.Context) error {

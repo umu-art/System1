@@ -48,6 +48,9 @@ type fakeQueries struct {
 
 	message        *sqlc.DialogsMessage
 	messageService uuid.UUID
+	messages       []sqlc.DialogsMessage
+	listMessages   *sqlc.ListMessagesParams
+	countMessages  *sqlc.CountMessagesParams
 	sender         sqlc.GetSenderStatusRow
 	earlier        bool
 	skipped        bool
@@ -225,6 +228,16 @@ func (f *fakeQueries) GetMessage(_ context.Context, arg sqlc.GetMessageParams) (
 		return sqlc.DialogsMessage{}, pgx.ErrNoRows
 	}
 	return *f.message, nil
+}
+
+func (f *fakeQueries) ListMessages(_ context.Context, arg sqlc.ListMessagesParams) ([]sqlc.DialogsMessage, error) {
+	f.listMessages = &arg
+	return f.messages, f.call()
+}
+
+func (f *fakeQueries) CountMessages(_ context.Context, arg sqlc.CountMessagesParams) (int64, error) {
+	f.countMessages = &arg
+	return int64(len(f.messages)), f.call()
 }
 
 func (f *fakeQueries) LockInboundMessage(_ context.Context, id uuid.UUID) (sqlc.DialogsMessage, error) {

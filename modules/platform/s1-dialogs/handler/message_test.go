@@ -451,3 +451,78 @@ func TestGetMessageDBError(t *testing.T) {
 
 	require.Equal(t, http.StatusInternalServerError, code)
 }
+
+func TestListMessages(t *testing.T) {
+	d := newDeps()
+	serviceID, dialogID := uuid.New(), uuid.New()
+	d.q.messages = []sqlc.DialogsMessage{{
+		ID:             uuid.New(),
+		DialogID:       dialogID,
+		Direction:      "outbound",
+		Text:           "Доставка бесплатная",
+		DeliveryStatus: ptr("sent"),
+		Created:        created,
+	}}
+	msg := d.q.messages[0]
+
+	rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/message/list?serviceId="+serviceID.String()+
+		"&dialogId="+dialogID.String()+"&page=3&size=2", nil)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, dialogsapi.MessagePageDto{
+		Items: []dialogsapi.MessageDto{{
+			Id:             msg.ID.String(),
+			DialogId:       dialogID.String(),
+			Direction:      dialogsapi.MESSAGEDIRECTION_OUTBOUND,
+			Text:           "Доставка бесплатная",
+			DeliveryStatus: dialogsapi.MESSAGEDELIVERYSTATUS_SENT,
+			Created:        created,
+		}},
+		Page:  3,
+		Size:  2,
+		Total: 1,
+	}, testutil.DecodeJSON[dialogsapi.MessagePageDto](t, rec))
+	require.Equal(t, sqlc.ListMessagesParams{ServiceID: serviceID, DialogID: &dialogID, Skip: 6, Size: 2}, *d.q.listMessages)
+	require.Equal(t, sqlc.CountMessagesParams{ServiceID: serviceID, DialogID: &dialogID}, *d.q.countMessages)
+}
+
+func TestListMessagesDefaults(t *testing.T) {
+	d := newDeps()
+	serviceID := uuid.New()
+
+	rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/message/list?serviceId="+serviceID.String(), nil)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, dialogsapi.MessagePageDto{Items: []dialogsapi.MessageDto{}, Page: 0, Size: 20, Total: 0},
+		testutil.DecodeJSON[dialogsapi.MessagePageDto](t, rec))
+	require.Equal(t, sqlc.ListMessagesParams{ServiceID: serviceID, Size: 20}, *d.q.listMessages)
+}
+
+func TestListMessagesInvalid(t *testing.T) {
+	serviceID := uuid.NewString()
+	for name, query := range map[string]string{
+		"нет serviceId":     "",
+		"serviceId не uuid": "serviceId=abc",
+		"dialogId не uuid":  "serviceId=" + serviceID + "&dialogId=abc",
+		"page не число":     "serviceId=" + serviceID + "&page=x",
+		"size 0":            "serviceId=" + serviceID + "&size=0",
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDeps()
+
+			rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/message/list?"+query, nil)
+
+			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			require.Zero(t, d.q.calls)
+		})
+	}
+}
+
+func TestListMessagesDBError(t *testing.T) {
+	d := newDeps()
+	d.q.err = errors.New("connection refused")
+
+	rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/message/list?serviceId="+uuid.NewString(), nil)
+
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+}
