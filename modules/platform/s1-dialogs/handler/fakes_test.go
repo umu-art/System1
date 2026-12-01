@@ -114,6 +114,16 @@ func (f *fakeQueries) FindPrivateDialog(_ context.Context, _ sqlc.FindPrivateDia
 	return *f.dialog, nil
 }
 
+func (f *fakeQueries) GetDialog(_ context.Context, arg sqlc.GetDialogParams) (sqlc.DialogsDialog, error) {
+	if err := f.call(); err != nil {
+		return sqlc.DialogsDialog{}, err
+	}
+	if f.dialog == nil || f.dialog.ID != arg.ID || f.dialog.ServiceID != arg.ServiceID {
+		return sqlc.DialogsDialog{}, pgx.ErrNoRows
+	}
+	return *f.dialog, nil
+}
+
 func (f *fakeQueries) CreateDialog(_ context.Context, arg sqlc.CreateDialogParams) (sqlc.DialogsDialog, error) {
 	if err := f.call(); err != nil {
 		return sqlc.DialogsDialog{}, err

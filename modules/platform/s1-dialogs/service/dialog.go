@@ -73,6 +73,19 @@ func (s *Dialog) Create(ctx context.Context, clientID, serviceID uuid.UUID, typ 
 	return dialogDto(dialog, clientIDs), nil
 }
 
+// Get возвращает неудалённый диалог сервиса.
+func (s *Dialog) Get(ctx context.Context, id, serviceID uuid.UUID) (dialogsapi.DialogDto, error) {
+	dialog, err := s.q.GetDialog(ctx, sqlc.GetDialogParams{ID: id, ServiceID: serviceID})
+	if err != nil {
+		return dialogsapi.DialogDto{}, fmt.Errorf("get dialog: %w", pg.MapErr(err))
+	}
+	clientIDs, err := s.q.ListDialogClientIDs(ctx, dialog.ID)
+	if err != nil {
+		return dialogsapi.DialogDto{}, fmt.Errorf("list dialog clients: %w", err)
+	}
+	return dialogDto(dialog, clientIDs), nil
+}
+
 // RemoveBatch мягко удаляет диалоги, уже удалённые и несуществующие пропускает.
 func (s *Dialog) RemoveBatch(ctx context.Context, ids []uuid.UUID) error {
 	if err := s.q.RemoveDialogs(ctx, ids); err != nil {

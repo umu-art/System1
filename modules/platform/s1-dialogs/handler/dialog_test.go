@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -188,4 +189,76 @@ func TestNotImplemented(t *testing.T) {
 	rec := testutil.Do(t, newDeps().server(), http.MethodGet, "/api/dialogs/dialog/list", nil)
 
 	require.Equal(t, http.StatusNotImplemented, rec.Code)
+}
+
+func getDialog(t *testing.T, d *deps, id, serviceID string) (int, string) {
+	t.Helper()
+	rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/dialog?id="+id+"&serviceId="+serviceID, nil)
+	return rec.Code, rec.Body.String()
+}
+
+func TestGetDialog(t *testing.T) {
+	d := newDeps()
+	lastMessageAt := created.Add(time.Minute)
+	d.q.dialog = &sqlc.DialogsDialog{
+		ID:            uuid.New(),
+		ServiceID:     uuid.New(),
+		Type:          "private",
+		Status:        "client_blocked_bot",
+		LastMessageAt: &lastMessageAt,
+		Created:       created,
+	}
+	clientID := uuid.New()
+	d.q.dialogClients = []uuid.UUID{clientID}
+	dialog := d.q.dialog
+
+	rec := testutil.Do(t, d.server(), http.MethodGet,
+		"/api/dialogs/dialog?id="+dialog.ID.String()+"&serviceId="+dialog.ServiceID.String(), nil)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, dialogsapi.DialogDto{
+		Id:            dialog.ID.String(),
+		ServiceId:     dialog.ServiceID.String(),
+		ClientIds:     []string{clientID.String()},
+		Type:          dialogsapi.DIALOGTYPE_PRIVATE,
+		Status:        dialogsapi.DIALOGSTATUS_CLIENT_BLOCKED_BOT,
+		LastMessageAt: lastMessageAt,
+		Created:       created,
+	}, testutil.DecodeJSON[dialogsapi.DialogDto](t, rec))
+}
+
+func TestGetDialogNotFound(t *testing.T) {
+	d := newDeps()
+	d.q.dialog = &sqlc.DialogsDialog{ID: uuid.New(), ServiceID: uuid.New()}
+
+	code, body := getDialog(t, d, d.q.dialog.ID.String(), uuid.NewString())
+
+	require.Equal(t, http.StatusNotFound, code, body)
+}
+
+func TestGetDialogInvalidID(t *testing.T) {
+	for name, query := range map[string][2]string{
+		"нет id":            {"", uuid.NewString()},
+		"id не uuid":        {"abc", uuid.NewString()},
+		"нет serviceId":     {uuid.NewString(), ""},
+		"serviceId не uuid": {uuid.NewString(), "abc"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDeps()
+
+			code, body := getDialog(t, d, query[0], query[1])
+
+			require.Equal(t, http.StatusBadRequest, code, body)
+			require.Zero(t, d.q.calls)
+		})
+	}
+}
+
+func TestGetDialogDBError(t *testing.T) {
+	d := newDeps()
+	d.q.err = errors.New("connection refused")
+
+	code, _ := getDialog(t, d, uuid.NewString(), uuid.NewString())
+
+	require.Equal(t, http.StatusInternalServerError, code)
 }
