@@ -6,7 +6,7 @@ info:
   version: 1.0.0
 
 paths:
-  /v1/workflow/run:
+  /api/workflow-engine/run:
     parameters:
       - $ref: './common.yaml#/components/parameters/TemporaryUserId'
     post:
@@ -38,7 +38,7 @@ paths:
         '503':
           description: Обмен с сервисом диалогов недоступен.
 
-  /v1/workflow/run/by-message/{messageId}:
+  /api/workflow-engine/run/by-message/{messageId}:
     parameters:
       - $ref: './common.yaml#/components/parameters/TemporaryUserId'
       - name: messageId
@@ -61,7 +61,7 @@ paths:
         '404':
           description: Сообщение ещё не связано с доступным владельцу запуском.
 
-  /v1/workflow/run/{runId}:
+  /api/workflow-engine/run/{runId}:
     parameters:
       - $ref: './common.yaml#/components/parameters/TemporaryUserId'
       - $ref: '#/components/parameters/RunId'
@@ -78,7 +78,7 @@ paths:
         '404':
           description: Запуск не найден.
 
-  /v1/workflow/run/{runId}/events:
+  /api/workflow-engine/run/{runId}/events:
     parameters:
       - $ref: './common.yaml#/components/parameters/TemporaryUserId'
       - $ref: '#/components/parameters/RunId'

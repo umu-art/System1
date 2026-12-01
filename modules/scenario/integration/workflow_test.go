@@ -48,39 +48,39 @@ func TestWorkflowServices(t *testing.T) {
 		t.Helper()
 		request(t, validatorServer.URL, method, path, ownerID, body, result, status)
 	}
-	request(t, validatorServer.URL, "GET", "/v1/workflow/list", "", nil, nil, 200)
-	request(t, validatorServer.URL, "GET", "/v1/workflow/list", "not-a-uuid", nil, nil, 400)
-	request(t, validatorServer.URL, "GET", "/v1/workflow/list?userId="+ownerID+"&userId="+otherOwnerID,
+	request(t, validatorServer.URL, "GET", "/api/workflow-validator/workflow/list", "", nil, nil, 200)
+	request(t, validatorServer.URL, "GET", "/api/workflow-validator/workflow/list", "not-a-uuid", nil, nil, 400)
+	request(t, validatorServer.URL, "GET", "/api/workflow-validator/workflow/list?userId="+ownerID+"&userId="+otherOwnerID,
 		"", nil, nil, 400)
 	call("GET", "/readyz", nil, nil, 200)
 
 	var manifest validatorapi.WorkflowManifestDto
-	call("GET", "/v1/workflow/block/metadata", nil, nil, 404)
-	call("GET", "/v1/workflow/block/manifest", nil, &manifest, 200)
+	call("GET", "/api/workflow-validator/workflow/block/metadata", nil, nil, 404)
+	call("GET", "/api/workflow-validator/workflow/block/manifest", nil, &manifest, 200)
 	if len(manifest.BlockTypes) != 10 {
 		t.Fatalf("unexpected catalog: %d types", len(manifest.BlockTypes))
 	}
-	call("POST", "/v1/workflow", map[string]string{"serviceId": otherServiceID}, nil, 404)
+	call("POST", "/api/workflow-validator/workflow", map[string]string{"serviceId": otherServiceID}, nil, 404)
 
 	var voice validatorapi.WorkflowDto
 	var payment validatorapi.WorkflowDto
 	for _, workflow := range []*validatorapi.WorkflowDto{&voice, &payment} {
-		call("POST", "/v1/workflow", map[string]string{"serviceId": serviceID}, workflow, 201)
+		call("POST", "/api/workflow-validator/workflow", map[string]string{"serviceId": serviceID}, workflow, 201)
 		if workflow.ServiceId != serviceID || workflow.WorkflowId == "" {
 			t.Fatalf("unexpected workflow: %+v", workflow)
 		}
 	}
 	var list validatorapi.WorkflowListDto
-	call("GET", "/v1/workflow/list", nil, &list, 200)
+	call("GET", "/api/workflow-validator/workflow/list", nil, &list, 200)
 	if len(list.Workflows) != 2 {
 		t.Fatalf("expected two workflows, got %d", len(list.Workflows))
 	}
 	var otherList validatorapi.WorkflowListDto
-	request(t, validatorServer.URL, "GET", "/v1/workflow/list", otherOwnerID, nil, &otherList, 200)
+	request(t, validatorServer.URL, "GET", "/api/workflow-validator/workflow/list", otherOwnerID, nil, &otherList, 200)
 	if len(otherList.Workflows) != 0 {
 		t.Fatalf("another user can see the workflows: %+v", otherList)
 	}
-	voicePath := "/v1/workflow/" + voice.WorkflowId
+	voicePath := "/api/workflow-validator/workflow/" + voice.WorkflowId
 	request(t, validatorServer.URL, "GET", voicePath, "", nil, nil, 404)
 	request(t, validatorServer.URL, "GET", voicePath, otherOwnerID, nil, nil, 404)
 	call("GET", voicePath, nil, &voice, 200)
@@ -123,7 +123,7 @@ func TestWorkflowServices(t *testing.T) {
 	startBody := runapi.StartWorkflowRunRequest{RunId: runID, WorkflowId: voice.WorkflowId, EntryBlockId: "voice.start"}
 	engine := startExecutor(t, dsn)
 	request(t, engine.URL, "GET", "/readyz", "", nil, nil, 200)
-	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, runapi.StartWorkflowRunRequest{
+	request(t, engine.URL, "POST", "/api/workflow-engine/run", ownerID, runapi.StartWorkflowRunRequest{
 		RunId: paymentRunID, WorkflowId: payment.WorkflowId, EntryBlockId: "start",
 	}, nil, 404)
 	savedRun := func(id string) persistedRun {
@@ -137,15 +137,15 @@ func TestWorkflowServices(t *testing.T) {
 		return saved
 	}
 	var state runapi.WorkflowRunDto
-	request(t, engine.URL, "POST", "/v1/workflow/run", "", startBody, nil, 404)
-	request(t, engine.URL, "POST", "/v1/workflow/run", otherOwnerID, startBody, nil, 404)
-	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, startBody, &state, 200)
+	request(t, engine.URL, "POST", "/api/workflow-engine/run", "", startBody, nil, 404)
+	request(t, engine.URL, "POST", "/api/workflow-engine/run", otherOwnerID, startBody, nil, 404)
+	request(t, engine.URL, "POST", "/api/workflow-engine/run", ownerID, startBody, &state, 200)
 	saved := savedRun(runID)
 	if state.Status != "waiting_message" || state.BlockId != "voice.wait_text" || len(saved.Messages) != 1 || saved.Messages[0].DialogsStatus != "" {
 		t.Fatalf("run did not wait for text: %+v", state)
 	}
 	var response map[string]json.RawMessage
-	request(t, engine.URL, "GET", "/v1/workflow/run/"+runID, ownerID, nil, &response, 200)
+	request(t, engine.URL, "GET", "/api/workflow-engine/run/"+runID, ownerID, nil, &response, 200)
 	for _, key := range []string{"input", "state", "results", "messages"} {
 		if _, exists := response[key]; exists {
 			t.Fatalf("internal field %q appeared in the run response", key)
@@ -163,7 +163,7 @@ func TestWorkflowServices(t *testing.T) {
 	// The new HTTP server and connection pool recover the run from PostgreSQL.
 	engine.Close()
 	engine = startExecutor(t, dsn)
-	runPath := "/v1/workflow/run/" + runID
+	runPath := "/api/workflow-engine/run/" + runID
 	request(t, engine.URL, "GET", runPath, "", nil, nil, 404)
 	request(t, engine.URL, "GET", runPath, otherOwnerID, nil, nil, 404)
 	request(t, engine.URL, "POST", runPath+"/events", otherOwnerID,
@@ -195,7 +195,7 @@ func TestWorkflowServices(t *testing.T) {
 	}
 	parallel.Wait()
 	state = runapi.WorkflowRunDto{}
-	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, startBody, &state, 200)
+	request(t, engine.URL, "POST", "/api/workflow-engine/run", ownerID, startBody, &state, 200)
 	saved = savedRun(runID)
 	if state.Status != "completed" || state.BlockId != "" || saved.Input["text"] != event.Text || len(saved.Messages) != 3 ||
 		saved.Results["voice.generate"] != nil || saved.Messages[2].Text != "Озвучить текст не удалось. Чтобы попробовать ещё раз, отправьте /voice." {
@@ -203,7 +203,7 @@ func TestWorkflowServices(t *testing.T) {
 	}
 
 	state = runapi.WorkflowRunDto{}
-	paymentPath := "/v1/workflow/" + payment.WorkflowId
+	paymentPath := "/api/workflow-validator/workflow/" + payment.WorkflowId
 	call("POST", paymentPath+"/bulk/block", graphBatch(
 		block("start", "command", `{"command":"/order","scope":"entry","next":"pay"}`),
 		block("pay", "wait_payment", `{"paymentId":"test-payment","onSucceeded":"set","onCanceled":"cancel"}`),
@@ -213,14 +213,14 @@ func TestWorkflowServices(t *testing.T) {
 		block("cancel", "send_message", `{"text":"Отмена"}`),
 	), nil, 204)
 
-	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, runapi.StartWorkflowRunRequest{
+	request(t, engine.URL, "POST", "/api/workflow-engine/run", ownerID, runapi.StartWorkflowRunRequest{
 		RunId: paymentRunID, WorkflowId: payment.WorkflowId, EntryBlockId: "start",
 	}, &state, 200)
 	if state.Status != "waiting_payment" {
 		t.Fatalf("did not wait for payment: %+v", state)
 	}
 
-	paymentEvents := "/v1/workflow/run/" + paymentRunID + "/events"
+	paymentEvents := "/api/workflow-engine/run/" + paymentRunID + "/events"
 	request(t, engine.URL, "POST", paymentEvents, ownerID, runapi.WorkflowRunEventRequest{
 		EventId: uuid.NewString(), PaymentId: "incorrect", PaymentStatus: "succeeded",
 	}, nil, 409)
@@ -228,17 +228,17 @@ func TestWorkflowServices(t *testing.T) {
 		EventId: uuid.NewString(), PaymentId: "test-payment", PaymentStatus: "succeeded",
 	}, &state, 200)
 	state = runapi.WorkflowRunDto{}
-	request(t, engine.URL, "GET", "/v1/workflow/run/"+paymentRunID, ownerID, nil, &state, 200)
+	request(t, engine.URL, "GET", "/api/workflow-engine/run/"+paymentRunID, ownerID, nil, &state, 200)
 	saved = savedRun(paymentRunID)
 	if state.Status != "completed" || saved.State["balance"] != float64(3) || saved.Results["pay"]["status"] != "succeeded" {
 		t.Fatalf("unexpected paid run: %+v", state)
 	}
 
 	var canceled runapi.WorkflowRunDto
-	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, runapi.StartWorkflowRunRequest{
+	request(t, engine.URL, "POST", "/api/workflow-engine/run", ownerID, runapi.StartWorkflowRunRequest{
 		RunId: canceledRunID, WorkflowId: payment.WorkflowId, EntryBlockId: "start",
 	}, &canceled, 200)
-	request(t, engine.URL, "POST", "/v1/workflow/run/"+canceledRunID+"/events", ownerID, runapi.WorkflowRunEventRequest{
+	request(t, engine.URL, "POST", "/api/workflow-engine/run/"+canceledRunID+"/events", ownerID, runapi.WorkflowRunEventRequest{
 		EventId: uuid.NewString(), PaymentId: "test-payment", PaymentStatus: "canceled",
 	}, &canceled, 200)
 	saved = savedRun(canceledRunID)
@@ -247,11 +247,11 @@ func TestWorkflowServices(t *testing.T) {
 	}
 
 	transferStart := runapi.StartWorkflowRunRequest{RunId: transferRunID, WorkflowId: voice.WorkflowId, EntryBlockId: "voice.start"}
-	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, transferStart, nil, 200)
-	call("DELETE", "/v1/workflow?workflowId="+voice.WorkflowId, nil, nil, 200)
+	request(t, engine.URL, "POST", "/api/workflow-engine/run", ownerID, transferStart, nil, 200)
+	call("DELETE", "/api/workflow-validator/workflow?workflowId="+voice.WorkflowId, nil, nil, 200)
 	call("GET", voicePath, nil, nil, 404)
 	validatorServer.Close()
-	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, runapi.StartWorkflowRunRequest{
+	request(t, engine.URL, "POST", "/api/workflow-engine/run", ownerID, runapi.StartWorkflowRunRequest{
 		RunId: uuid.NewString(), WorkflowId: voice.WorkflowId, EntryBlockId: "voice.start",
 	}, nil, 404)
 	request(t, engine.URL, "GET", runPath, ownerID, nil, &state, 200)
@@ -260,14 +260,14 @@ func TestWorkflowServices(t *testing.T) {
 	}
 
 	var offlineRun runapi.WorkflowRunDto
-	request(t, engine.URL, "POST", "/v1/workflow/run", ownerID, runapi.StartWorkflowRunRequest{
+	request(t, engine.URL, "POST", "/api/workflow-engine/run", ownerID, runapi.StartWorkflowRunRequest{
 		RunId: offlineRunID, WorkflowId: payment.WorkflowId, EntryBlockId: "start",
 	}, &offlineRun, 200)
 	if offlineRun.Status != "waiting_payment" {
 		t.Fatalf("run did not start with the validator offline: %+v", offlineRun)
 	}
 
-	transferPath := "/v1/workflow/run/" + transferRunID
+	transferPath := "/api/workflow-engine/run/" + transferRunID
 	request(t, engine.URL, "GET", transferPath, otherOwnerID, nil, nil, 404)
 	if _, err := db.Exec(ctx, "UPDATE owners.services SET owner_id = $1 WHERE id = $2", otherOwnerID, serviceID); err != nil {
 		t.Fatal(err)
@@ -280,7 +280,7 @@ func TestWorkflowServices(t *testing.T) {
 	answer := runapi.WorkflowRunEventRequest{EventId: uuid.NewString(), Text: "После передачи сервиса"}
 	request(t, engine.URL, "GET", transferPath, ownerID, nil, nil, 404)
 	request(t, engine.URL, "POST", transferPath+"/events", ownerID, answer, nil, 404)
-	request(t, engine.URL, "POST", "/v1/workflow/run", otherOwnerID, transferStart, &state, 200)
+	request(t, engine.URL, "POST", "/api/workflow-engine/run", otherOwnerID, transferStart, &state, 200)
 	if state.Status != "waiting_message" {
 		t.Fatalf("transfer changed the pending run: %+v", state)
 	}

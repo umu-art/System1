@@ -27,7 +27,7 @@ func NewServer(db *pgxpool.Pool, catalog *Catalog) *echo.Echo {
 		CROSS JOIN workflow_validator.blocks b
 		CROSS JOIN owners.services s WHERE false`)
 	workflowhttp.SetTemporaryUserID(e, func(path string) bool {
-		return path == "/v1/workflow" || strings.HasPrefix(path, "/v1/workflow/")
+		return path == "/api/workflow-validator/workflow" || strings.HasPrefix(path, "/api/workflow-validator/workflow/")
 	})
 	h := &handler{db: db, catalog: catalog}
 	handlers.RouteWorkflowAPI(e, h)

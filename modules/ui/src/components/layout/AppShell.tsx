@@ -1,9 +1,11 @@
-import { useIsFetching, useQueryClient } from '@tanstack/react-query'
+import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  Blocks,
   Bot,
   Boxes,
   Check,
   ChevronsUpDown,
+  GitBranch,
   MessageSquare,
   Moon,
   Radio,
@@ -19,8 +21,10 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { DebugLogDrawer } from '@/components/s1/DebugLogDrawer'
 import { System1Logo } from '@/components/s1/System1Logo'
 import { StatusDot } from '@/components/ui'
+import { workflowBlocksApi } from '@/lib/api'
 import { useAppState, type NavTab } from '@/lib/app-state'
 import { useDebugLog } from '@/lib/debug-log'
+import { queryKeys } from '@/lib/query-keys'
 import { useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
@@ -47,6 +51,13 @@ const PLATFORM_NAV: NavItem[] = [
     accentVar: 'var(--domain-ui)',
     dotClass: 'bg-domain-ui',
   },
+  {
+    id: 'blocks',
+    label: 'Каталог блоков',
+    icon: <Blocks className="h-4 w-4" />,
+    accentVar: 'var(--domain-scenario)',
+    dotClass: 'bg-domain-scenario',
+  },
 ]
 
 const SERVICE_NAV: NavItem[] = [
@@ -68,6 +79,13 @@ const SERVICE_NAV: NavItem[] = [
     id: 'dialogs',
     label: 'Диалоги',
     icon: <MessageSquare className="h-4 w-4" />,
+    accentVar: 'var(--domain-scenario)',
+    dotClass: 'bg-domain-scenario',
+  },
+  {
+    id: 'scenarios',
+    label: 'Сценарии',
+    icon: <GitBranch className="h-4 w-4" />,
     accentVar: 'var(--domain-scenario)',
     dotClass: 'bg-domain-scenario',
   },
@@ -100,6 +118,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   const isFetching = useIsFetching()
   const mainRef = useRef<HTMLElement>(null)
 
+  const manifestQuery = useQuery({
+    queryKey: queryKeys.blockManifest(),
+    queryFn: () => workflowBlocksApi.getWorkflowManifest(),
+    staleTime: 300_000,
+    retry: false,
+  })
+
   const [switcherOpen, setSwitcherOpen] = useState(false)
   const [svcSearch, setSvcSearch] = useState('')
 
@@ -117,9 +142,11 @@ export function AppShell({ children }: { children: ReactNode }) {
     return svc.name.toLowerCase().includes(q) || svc.id.toLowerCase().includes(q)
   })
 
+  const blockTypesCount = manifestQuery.data?.blockTypes.length
   const navCounts: Partial<Record<NavTab, number>> = {
     owners: ownersTotal,
     services: services.length > 0 ? services.length : undefined,
+    blocks: blockTypesCount && blockTypesCount > 0 ? blockTypesCount : undefined,
   }
 
   const renderNavButton = (item: NavItem) => {

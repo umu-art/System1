@@ -17,7 +17,7 @@ func TestCatalogExamples(t *testing.T) {
 	}
 	e := NewServer(nil, catalog)
 	rec := httptest.NewRecorder()
-	e.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/workflow/block/manifest", nil))
+	e.ServeHTTP(rec, httptest.NewRequest("GET", "/api/workflow-validator/workflow/block/manifest", nil))
 	var manifest models.WorkflowManifestDto
 	if rec.Code != 200 {
 		t.Fatalf("manifest returned HTTP %d: %s", rec.Code, rec.Body.String())
@@ -81,7 +81,7 @@ func TestRejectsInvalidMetadata(t *testing.T) {
 	} {
 		t.Run(test.metadata, func(t *testing.T) {
 			body := `{"serviceId":"00000000-0000-0000-0000-000000000001","blocks":[{"id":"send","type":"send_message","metadata":` + test.metadata + `}]}`
-			req := httptest.NewRequest("PUT", "/v1/workflow/00000000-0000-0000-0000-000000000002/graph", strings.NewReader(body))
+			req := httptest.NewRequest("PUT", "/api/workflow-validator/workflow/00000000-0000-0000-0000-000000000002/graph", strings.NewReader(body))
 			rec := httptest.NewRecorder()
 			e.ServeHTTP(rec, req)
 			if rec.Code != test.status || !strings.Contains(rec.Body.String(), test.contains) {

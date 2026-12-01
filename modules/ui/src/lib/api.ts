@@ -1,4 +1,5 @@
 import {
+  BlockApi,
   ChannelApi,
   ClientApi,
   Configuration,
@@ -6,6 +7,9 @@ import {
   MessageApi,
   OwnerApi,
   ServiceApi,
+  WorkflowApi,
+  WorkflowRunDtoFromJSON,
+  type WorkflowRunDto,
 } from 's1-ui-api'
 import { toast } from 'sonner'
 import { pushApiLog, setDebugDrawerOpen } from '@/lib/debug-log'
@@ -139,6 +143,25 @@ export const channelsApi = new ChannelApi(config)
 export const clientsApi = new ClientApi(config)
 export const dialogsApi = new DialogApi(config)
 export const messagesApi = new MessageApi(config)
+export const workflowsApi = new WorkflowApi(config)
+export const workflowBlocksApi = new BlockApi(config)
+export const workflowRunsApi = workflowsApi
+
+export async function getMessageRunSilent(
+  messageId: string,
+  userId?: string,
+): Promise<WorkflowRunDto | null> {
+  const qs = userId ? `?userId=${encodeURIComponent(userId)}` : ''
+  const res = await loggedFetch(
+    `/api/workflow-engine/run/by-message/${encodeURIComponent(messageId)}${qs}`,
+    { headers: { Accept: 'application/json' } },
+    { silentStatuses: [404] },
+  )
+  if (res.status === 404) return null
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  const json = await res.json()
+  return WorkflowRunDtoFromJSON(json)
+}
 
 export interface CopilotMessage {
   role: 'user' | 'assistant'
@@ -216,4 +239,47 @@ export async function extractApiError(err: unknown): Promise<string> {
     }
   }
   return err instanceof Error ? err.message : 'Ошибка запроса'
+}
+
+export async function extractValidationError(
+  err: unknown,
+): Promise<{ message: string; details?: unknown }> {
+  if (err && typeof err === 'object' && 'response' in err) {
+    const response = (err as { response?: Response }).response
+    if (response) {
+      try {
+        const text = await response.clone().text()
+        const parsed = parseJsonSafe(text)
+        if (parsed && typeof parsed === 'object') {
+          const obj = parsed as { message?: unknown; metadata?: unknown; error?: unknown }
+          const message = obj.message
+            ? String(obj.message)
+            : obj.error
+              ? String(obj.error)
+              : `HTTP ${response.status}`
+          let details: unknown
+          if (typeof obj.metadata === 'string' && obj.metadata.trim()) {
+            const metaParsed = parseJsonSafe(obj.metadata)
+            if (
+              metaParsed &&
+              typeof metaParsed === 'object' &&
+              Object.keys(metaParsed as Record<string, unknown>).length > 0
+            ) {
+              details = metaParsed
+            }
+          } else if (obj.metadata && typeof obj.metadata === 'object') {
+            details = obj.metadata
+          }
+          return { message, details }
+        }
+        if (typeof parsed === 'string' && parsed.trim()) {
+          return { message: parsed.slice(0, 200) }
+        }
+      } catch {
+        return { message: `HTTP ${response.status}` }
+      }
+      return { message: `HTTP ${response.status}` }
+    }
+  }
+  return { message: err instanceof Error ? err.message : 'Ошибка запроса' }
 }

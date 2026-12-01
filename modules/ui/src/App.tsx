@@ -20,6 +20,12 @@ const ClientsPage = lazy(() =>
 const DialogsPage = lazy(() =>
   import('@/features/dialogs/DialogsPage').then((m) => ({ default: m.DialogsPage })),
 )
+const ScenariosPage = lazy(() =>
+  import('@/features/scenarios/ScenariosPage').then((m) => ({ default: m.ScenariosPage })),
+)
+const BlockCatalogPage = lazy(() =>
+  import('@/features/blocks/BlockCatalogPage').then((m) => ({ default: m.BlockCatalogPage })),
+)
 const CopilotPage = lazy(() =>
   import('@/features/copilot/CopilotPage').then((m) => ({ default: m.CopilotPage })),
 )
@@ -48,9 +54,11 @@ export default function App() {
           <Suspense fallback={<PageFallback />}>
             {activeTab === 'owners' && <OwnersPage />}
             {activeTab === 'services' && <ServicesPage />}
+            {activeTab === 'blocks' && <BlockCatalogPage />}
             {activeTab === 'channels' && <ChannelsPage />}
             {activeTab === 'clients' && <ClientsPage />}
             {activeTab === 'dialogs' && <DialogsPage />}
+            {activeTab === 'scenarios' && <ScenariosPage />}
             {activeTab === 'copilot' && <CopilotPage />}
           </Suspense>
         </ErrorBoundary>

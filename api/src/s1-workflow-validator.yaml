@@ -8,7 +8,7 @@ info:
   version: 1.0.0
 
 paths:
-  /v1/workflow:
+  /api/workflow-validator/workflow:
     parameters:
       - $ref: './common.yaml#/components/parameters/TemporaryUserId'
     post:
@@ -63,7 +63,7 @@ paths:
         '404':
           description: Воркфлоу, блок или сервис недоступен владельцу.
 
-  /v1/workflow/list:
+  /api/workflow-validator/workflow/list:
     parameters:
       - $ref: './common.yaml#/components/parameters/TemporaryUserId'
     get:
@@ -86,7 +86,7 @@ paths:
         '400':
           description: Некорректное или повторно указанное значение userId.
 
-  /v1/workflow/{workflowId}:
+  /api/workflow-validator/workflow/{workflowId}:
     parameters:
       - $ref: './common.yaml#/components/parameters/TemporaryUserId'
       - $ref: '#/components/parameters/WorkflowId'
@@ -146,7 +146,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ValidationErrorDto'
 
-  /v1/workflow/{workflowId}/graph:
+  /api/workflow-validator/workflow/{workflowId}/graph:
     parameters:
       - $ref: './common.yaml#/components/parameters/TemporaryUserId'
       - $ref: '#/components/parameters/WorkflowId'
@@ -186,7 +186,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ValidationErrorDto'
 
-  /v1/workflow/{workflowId}/bulk/block:
+  /api/workflow-validator/workflow/{workflowId}/bulk/block:
     parameters:
       - $ref: './common.yaml#/components/parameters/TemporaryUserId'
       - $ref: '#/components/parameters/WorkflowId'
@@ -199,7 +199,7 @@ paths:
         Передайте блоки целиком. У каждого блока в батче должен быть свой `id`.
         Блок с новым `id` добавляется, а блок с существующим `id` целиком заменяет сохранённый.
 
-        Валидатор находит `type` в манифесте (`GET /v1/workflow/block/manifest`) и проверяет
+        Валидатор находит `type` в манифесте (`GET /api/workflow-validator/workflow/block/manifest`) и проверяет
         JSON из строки `metadata` по схеме этого типа.
         Каждый переход в `next`, `onError`, `default`, `cases[*].next`, `onSucceeded` или `onCanceled`
         должен вести к блоку этого воркфлоу.
@@ -230,7 +230,7 @@ paths:
         '404':
           description: Воркфлоу, блок или сервис недоступен владельцу.
 
-  /v1/workflow/{workflowId}/block:
+  /api/workflow-validator/workflow/{workflowId}/block:
     parameters:
       - $ref: './common.yaml#/components/parameters/TemporaryUserId'
       - $ref: '#/components/parameters/WorkflowId'
@@ -321,7 +321,7 @@ paths:
         '400':
           description: Некорректные параметры запроса.
 
-  /v1/workflow/{workflowId}/block/list:
+  /api/workflow-validator/workflow/{workflowId}/block/list:
     parameters:
       - $ref: './common.yaml#/components/parameters/TemporaryUserId'
       - $ref: '#/components/parameters/WorkflowId'
@@ -348,7 +348,7 @@ paths:
         '404':
           description: Воркфлоу, блок или сервис недоступен владельцу.
 
-  /v1/workflow/block/manifest:
+  /api/workflow-validator/workflow/block/manifest:
     get:
       tags:
         - block

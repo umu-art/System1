@@ -1,17 +1,17 @@
 # Сервисы сценариев
 
-Клиент, в том числе копилот, может получить каталог типов через `GET /v1/workflow/block/manifest` и опубликовать готовый граф через `PUT /v1/workflow/{workflowId}/graph?userId=…`. Тело запроса содержит `serviceId` и массив `blocks`. Поля `blocks[].metadata` в запросе и `blockTypes[].schema` в манифесте содержат JSON в строке. Валидатор разбирает строку параметров, проверяет объект по схеме выбранного типа и одной транзакцией создаёт или заменяет граф в `workflow_validator.workflows` и `workflow_validator.blocks`. Контракты и схемы полей лежат в [api/src](../../api/src).
+Клиент, в том числе копилот, может получить каталог типов через `GET /api/workflow-validator/workflow/block/manifest` и опубликовать готовый граф через `PUT /api/workflow-validator/workflow/{workflowId}/graph?userId=…`. Тело запроса содержит `serviceId` и массив `blocks`. Поля `blocks[].metadata` в запросе и `blockTypes[].schema` в манифесте содержат JSON в строке. Валидатор разбирает строку параметров, проверяет объект по схеме выбранного типа и одной транзакцией создаёт или заменяет граф в `workflow_validator.workflows` и `workflow_validator.blocks`. Контракты и схемы полей лежат в [api/src](../../api/src).
 
 `s1-workflow-engine` читает определение непосредственно из PostgreSQL. При старте он сохраняет снимок графа и `service_id` в `workflow.runs`. Уже открытый запуск продолжает работать по снимку после редактирования или удаления определения. Чтение запуска и обработка события через API проверяют текущего владельца сервиса в `owners.services`. Временный параметр `userId` нужен до появления аутентификации. Управление графами и запусками доступно внутри кластера.
 
 ## Исполнение в диалоге
 
-1. `s1-dialogs` записывает входящее сообщение и публикует его ID в `s1.dialogs.inbound`. Исполнитель забирает текст через `POST /api/dialogs/message/take`. Исполнитель временно обрабатывает диалоги одного тестового сервиса `00000000-0000-0000-0000-000000000101`. Через `GET /api/dialogs/client` он проверяет, что клиент принадлежит этому сервису, затем через `POST /api/dialogs/dialog` сверяет ID и статус личного диалога. Этот метод dialogs может создать личный диалог, если у клиента сервиса его ещё нет. Сценарий запускается только при совпадении с переданным диалогом. Та же проверка действует при вызове `POST /v1/workflow/run` с `dialogId` и `clientId`.
+1. `s1-dialogs` записывает входящее сообщение и публикует его ID в `s1.dialogs.inbound`. Исполнитель забирает текст через `POST /api/dialogs/message/take`. Исполнитель временно обрабатывает диалоги одного тестового сервиса `00000000-0000-0000-0000-000000000101`. Через `GET /api/dialogs/client` он проверяет, что клиент принадлежит этому сервису, затем через `POST /api/dialogs/dialog` сверяет ID и статус личного диалога. Этот метод dialogs может создать личный диалог, если у клиента сервиса его ещё нет. Сценарий запускается только при совпадении с переданным диалогом. Та же проверка действует при вызове `POST /api/workflow-engine/run` с `dialogId` и `clientId`.
 2. Совпадающая команда ожидающего запуска имеет приоритет. Точная внешняя команда (`command.scope=entry`) открывает запуск. Повтор такой команды, пока запуск ждёт ответ, возвращает напоминание. Для текста выбирается ожидание с наибольшим `priority`, при равенстве — открытое последним. Если ожидания нет, обычный текст может открыть граф через `wait_message.scope=entry`. В пределах сервиса допускается по одному внешнему входу для каждой команды и один вход для свободного текста.
 3. Исполнитель записывает новое состояние, связь `workflow.inbound_messages.run_id` и исходящие тексты в `workflow.outbound_messages` одной транзакцией. Затем подтверждает вход через `POST /api/dialogs/message/processed`. При повторной доставке уже обработанного ID исполнитель может повторить подтверждение. Если процесс остановился или потерял ответ `take` до сохранения состояния, повторный `take` возвращает 409. Для такого зависшего входа потребуется разбор на стороне диалогов.
 4. Исполнитель отправляет текст через `POST /api/dialogs/message` с `direction=outbound`. `s1-dialogs` публикует ответ для `s1-channels-gateway` в `s1.dialogs.outbound`. После временного сбоя исполнитель повторяет отправку. Если ответ HTTP потерян после сохранения сообщения, повтор может создать дубликат. В БД запуска `messages[].dialogsStatus` принимает значения `pending`, `accepted` или `rejected`. `accepted` означает, что `s1-dialogs` вернул HTTP 201 при сохранении текста. Публикация в RabbitMQ проверяется отдельно. Фактическое получение проверяется в канале клиента.
 
-В личном диалоге поддерживается текст. Кнопки сохраняются во внутреннем состоянии запуска. Отправка сообщения без текста завершает диалоговый запуск ошибкой. Для запуска через API используйте `POST /v1/workflow/run` с `runId`, `workflowId` и `entryBlockId`, затем `POST /v1/workflow/run/{runId}/events` с новым `eventId`. Блоки `create_invoice`, `generate_audio` и `generate_video` пока возвращают ошибку `Provider is not connected`. При заданном `onError` исполнитель переходит к указанному блоку, иначе завершает запуск со статусом `failed`. Входные данные, переменные, результаты блоков и исходящие реплики хранятся в БД исполнителя для каждого запуска. API возвращает `runId`, `workflowId`, `status` и, когда применимо, `blockId` и `error`. Проверить статус можно через `GET /v1/workflow/run/{runId}?userId=…`. Пример графа находится в [workflow.example.json](../../docs/workflow/workflow.example.json).
+В личном диалоге поддерживается текст. Кнопки сохраняются во внутреннем состоянии запуска. Отправка сообщения без текста завершает диалоговый запуск ошибкой. Для запуска через API используйте `POST /api/workflow-engine/run` с `runId`, `workflowId` и `entryBlockId`, затем `POST /api/workflow-engine/run/{runId}/events` с новым `eventId`. Блоки `create_invoice`, `generate_audio` и `generate_video` пока возвращают ошибку `Provider is not connected`. При заданном `onError` исполнитель переходит к указанному блоку, иначе завершает запуск со статусом `failed`. Входные данные, переменные, результаты блоков и исходящие реплики хранятся в БД исполнителя для каждого запуска. API возвращает `runId`, `workflowId`, `status` и, когда применимо, `blockId` и `error`. Проверить статус можно через `GET /api/workflow-engine/run/{runId}?userId=…`. Пример графа находится в [workflow.example.json](../../docs/workflow/workflow.example.json).
 
 ## Выкладка на стенд и в production
 
@@ -66,7 +66,7 @@ DONE="Smoke $TAG — готово"
 
 curl -fsS "$E/readyz" | jq -e '.status == "ok"'
 
-curl -fsS "$V/v1/workflow/block/manifest?userId=$OWNER_ID" |
+curl -fsS "$V/api/workflow-validator/workflow/block/manifest?userId=$OWNER_ID" |
   jq -e '.blockTypes | any(.type=="command" and (.schema | fromjson | type)=="object")'
 
 jq -n --arg s "$SERVICE_ID" --arg cmd "$COMMAND" --arg ask "$PROMPT" --arg done "$DONE" \
@@ -75,7 +75,7 @@ jq -n --arg s "$SERVICE_ID" --arg cmd "$COMMAND" --arg ask "$PROMPT" --arg done 
     {id:"ask",type:"send_message",metadata:{text:$ask,next:"name"}},
     {id:"name",type:"wait_message",metadata:{saveAs:"name",next:"done"}},
     {id:"done",type:"send_message",metadata:{text:$done}}]} | .blocks |= map(.metadata |= tojson)' |
-  curl -fsS -X PUT "$V/v1/workflow/$WF/graph?userId=$OWNER_ID" \
+  curl -fsS -X PUT "$V/api/workflow-validator/workflow/$WF/graph?userId=$OWNER_ID" \
     -H 'Content-Type: application/json' --data-binary @- |
   jq -e --arg wf "$WF" --arg s "$SERVICE_ID" '.workflowId==$wf and .serviceId==$s'
 ```
@@ -96,7 +96,7 @@ lookup() {
   local id=$1 deadline=$((SECONDS + 45)) code
   while (( SECONDS < deadline )); do
     code=$(curl -sS --max-time 5 -o "$response" -w '%{http_code}' \
-      "$E/v1/workflow/run/by-message/$id?userId=$OWNER_ID") || return 1
+      "$E/api/workflow-engine/run/by-message/$id?userId=$OWNER_ID") || return 1
     case "$code" in
       200) cat "$response"; return ;;
       404) sleep 1 ;;
@@ -126,5 +126,5 @@ jq -e --arg run "$RUN" --arg wf "$WF" \
 Ожидаемый результат — один `runId` для обоих ID и `status=completed`. Последний шаг — убедиться, что в том же тестовом Telegram появились обе фразы с текущим `TAG` в правильном порядке. Проверка использует только свой диалог, регистрацию тестовой команды можно снять после прогона. История запуска сохранится.
 
 ```bash
-curl -fsS -X DELETE "$V/v1/workflow?workflowId=$WF&userId=$OWNER_ID"
+curl -fsS -X DELETE "$V/api/workflow-validator/workflow?workflowId=$WF&userId=$OWNER_ID"
 ```

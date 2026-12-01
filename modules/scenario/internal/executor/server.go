@@ -36,7 +36,7 @@ func NewServer(db *pgxpool.Pool, messaging *Messaging) *echo.Echo {
 		CROSS JOIN workflow.outbound_messages o
 		WHERE false`)
 	workflowhttp.SetTemporaryUserID(e, func(path string) bool {
-		const prefix = "/v1/workflow/run"
+		const prefix = "/api/workflow-engine/run"
 		return path == prefix || strings.HasPrefix(path, prefix+"/")
 	})
 	handlers.RouteWorkflowAPI(e, &handler{db: db, messaging: messaging})

@@ -1,7 +1,7 @@
-import { Check, ChevronDown, Plus, Search, X } from 'lucide-react'
+import { Check, ChevronDown, GitBranch, Plus, Search, X } from 'lucide-react'
 import { Popover } from 'radix-ui'
 import { useState } from 'react'
-import type { DialogDto, DialogStatus, ServiceClientDto } from 's1-ui-api'
+import type { DialogDto, DialogStatus, ServiceClientDto, WorkflowRunDto } from 's1-ui-api'
 import { Button, Input, StatusDot } from '@/components/ui'
 import { cn, formatTime, getInitials, shortUuid } from '@/lib/utils'
 
@@ -19,6 +19,7 @@ export function DialogsSidebar({
   focusedClient,
   onClearFocusedClient,
   clientMap,
+  activeRunByDialog,
   onOpenCreate,
 }: {
   dialogs: DialogDto[]
@@ -34,6 +35,7 @@ export function DialogsSidebar({
   focusedClient: ServiceClientDto | undefined
   onClearFocusedClient: () => void
   clientMap: Map<string, ServiceClientDto>
+  activeRunByDialog?: Map<string, WorkflowRunDto>
   onOpenCreate: () => void
 }) {
   const [filterOpen, setFilterOpen] = useState(false)
@@ -140,6 +142,7 @@ export function DialogsSidebar({
           const client = cid ? clientMap.get(cid) : undefined
           const displayLabel =
             client?.displayName || (cid ? `Клиент ${shortUuid(cid)}` : 'Без клиента')
+          const activeRun = activeRunByDialog?.get(d.id)
 
           return (
             <button
@@ -170,13 +173,24 @@ export function DialogsSidebar({
                   <span className="truncate font-mono text-[10px] text-muted">
                     #{shortUuid(d.id)}
                   </span>
-                  <span className="inline-flex items-center gap-1 font-mono text-[10px] text-muted">
-                    <StatusDot
-                      tone={d.status === 'active' ? 'analytics' : 'danger'}
-                      className="h-1.5 w-1.5"
-                    />
-                    {d.status === 'active' ? 'активен' : 'блок'}
-                  </span>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {activeRun && (
+                      <span
+                        title={`Активный сценарий: ${activeRun.status === 'waiting_payment' ? 'ожидает оплату' : 'ожидает ответ'}${activeRun.blockId ? ` (${activeRun.blockId})` : ''}`}
+                        className="inline-flex items-center gap-1 rounded-full border border-domain-scenario/30 bg-domain-scenario/12 px-1.5 py-0.5 font-mono text-[9px] text-domain-scenario"
+                      >
+                        <GitBranch className="h-2.5 w-2.5" />
+                        <span>{activeRun.status === 'waiting_payment' ? 'оплата' : 'сценарий'}</span>
+                      </span>
+                    )}
+                    <span className="inline-flex items-center gap-1 font-mono text-[10px] text-muted">
+                      <StatusDot
+                        tone={d.status === 'active' ? 'analytics' : 'danger'}
+                        className="h-1.5 w-1.5"
+                      />
+                      {d.status === 'active' ? 'активен' : 'блок'}
+                    </span>
+                  </div>
                 </div>
               </div>
             </button>
