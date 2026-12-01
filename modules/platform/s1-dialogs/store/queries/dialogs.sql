@@ -85,3 +85,11 @@ where d.service_id = @service_id
                                                      where dc.dialog_id = d.id
                                                        and dc.client_id = sqlc.narg(client_id)
                                                        and not dc.removed));
+
+-- name: RemoveDialog :execrows
+update dialogs.dialogs
+set removed = true,
+    updated = now()
+where id = @id
+  and service_id = @service_id
+  and not removed;

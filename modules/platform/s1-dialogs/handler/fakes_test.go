@@ -198,6 +198,17 @@ func (f *fakeQueries) RemoveDialogs(_ context.Context, ids []uuid.UUID) error {
 	return f.call()
 }
 
+func (f *fakeQueries) RemoveDialog(_ context.Context, arg sqlc.RemoveDialogParams) (int64, error) {
+	if err := f.call(); err != nil {
+		return 0, err
+	}
+	if f.dialog == nil || f.dialog.ID != arg.ID || f.dialog.ServiceID != arg.ServiceID || f.dialog.Removed {
+		return 0, nil
+	}
+	f.dialog.Removed = true
+	return 1, nil
+}
+
 func (f *fakeQueries) LockDialog(_ context.Context, id uuid.UUID) (sqlc.DialogsDialog, error) {
 	if err := f.call(); err != nil {
 		return sqlc.DialogsDialog{}, err

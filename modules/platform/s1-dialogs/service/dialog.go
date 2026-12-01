@@ -123,6 +123,18 @@ func (s *Dialog) List(ctx context.Context, serviceID uuid.UUID, clientID *uuid.U
 	return dialogsapi.DialogPageDto{Items: items, Page: page, Size: size, Total: int32(total)}, nil
 }
 
+// Remove мягко удаляет неудалённый диалог сервиса.
+func (s *Dialog) Remove(ctx context.Context, id, serviceID uuid.UUID) error {
+	n, err := s.q.RemoveDialog(ctx, sqlc.RemoveDialogParams{ID: id, ServiceID: serviceID})
+	if err != nil {
+		return fmt.Errorf("remove dialog: %w", err)
+	}
+	if n == 0 {
+		return apperr.NotFound("dialog not found")
+	}
+	return nil
+}
+
 // RemoveBatch мягко удаляет диалоги, уже удалённые и несуществующие пропускает.
 func (s *Dialog) RemoveBatch(ctx context.Context, ids []uuid.UUID) error {
 	if err := s.q.RemoveDialogs(ctx, ids); err != nil {

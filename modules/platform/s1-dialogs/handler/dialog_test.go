@@ -333,3 +333,65 @@ func TestListDialogsDBError(t *testing.T) {
 
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 }
+
+func deleteDialog(t *testing.T, d *deps, id, serviceID string) (int, string) {
+	t.Helper()
+	rec := testutil.Do(t, d.server(), http.MethodDelete, "/api/dialogs/dialog?id="+id+"&serviceId="+serviceID, nil)
+	return rec.Code, rec.Body.String()
+}
+
+func TestDeleteDialog(t *testing.T) {
+	d := newDeps()
+	d.q.dialog = &sqlc.DialogsDialog{ID: uuid.New(), ServiceID: uuid.New(), Type: "private", Status: "active", Created: created}
+
+	code, body := deleteDialog(t, d, d.q.dialog.ID.String(), d.q.dialog.ServiceID.String())
+
+	require.Equal(t, http.StatusNoContent, code, body)
+	require.Empty(t, body)
+	require.True(t, d.q.dialog.Removed)
+}
+
+func TestDeleteDialogNotFound(t *testing.T) {
+	for name, removed := range map[string]bool{"чужой сервис": false, "уже удалён": true} {
+		t.Run(name, func(t *testing.T) {
+			d := newDeps()
+			d.q.dialog = &sqlc.DialogsDialog{ID: uuid.New(), ServiceID: uuid.New(), Removed: removed}
+			serviceID := d.q.dialog.ServiceID.String()
+			if !removed {
+				serviceID = uuid.NewString()
+			}
+
+			code, body := deleteDialog(t, d, d.q.dialog.ID.String(), serviceID)
+
+			require.Equal(t, http.StatusNotFound, code, body)
+			require.Equal(t, removed, d.q.dialog.Removed)
+		})
+	}
+}
+
+func TestDeleteDialogInvalidID(t *testing.T) {
+	for name, query := range map[string][2]string{
+		"нет id":            {"", uuid.NewString()},
+		"id не uuid":        {"abc", uuid.NewString()},
+		"нет serviceId":     {uuid.NewString(), ""},
+		"serviceId не uuid": {uuid.NewString(), "abc"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDeps()
+
+			code, body := deleteDialog(t, d, query[0], query[1])
+
+			require.Equal(t, http.StatusBadRequest, code, body)
+			require.Zero(t, d.q.calls)
+		})
+	}
+}
+
+func TestDeleteDialogDBError(t *testing.T) {
+	d := newDeps()
+	d.q.err = errors.New("connection refused")
+
+	code, _ := deleteDialog(t, d, uuid.NewString(), uuid.NewString())
+
+	require.Equal(t, http.StatusInternalServerError, code)
+}

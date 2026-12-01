@@ -64,8 +64,19 @@ func (h *Dialog) GetDialog(c echo.Context) error {
 	return c.JSON(http.StatusOK, dto)
 }
 
-func (h *Dialog) DeleteDialog(_ echo.Context) error {
-	return apperr.NotImplemented()
+func (h *Dialog) DeleteDialog(c echo.Context) error {
+	id, err := httpx.QueryUUID(c, "id")
+	if err != nil {
+		return err
+	}
+	serviceID, err := httpx.QueryUUID(c, "serviceId")
+	if err != nil {
+		return err
+	}
+	if err := h.svc.Remove(c.Request().Context(), id, serviceID); err != nil {
+		return err
+	}
+	return c.NoContent(http.StatusNoContent)
 }
 
 func (h *Dialog) ListDialogs(c echo.Context) error {
