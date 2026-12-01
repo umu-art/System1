@@ -117,8 +117,8 @@ func (h *Dialog) MarkDialogClientBlocked(c echo.Context) error {
 	return h.setStatus(c, dialogsapi.DIALOGSTATUS_CLIENT_BLOCKED_BOT)
 }
 
-func (h *Dialog) MarkDialogClientUnblocked(_ echo.Context) error {
-	return apperr.NotImplemented()
+func (h *Dialog) MarkDialogClientUnblocked(c echo.Context) error {
+	return h.setStatus(c, dialogsapi.DIALOGSTATUS_ACTIVE)
 }
 
 func (h *Dialog) RemoveDialogs(c echo.Context) error {

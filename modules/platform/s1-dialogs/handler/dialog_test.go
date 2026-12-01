@@ -418,7 +418,7 @@ func TestMarkDialogClientBlocked(t *testing.T) {
 }
 
 func TestMarkDialogNotFound(t *testing.T) {
-	for _, path := range []string{"/api/dialogs/dialog/client-blocked"} {
+	for _, path := range []string{"/api/dialogs/dialog/client-blocked", "/api/dialogs/dialog/client-unblocked"} {
 		for name, removed := range map[string]bool{"нет диалога": false, "диалог удалён": true} {
 			t.Run(path+" "+name, func(t *testing.T) {
 				d := newDeps()
@@ -438,7 +438,7 @@ func TestMarkDialogNotFound(t *testing.T) {
 }
 
 func TestMarkDialogInvalid(t *testing.T) {
-	for _, path := range []string{"/api/dialogs/dialog/client-blocked"} {
+	for _, path := range []string{"/api/dialogs/dialog/client-blocked", "/api/dialogs/dialog/client-unblocked"} {
 		for name, body := range map[string]any{
 			"нет dialogId":     map[string]any{},
 			"dialogId не uuid": map[string]any{"dialogId": "abc"},
@@ -457,7 +457,7 @@ func TestMarkDialogInvalid(t *testing.T) {
 }
 
 func TestMarkDialogDBError(t *testing.T) {
-	for _, path := range []string{"/api/dialogs/dialog/client-blocked"} {
+	for _, path := range []string{"/api/dialogs/dialog/client-blocked", "/api/dialogs/dialog/client-unblocked"} {
 		t.Run(path, func(t *testing.T) {
 			d := newDeps()
 			d.q.err = errors.New("connection refused")
@@ -465,6 +465,21 @@ func TestMarkDialogDBError(t *testing.T) {
 			code, _ := postDialogRequest(t, d, path, map[string]any{"dialogId": uuid.New()})
 
 			require.Equal(t, http.StatusInternalServerError, code)
+		})
+	}
+}
+
+func TestMarkDialogClientUnblocked(t *testing.T) {
+	for _, status := range []string{"client_blocked_bot", "active"} {
+		t.Run(status, func(t *testing.T) {
+			d := newDeps()
+			d.q.dialog = &sqlc.DialogsDialog{ID: uuid.New(), ServiceID: uuid.New(), Status: status}
+
+			code, body := postDialogRequest(t, d, "/api/dialogs/dialog/client-unblocked", map[string]any{"dialogId": d.q.dialog.ID})
+
+			require.Equal(t, http.StatusOK, code, body)
+			require.Empty(t, body)
+			require.Equal(t, "active", d.q.dialog.Status)
 		})
 	}
 }
