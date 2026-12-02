@@ -100,7 +100,21 @@ const SERVICE_NAV: NavItem[] = [
 
 const ALL_NAV = [...PLATFORM_NAV, ...SERVICE_NAV]
 
+type AppEnv = 'prod' | 'stage' | 'local'
+
+function detectAppEnv(): { env: AppEnv; label: string; host: string } {
+  const hostname = window.location.hostname.toLowerCase()
+  if (usesLocalCopilotProxy || hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1') {
+    return { env: 'local', label: 'LOCAL', host: window.location.host || hostname }
+  }
+  if (hostname === 'stage.system1.pro' || hostname.startsWith('stage.')) {
+    return { env: 'stage', label: 'STAGE', host: hostname }
+  }
+  return { env: 'prod', label: 'PROD', host: hostname || 'system1.pro' }
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
+  const appEnv = detectAppEnv()
   const {
     activeTab,
     setActiveTab,
@@ -196,8 +210,15 @@ export function AppShell({ children }: { children: ReactNode }) {
       <aside className="flex w-[252px] shrink-0 flex-col border-r border-border bg-sidebar">
         <div className="flex h-14 items-center justify-between gap-2 px-4">
           <System1Logo height={22} />
-          <span className="rounded-md border border-border-strong bg-elevated px-1.5 py-0.5 font-mono text-[10px] font-medium tracking-wider text-muted">
-            {usesLocalCopilotProxy ? 'LOCAL' : 'STAGE'}
+          <span
+            className={cn(
+              'rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-medium tracking-wider',
+              appEnv.env === 'prod'
+                ? 'border-domain-analytics/30 bg-domain-analytics/10 text-domain-analytics'
+                : 'border-border-strong bg-elevated text-muted',
+            )}
+          >
+            {appEnv.label}
           </span>
         </div>
 
@@ -320,7 +341,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               tone={latestLog && !latestLog.ok ? 'danger' : 'analytics'}
               pulse={!latestLog || latestLog.ok}
             />
-            <span className="truncate">{usesLocalCopilotProxy ? window.location.host : 'stage.system1.pro'}</span>
+            <span className="truncate">{appEnv.host}</span>
           </div>
           {latestLog && (
             <span className="shrink-0 tabular-nums text-[10px]">{latestLog.latencyMs}ms</span>
