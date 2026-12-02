@@ -35,6 +35,7 @@ function shortPath(input: RequestInfo | URL): string {
 
 interface LoggedFetchOptions {
   silentStatuses?: number[]
+  omitRequestBody?: boolean
 }
 
 async function loggedFetch(
@@ -48,7 +49,7 @@ async function loggedFetch(
   const started = performance.now()
 
   let requestBody: unknown
-  if (typeof init?.body === 'string') {
+  if (!opts?.omitRequestBody && typeof init?.body === 'string') {
     requestBody = parseJsonSafe(init.body)
   }
 
@@ -175,6 +176,32 @@ export interface CopilotTraceEvent {
   result: unknown
 }
 
+export const usesLocalCopilotProxy = import.meta.env.DEV && Boolean(import.meta.env.VITE_LOCAL_COPILOT)
+
+export interface CopilotBlock {
+  id: string
+  type: string
+  metadata: Record<string, unknown>
+}
+
+export interface CopilotBuild {
+  status: 'ready' | 'draft' | 'blocked'
+  block_count: number
+  block_issues: string[]
+  workflow_issues: { requirement_id: string; block_ids: string[]; message: string }[] | null
+  findings: { kind: string; requirement_id: string; message: string }[]
+  configuration_pending: number
+}
+
+export interface CopilotConfiguration {
+  id: string
+  blocks: {
+    block_id: string
+    block_type: string
+    fields: { name: string; secret: boolean; editable: boolean; confirmed: boolean; value: string | null }[]
+  }[]
+}
+
 export interface CopilotSessionSnapshot {
   id: string
   dialog: CopilotMessage[]
@@ -182,9 +209,44 @@ export interface CopilotSessionSnapshot {
   revision: number
   validation: Record<string, unknown> | null
   trace: CopilotTraceEvent[]
+  workflow_blocks?: (CopilotBlock[] | null)[]
+  workflow_builds?: (CopilotBuild | null)[]
+  workflow_configuration?: (CopilotConfiguration | null)[]
+}
+
+async function copilotResponse<T>(response: Response): Promise<T> {
+  const data = await response.json().catch(() => null)
+  if (response.ok && data) return data as T
+  const detail = data?.detail
+  if (typeof detail === 'string') throw new Error(detail)
+  if (detail?.fields) throw new Error(Object.values(detail.fields).join(' '))
+  throw new Error(detail?.message ?? 'HTTP ' + response.status)
 }
 
 export const copilotApi = {
+  async transcribe(sessionId: string, audio: Blob): Promise<{ text: string }> {
+    const response = await loggedFetch('/api/scenario-builder/beta/sessions/' + sessionId + '/voice', {
+      method: 'POST',
+      body: audio,
+    })
+    return copilotResponse(response)
+  },
+
+  async saveConfiguration(
+    sessionId: string, workflowIndex: number, buildId: string, blockId: string, values: Record<string, string>,
+  ): Promise<CopilotSessionSnapshot> {
+    const response = await loggedFetch(
+      '/api/scenario-builder/beta/sessions/' + sessionId + '/workflows/' + workflowIndex + '/configuration',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ build_id: buildId, block_id: blockId, values }),
+      },
+      { omitRequestBody: true },
+    )
+    return copilotResponse(response)
+  },
+
   async createSession(): Promise<CopilotSessionSnapshot> {
     const res = await loggedFetch('/api/scenario-builder/beta/sessions', {
       method: 'POST',

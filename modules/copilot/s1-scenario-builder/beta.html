@@ -9,7 +9,7 @@
   body{margin:0}
   header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #dfdfd6;padding:16px clamp(16px,4vw,56px);background:#fff}
   header strong{letter-spacing:-.045em;font-size:23px}
-  button,textarea{font:inherit}
+  button,textarea,input{font:inherit}
   button{border:1px solid #cbcec3;border-radius:9px;padding:8px 12px;background:white;color:inherit;cursor:pointer}
   button:disabled{opacity:.55;cursor:default}
   main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;max-width:1440px;margin:auto;padding:24px clamp(16px,4vw,56px)}
@@ -22,6 +22,9 @@
   .user{align-self:flex-end;background:#e4eedb}
   form{display:grid;gap:8px;grid-template-columns:minmax(0,1fr) auto;align-items:end}
   textarea{width:100%;padding:10px;border:1px solid #cbcec3;border-radius:9px;resize:vertical;min-height:65px}
+  .composer-actions{display:grid;grid-template-columns:1fr;gap:6px}
+  .composer-actions button{white-space:nowrap}
+  #voice[aria-pressed="true"]{color:#a63129;border-color:#a63129;background:#fff1ed}
   .send{background:#253d26;color:white;border-color:#253d26}
   .muted,small{color:#525e4e}
   #status{margin:10px 0;min-height:1.5em}
@@ -34,6 +37,31 @@
   details{margin-top:12px}
   summary{cursor:pointer}
   li{overflow-wrap:anywhere;margin-top:5px}
+  .workflow-graph{margin:9px 0 16px}
+  .workflow-graph-enlarge{display:block;margin:0 0 6px auto;padding:5px 9px;font-size:.85rem}
+  .workflow-graph-viewport{max-height:min(59dvh,680px);overflow:auto;border:1px solid #dce3d5;border-radius:10px;background:#f4f6ef;padding:8px}
+  .workflow-graph-viewport svg{display:block;max-width:none;margin-inline:auto;font-family:system-ui,sans-serif}
+  .workflow-graph-viewport g.node[role="button"]{cursor:pointer}
+  .workflow-graph-viewport g.node[aria-pressed="true"] .label-container,.workflow-graph-viewport g.node:focus-visible .label-container{stroke:#31593c!important;stroke-width:3px!important}
+  .workflow-node-info{padding:9px 2px 2px;overflow-wrap:anywhere}
+  .workflow-node-info ul{padding-left:18px;margin:5px 0}
+  .workflow-node-info pre{max-height:230px;overflow:auto;padding:8px;background:#edf0e7;white-space:pre-wrap;overflow-wrap:anywhere}
+  .workflow-graph-dialog{width:min(94vw,1080px);max-height:94dvh;overflow:auto;border:1px solid #dce3d5;border-radius:12px;background:#fff;color:#242a22;padding:14px}
+  .workflow-graph-dialog::backdrop{background:#293a2aaa}
+  .workflow-graph-dialog>.workflow-graph .workflow-graph-viewport{max-height:72dvh}
+  .graph-error{color:#a63129}
+  .integration-settings{margin:14px 0}
+  .integration-settings>summary{font-weight:600}
+  .integration-form{display:block;border-top:1px solid #e3e6d9;margin-top:12px;padding-top:12px}
+  .integration-form fieldset{min-width:0;border:0;margin:0;padding:0}
+  .integration-form legend{font-weight:600;overflow-wrap:anywhere}
+  .integration-form label{display:block;font-size:.9rem;margin:10px 0 3px}
+  .integration-form input{width:100%;padding:7px 9px;border:1px solid #cbcec3;border-radius:7px;background:white}
+  .integration-form [aria-invalid="true"]{border-color:#a63129}
+  .integration-form .field-error{margin:3px 0;color:#a63129;font-size:.85rem}
+  .integration-form button{margin-top:10px}
+  .integration-feedback{font-size:.9rem}
+  .integration-feedback.error{color:#a63129}
   .views{display:flex;gap:6px;margin-bottom:10px}
   [hidden]{display:none!important}
   .views button[aria-pressed="true"]{background:#e4eedb;border-color:#a8b8a1}
@@ -52,7 +80,10 @@
     <p id="status" class="muted" role="status"></p>
     <form id="composer">
       <textarea id="input" aria-label="Сообщение" placeholder="Опиши, что должен делать сервис" required></textarea>
-      <button id="send" class="send">Отправить</button>
+      <div class="composer-actions">
+        <button id="voice" type="button" aria-pressed="false" disabled>Записать голос</button>
+        <button id="send" class="send">Отправить</button>
+      </div>
     </form>
   </section>
   <section class="side" aria-label="Материалы копилота">
@@ -71,6 +102,7 @@
     </div>
   </section>
 </main>
+<script src="assets/mermaid.tiny.js"></script>
 <script>
   const el = id => document.getElementById(id);
   const text = (tag, value, cls) => {
@@ -81,7 +113,14 @@
   };
   let state;
   let busy = false;
+  let voiceRecorder;
+  const voiceFormat = navigator.mediaDevices?.getUserMedia && window.MediaRecorder
+    ? ["audio/webm;codecs=opus", "audio/mp4"].find(format => MediaRecorder.isTypeSupported(format))
+    : undefined;
   let activeView = "map";
+  let savedIntegration;
+  const settingLabels = {shopId: "ID магазина ЮKassa", returnUrl: "Адрес возврата после оплаты", secretKey: "Секретный ключ ЮKassa", model: "Идентификатор модели"};
+  const integrationLabels = {create_invoice: "ЮKassa", generate_video: "Генерация видео", generate_audio: "Генерация аудио"};
   const base = `${window.location.pathname.replace(/\/$/, "")}/beta/sessions`;
 
   async function request(url, body) {
@@ -90,7 +129,12 @@
     };
     const response = await fetch(url, options);
     const data = await response.json();
-    if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : `HTTP ${response.status}`);
+    if (!response.ok) {
+      const detail = data.detail;
+      const error = new Error(typeof detail === "string" ? detail : detail?.message ?? `HTTP ${response.status}`);
+      error.fields = detail?.fields ?? {};
+      throw error;
+    }
     return data;
   }
 
@@ -112,7 +156,7 @@
     el("revision").textContent = specification ? `Редакция ${state.revision}${checked ? " · проверена" : ""}` : "Здесь появится карта, когда копилот соберёт спецификацию.";
     if (!specification) return;
     const {prd, workflows} = specification;
-    for (const workflow of workflows) {
+    for (const [index, workflow] of workflows.entries()) {
       const card = text("article", "", "card");
       card.append(text("h3", workflow.title), text("small", "Вход"), text("p", workflow.trigger),
         text("small", "Результат"), text("p", workflow.outcome));
@@ -123,6 +167,45 @@
       }
       rules.append(text("summary", "Связанные требования"), list);
       card.append(rules);
+      const blocks = state.workflow_blocks?.[index];
+      const build = state.workflow_builds?.[index];
+      if (blocks?.length) {
+        const graph = text("details", "");
+        graph.open = true;
+        const label = build?.status === "draft" ? "Черновик блоков" : "Блоки";
+        graph.append(text("summary", `${label} · ${blocks.length}`));
+        graph.append(renderWorkflowGraph(blocks, workflow.title));
+        card.append(graph);
+      }
+      const configuration = state.workflow_configuration?.[index];
+      if (configuration?.blocks.length) card.append(renderConfiguration(index, configuration, build));
+      const workflowIssues = build?.workflow_issues ?? [];
+      if (build?.block_count && build.workflow_issues === null && !build.block_issues.length) {
+        card.append(text("p", "Граф ждёт проверки на соответствие требованиям.", "muted"));
+      }
+      if (build && build.status !== "ready" && (build.findings.length || build.block_issues.length || workflowIssues.length)) {
+        const notes = text("section", "");
+        notes.append(text("h4", build.status === "draft" ? "Что мешает запуску" : "Почему блоки пока не собраны"));
+        const headings = {
+          owner_decision: "Решение владельца",
+          integration_configuration: "Настройка интеграции",
+          missing_capability: "Ограничение движка",
+        };
+        const list = text("ul", "");
+        for (const finding of build.findings) {
+          const label = headings[finding.kind];
+          list.append(text("li", `${label}. ${finding.message}`));
+        }
+        for (const issue of build.block_issues) {
+          list.append(text("li", `Проверка графа. ${issue}`));
+        }
+        for (const issue of workflowIssues) {
+          const origin = [issue.requirement_id, ...issue.block_ids].join(" · ");
+          list.append(text("li", "Сверка с требованиями. " + origin + " — " + issue.message));
+        }
+        notes.append(list);
+        card.append(notes);
+      }
       cards.append(card);
     }
     if (validation) {
@@ -133,6 +216,255 @@
         cards.append(text("h3", "Замечания к редакции"), list);
       }
     }
+  }
+
+
+  const graphTypes = {
+    command: "Команда", wait_message: "Получить текст", wait_payment: "Дождаться оплаты",
+    send_message: "Сообщение", set_value: "Записать значение", add_value: "Изменить значение",
+    condition: "Условие", create_invoice: "Выставить счёт", generate_audio: "Создать аудио",
+    generate_video: "Создать видео",
+  };
+
+  let graphNumber = 0;
+  window.mermaid?.initialize({
+    startOnLoad: false, securityLevel: "strict", theme: "neutral", htmlLabels: false,
+    layout: "dagre", look: "classic", flowchart: {useMaxWidth: false},
+  });
+
+  function mermaidLabel(value) {
+    const text = Array.from(String(value).replace(/\s+/g, " "));
+    const label = text.length > 58 ? [...text.slice(0, 57), "…"] : text;
+    return label.map(character => /[\p{L}\p{N} _.:/—–-]/u.test(character)
+      ? character : "#" + character.codePointAt(0) + ";").join("");
+  }
+
+  function mermaidDiagram(blocks) {
+    const nodes = blocks.map((block, index) => ({
+      id: "n" + index, block, title: graphTypes[block.type] ?? block.type, edges: [],
+    }));
+    const byId = new Map(), commands = new Map(), missing = new Map(), edges = [];
+    for (const node of nodes) {
+      if (!byId.has(node.block.id)) byId.set(node.block.id, node);
+      const command = node.block.metadata?.command;
+      if (node.block.type === "command" && command && !commands.has(command)) commands.set(command, node);
+    }
+
+    function connect(from, target, label, tone, lookup = byId) {
+      if (typeof target !== "string" || !target) return;
+      let to = lookup.get(target);
+      if (!to) {
+        const key = (lookup === commands ? "command:" : "block:") + target;
+        if (!missing.has(key)) {
+          to = {id: "n" + nodes.length, block: {id: target}, title: "Блок не найден", edges: [], missing: true};
+          missing.set(key, to);
+          nodes.push(to);
+        } else {
+          to = missing.get(key);
+        }
+      }
+      const edge = {from, to, label, tone: to.missing ? "error" : tone};
+      from.edges.push(edge);
+      edges.push(edge);
+    }
+
+    for (const node of [...nodes]) {
+      const meta = node.block.metadata ?? {};
+      connect(node, meta.next, meta.onError ? "Успех" : "Дальше", meta.onError ? "success" : "flow");
+      connect(node, meta.onSucceeded, "Оплачено", "success");
+      if (Array.isArray(meta.cases)) {
+        meta.cases.forEach((item, index) => connect(node, item?.next, "Условие " + (index + 1), "choice"));
+      }
+      connect(node, meta.default, "Иначе", "choice");
+      if (Array.isArray(meta.buttons)) {
+        for (const button of meta.buttons) {
+          connect(node, button?.command, button?.text ? "Кнопка " + button.text : "По кнопке", "choice", commands);
+        }
+      }
+      connect(node, meta.onCanceled, "Отменено", "error");
+      connect(node, meta.onError, "Ошибка", "error");
+    }
+
+    const source = ["flowchart TD", "classDef missing fill:#fff4f0,stroke:#9b4838,stroke-dasharray:4 3"];
+    for (const node of nodes) {
+      const label = '"' + mermaidLabel(node.title) + ' · ' + mermaidLabel(node.block.id) + '"';
+      source.push(node.id + (node.block.type === "condition" ? "{" + label + "}" : "[" + label + "]"));
+      if (node.missing) source.push("class " + node.id + " missing");
+    }
+    const colors = {success: "#33724d", error: "#9b4838", choice: "#576087"};
+    for (const [index, edge] of edges.entries()) {
+      const label = edge.tone === "flow" && edge.from.edges.length === 1 ? "" : '|"' + mermaidLabel(edge.label) + '"|';
+      source.push(edge.from.id + " -->" + label + " " + edge.to.id);
+      if (colors[edge.tone]) source.push("linkStyle " + index + " stroke:" + colors[edge.tone]);
+    }
+    return {nodes, source: source.join("\n")};
+  }
+
+  function renderWorkflowGraph(blocks, label, expanded = false) {
+    const {nodes, source} = mermaidDiagram(blocks);
+    const container = text("div", "", "workflow-graph");
+    if (!expanded) {
+      const enlarge = text("button", "Развернуть граф");
+      enlarge.type = "button";
+      enlarge.className = "workflow-graph-enlarge";
+      enlarge.onclick = () => {
+        const dialog = text("dialog", "", "workflow-graph-dialog");
+        dialog.setAttribute("aria-label", label);
+        const close = text("button", "Закрыть граф");
+        close.type = "button";
+        close.onclick = () => dialog.close();
+        dialog.append(close, renderWorkflowGraph(blocks, label, true));
+        dialog.onclose = () => { dialog.remove(); enlarge.focus(); };
+        document.body.append(dialog);
+        dialog.showModal();
+      };
+      container.append(enlarge);
+    }
+    const viewport = text("div", "", "workflow-graph-viewport");
+    viewport.setAttribute("role", "region");
+    viewport.setAttribute("aria-label", label + ". Граф переходов");
+    viewport.tabIndex = 0;
+    const info = text("div", "", "workflow-node-info");
+    info.hidden = true;
+    container.append(viewport, info);
+
+    const diagramId = "workflow-diagram-" + (++graphNumber);
+    const unavailable = () => {
+      viewport.replaceChildren(text("p", "Не удалось загрузить Mermaid.", "graph-error"));
+    };
+    const mermaid = window.mermaid;
+    if (!mermaid) {
+      unavailable();
+    } else {
+      let selected;
+      const byNodeId = new Map(nodes.map(node => [node.id, node]));
+      mermaid.render(diagramId, source).then(({svg}) => {
+        if (!container.isConnected) return;
+        viewport.innerHTML = svg;
+        for (const element of viewport.querySelectorAll("g.node")) {
+          const nodeId = element.getAttribute("data-id") ?? /(?:^|-)flowchart-(n\d+)-\d+$/.exec(element.id)?.[1];
+          const node = byNodeId.get(nodeId);
+          if (!node) continue;
+          const name = node.title + " · " + node.block.id;
+          element.setAttribute("tabindex", "0");
+          element.setAttribute("role", "button");
+          element.setAttribute("aria-label", name);
+          element.setAttribute("aria-pressed", "false");
+          function select() {
+            selected?.setAttribute("aria-pressed", "false");
+            element.setAttribute("aria-pressed", "true");
+            selected = element;
+            info.hidden = false;
+            info.replaceChildren(text("strong", name));
+            if (node.edges.length) {
+              const list = text("ul", "");
+              for (const edge of node.edges) list.append(text("li", edge.label + " → " + edge.to.block.id));
+              info.append(list);
+            }
+            if (!node.missing) info.append(text("pre", JSON.stringify(node.block.metadata, null, 2)));
+          }
+          element.addEventListener("click", select);
+          element.addEventListener("keydown", event => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              select();
+            }
+          });
+        }
+      }).catch(unavailable);
+    }
+    return container;
+  }
+
+  function renderConfiguration(workflowIndex, configuration, build) {
+    const panel = text("details", "", "integration-settings");
+    panel.open = Boolean(build?.configuration_pending);
+    const title = build?.configuration_pending
+      ? `Настройки интеграций · осталось ${build.configuration_pending}`
+      : "Настройки интеграций · заполнены";
+    panel.append(text("summary", title));
+
+    for (const [blockIndex, block] of configuration.blocks.entries()) {
+      const form = text("form", "", "integration-form");
+      form.id = `integration-${workflowIndex}-${blockIndex}`;
+      const fields = text("fieldset", "");
+      fields.append(text("legend", `${integrationLabels[block.block_type]} · ${block.block_id}`));
+      const inputs = new Map();
+      for (const field of block.fields) {
+        const id = `${form.id}-${field.name}`;
+        const label = text("label", settingLabels[field.name]);
+        label.htmlFor = id;
+        const input = text("input", "");
+        input.id = id;
+        input.name = field.name;
+        input.type = field.secret ? "password" : field.name === "returnUrl" ? "url" : "text";
+        input.autocomplete = field.secret ? "new-password" : "off";
+        input.value = field.value ?? "";
+        input.disabled = !field.editable;
+        input.maxLength = 2048;
+        input.dataset.pending = String(!field.confirmed);
+        const hint = text("small", !field.editable ? "Ключ можно ввести в локальном чате."
+          : field.secret ? (field.confirmed ? "Ключ сохранён для этой сессии." : "Хранится в этой сессии отдельно от переписки.")
+          : field.confirmed ? "Сохранено" : "Проверь и сохрани значение.");
+        hint.id = `${id}-hint`;
+        const error = text("p", "", "field-error");
+        error.id = `${id}-error`;
+        error.hidden = true;
+        input.setAttribute("aria-describedby", `${hint.id} ${error.id}`);
+        inputs.set(field.name, {input, error});
+        fields.append(label, input, hint, error);
+      }
+      const button = text("button", "Сохранить настройки");
+      const confirmed = savedIntegration?.id === configuration.id && savedIntegration?.block === block.block_id;
+      const status = text("p", confirmed ? "Настройки сохранены." : "", "integration-feedback muted");
+      status.setAttribute("role", "status");
+      form.append(fields, button, status);
+      form.onsubmit = async event => {
+        event.preventDefault();
+        if (busy) return;
+        const values = {};
+        for (const [name, {input, error}] of inputs) {
+          const value = input.value.trim();
+          if (!input.disabled && value) values[name] = value;
+          input.removeAttribute("aria-invalid");
+          error.hidden = true;
+        }
+        busy = true;
+        button.disabled = true;
+        syncComposer();
+        status.className = "integration-feedback muted";
+        status.textContent = "Сохраняю…";
+        try {
+          state = await request(`${base}/${state.id}/workflows/${workflowIndex}/configuration`, {
+            build_id: configuration.id, block_id: block.block_id, values,
+          });
+          savedIntegration = {id: configuration.id, block: block.block_id};
+          render();
+          const currentPanel = el(form.id)?.closest("details");
+          if (currentPanel) currentPanel.open = true;
+          el(form.id)?.querySelector("input[data-pending='true']:not(:disabled), button")?.focus();
+        } catch (error) {
+          status.className = "integration-feedback error";
+          status.textContent = error.message;
+          let firstInvalid;
+          for (const [name, message] of Object.entries(error.fields ?? {})) {
+            const field = inputs.get(name);
+            if (!field) continue;
+            field.input.setAttribute("aria-invalid", "true");
+            field.error.hidden = false;
+            field.error.textContent = message;
+            firstInvalid ??= field.input;
+          }
+          firstInvalid?.focus();
+        } finally {
+          busy = false;
+          button.disabled = false;
+          syncComposer();
+        }
+      };
+      panel.append(form);
+    }
+    return panel;
   }
 
   function selectView(view) {
@@ -172,6 +504,15 @@
         title = result?.revision ? `Сохранена спецификация · редакция ${result.revision}` : "Сохранение спецификации";
         if (result?.revision) saved = true;
         summary = args?.workflows?.map(item => item.title).join(", ");
+      } else if (tool === "validate_workflow_blocks") {
+        title = "Сверка блоков с требованиями";
+        if (result && !result.error) {
+          const count = result.workflow_issues.length;
+          summary = count ? "Замечаний к графу — " + count : "Граф покрывает требования.";
+        }
+      } else if (tool === "build_workflow_blocks") {
+        title = result?.status === "draft" ? "Черновик блоков" : "Сборка блоков";
+        summary = result?.block_count ? `${result.workflow} · блоков: ${result.block_count}` : result?.workflow;
       } else {
         title = `Валидация редакции ${result?.revision ?? args?.revision ?? ""}`.trim();
         const issues = (result?.specification_issues ?? result?.draft_issues ?? []).length;
@@ -201,10 +542,143 @@
   el("map-button").onclick = () => selectView("map");
   el("trace-button").onclick = () => selectView("pipeline");
 
+  function syncComposer() {
+    const recording = voiceRecorder?.state === "recording";
+    el("new").disabled = busy;
+    el("send").disabled = el("input").disabled = busy || !state;
+    const button = el("voice");
+    button.disabled = !voiceFormat || !state || (busy && !recording);
+    button.textContent = recording ? "Остановить" : "Записать голос";
+    button.setAttribute("aria-pressed", String(recording));
+    button.title = voiceFormat ? "Запись с микрофона, до двух минут" : "Браузер не поддерживает запись с микрофона на этой странице";
+  }
+
+  function recordVoice(stream) {
+    return new Promise((resolve, reject) => {
+      const recorder = new MediaRecorder(stream, {mimeType: voiceFormat});
+      const chunks = [];
+      let timer;
+      recorder.addEventListener("dataavailable", event => {
+        if (event.data.size) chunks.push(event.data);
+      });
+      recorder.addEventListener("error", event => {
+        clearTimeout(timer);
+        reject(event.error ?? new Error("Не удалось записать голос."));
+      }, {once: true});
+      recorder.addEventListener("stop", () => {
+        clearTimeout(timer);
+        resolve(new Blob(chunks, {type: recorder.mimeType || voiceFormat}));
+      }, {once: true});
+      recorder.start();
+      voiceRecorder = recorder;
+      syncComposer();
+      timer = setTimeout(() => {
+        if (recorder.state === "recording") {
+          recorder.stop();
+          syncComposer();
+        }
+      }, 120000);
+    });
+  }
+
+  async function toVoiceWav(audio) {
+    const sampleRate = 16000;
+    let decoded;
+    const context = new AudioContext();
+    try {
+      decoded = await context.decodeAudioData(await audio.arrayBuffer());
+    } finally {
+      await context.close();
+    }
+
+    const frames = Math.max(1, Math.ceil(decoded.duration * sampleRate));
+    const offline = new OfflineAudioContext(1, frames, sampleRate);
+    const source = offline.createBufferSource();
+    source.buffer = decoded;
+    source.connect(offline.destination);
+    source.start();
+    const samples = (await offline.startRendering()).getChannelData(0);
+
+    const dataSize = samples.length * 2;
+    const wav = new DataView(new ArrayBuffer(44 + dataSize));
+    const putTag = (offset, tag) => {
+      for (let i = 0; i < tag.length; i++) wav.setUint8(offset + i, tag.charCodeAt(i));
+    };
+    putTag(0, "RIFF");
+    wav.setUint32(4, 36 + dataSize, true);
+    putTag(8, "WAVE");
+    putTag(12, "fmt ");
+    wav.setUint32(16, 16, true);
+    wav.setUint16(20, 1, true);
+    wav.setUint16(22, 1, true);
+    wav.setUint32(24, sampleRate, true);
+    wav.setUint32(28, sampleRate * 2, true);
+    wav.setUint16(32, 2, true);
+    wav.setUint16(34, 16, true);
+    putTag(36, "data");
+    wav.setUint32(40, dataSize, true);
+    for (let i = 0; i < samples.length; i++) {
+      const sample = Math.max(-1, Math.min(1, samples[i]));
+      wav.setInt16(44 + i * 2, Math.round(sample * (sample < 0 ? 32768 : 32767)), true);
+    }
+    return new Blob([wav.buffer], {type: "audio/wav"});
+  }
+
+  el("voice").onclick = async () => {
+    if (voiceRecorder?.state === "recording") {
+      voiceRecorder.stop();
+      syncComposer();
+      return;
+    }
+    if (busy || !state || !voiceFormat) return;
+    const sessionId = state.id;
+    const status = el("status");
+    const input = el("input");
+    let stream;
+    busy = true;
+    syncComposer();
+    status.className = "muted";
+    status.textContent = "Подключаю микрофон…";
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({audio: true});
+      status.textContent = "Идёт запись…";
+      const audio = await recordVoice(stream);
+      stream.getTracks().forEach(track => track.stop());
+      stream = null;
+      voiceRecorder = null;
+      syncComposer();
+      if (!audio.size) throw new Error("Запись пуста. Попробуйте ещё раз.");
+      status.textContent = "Распознаю речь…";
+      const wav = await toVoiceWav(audio);
+      const response = await fetch(base + "/" + sessionId + "/voice", {method: "POST", body: wav});
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail ?? "Не удалось отправить запись (" + response.status + ").");
+      if (!data.text) throw new Error("Речь не распознана. Попробуйте ещё раз.");
+      const separator = input.value && !input.value.endsWith("\n") ? "\n" : "";
+      input.value += separator + data.text;
+      status.textContent = "Текст распознан. Проверьте его и отправьте сообщение.";
+    } catch (error) {
+      status.className = "error";
+      if (error.name === "NotAllowedError" || error.name === "SecurityError") {
+        status.textContent = "Разрешите доступ к микрофону в браузере.";
+      } else if (error.name === "NotFoundError" || error.name === "NotReadableError") {
+        status.textContent = "Микрофон недоступен. Проверьте подключение и попробуйте ещё раз.";
+      } else {
+        status.textContent = error.message;
+      }
+    } finally {
+      stream?.getTracks().forEach(track => track.stop());
+      voiceRecorder = null;
+      busy = false;
+      syncComposer();
+      input.focus();
+    }
+  };
+
   async function update(action, pending) {
     if (busy) return;
     busy = true;
-    for (const id of ["new", "send", "input"]) el(id).disabled = true;
+    syncComposer();
     el("status").className = "muted";
     el("status").textContent = pending;
     try {
@@ -217,8 +691,7 @@
       el("status").textContent = error.message;
     } finally {
       busy = false;
-      el("new").disabled = false;
-      el("send").disabled = el("input").disabled = !state;
+      syncComposer();
       if (state) el("input").focus();
     }
   }
