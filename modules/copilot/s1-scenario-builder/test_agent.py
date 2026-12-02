@@ -50,6 +50,28 @@ class Model:
 
 
 class AgentTest(unittest.TestCase):
+    def test_workflow_id_survives_rename_and_reordering(self):
+        agent = Agent(Model())
+        original = specification()
+        original["workflows"].append({**original["workflows"][0], "title": "Support", "trigger": "/support"})
+        saved = agent.save_specification(Specification.model_validate(original))
+        first, support = (card["workflow_id"] for card in saved["workflows"])
+        changed = {**original, "workflows": [
+            {**original["workflows"][1], "workflow_id": support},
+            {**original["workflows"][0], "title": "Renamed", "trigger": "/new", "workflow_id": first},
+            {**original["workflows"][0], "title": "New workflow", "trigger": "/new-workflow", "workflow_id": None},
+        ]}
+        saved = agent.save_specification(Specification.model_validate(changed))
+        ids = [card["workflow_id"] for card in saved["workflows"]]
+        self.assertEqual(ids[:2], [support, first])
+        self.assertEqual(len(set(ids)), 3)
+        changed["workflows"][2]["workflow_id"] = first
+        with self.assertRaises(ValueError):
+            agent.save_specification(Specification.model_validate(changed))
+        changed["workflows"][2]["workflow_id"] = "4cb33c5f-d79b-4858-a433-8e72520e7f2e"
+        with self.assertRaises(ValueError):
+            agent.save_specification(Specification.model_validate(changed))
+
     def test_interview_and_revision_after_clarification(self):
         model = Model(
             tool("ask_owner", question="Что должен получить клиент?"),

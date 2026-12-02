@@ -5,10 +5,11 @@ from pathlib import Path
 from threading import Lock
 from uuid import UUID, uuid4
 
+import httpx
 from dotenv import load_dotenv
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, SecretStr
 from starlette.concurrency import run_in_threadpool
 
 from agent import Agent, Record, Text, TimewebModerationError, timeweb_session
@@ -52,9 +53,19 @@ def pipeline_trace(history):
     return trace
 
 
+class ServiceContext(Record):
+    serviceId: UUID
+    userId: UUID
+
+
+class PublishRequest(Record):
+    revision: int = Field(ge=1)
+
+
 class Session:
-    def __init__(self):
+    def __init__(self, context: ServiceContext | None = None):
         self.id = uuid4()
+        self.context = context
         self.agent = Agent(respond)
         self.lock = Lock()
 
@@ -65,6 +76,7 @@ class Session:
         ] if self.agent.specification else []
         return {
             "id": self.id,
+            "context": self.context,
             "dialog": list(self.agent.dialog),
             "specification": self.agent.specification,
             "revision": self.agent.revision,
@@ -118,8 +130,8 @@ def mermaid_asset():
 
 
 @router.post("/beta/sessions")
-def create_session():
-    session = Session()
+def create_session(context: ServiceContext | None = None):
+    session = Session(context)
     sessions[session.id] = session
     return session.snapshot()
 
@@ -167,6 +179,69 @@ async def save_configuration(session_id: UUID, workflow_index: int, request: Req
             **agent.workflow_builds, key: update_build_settings(build, data.block_id, values),
         }
         return session.snapshot()
+    finally:
+        session.lock.release()
+
+
+@router.post("/beta/sessions/{session_id}/publish")
+def publish_workflows(session_id: UUID, data: PublishRequest):
+    session = sessions.get(session_id)
+    if session is None:
+        raise HTTPException(404, "Диалог не найден.")
+    context = session.context
+    if context is None:
+        raise HTTPException(409, "Создайте диалог с выбранным сервисом.")
+    validator_url = os.getenv("WORKFLOW_VALIDATOR_URL", "").strip().rstrip("/")
+    if not validator_url:
+        raise HTTPException(503, "Адрес валидатора сценариев не настроен.")
+    if not session.lock.acquire(blocking=False):
+        raise HTTPException(409, "Копилот ещё обрабатывает запрос. Попробуйте позже.")
+    try:
+        agent = session.agent
+        if data.revision != agent.revision or not agent.ready:
+            raise HTTPException(409, "Спецификация обновилась или ещё не проверена.")
+
+        results = []
+        with httpx.Client(timeout=15.0) as client:
+            for workflow in agent.specification.workflows:
+                build = agent.workflow_builds.get(agent.workflow_key(workflow))
+                result = {"workflowId": workflow.workflow_id, "title": workflow.title}
+                if not build or build["summary"]["status"] != "ready":
+                    results.append({**result, "status": "skipped", "message": "Граф ещё не готов."})
+                    continue
+                if any(isinstance(value, SecretStr) for fields in build["settings"].values()
+                       for value in fields.values()):
+                    results.append({
+                        **result, "status": "skipped",
+                        "message": "Этот граф требует секретных настроек из локальной сессии.",
+                    })
+                    continue
+                blocks = [
+                    {"id": block["id"], "type": block["type"],
+                     "metadata": json.dumps(block["metadata"], ensure_ascii=False)}
+                    for block in build["blocks"]
+                ]
+                url = f"{validator_url}/api/workflow-validator/workflow/{workflow.workflow_id}/graph"
+                try:
+                    response = client.put(
+                        url, params={"userId": str(context.userId)},
+                        json={"serviceId": str(context.serviceId), "blocks": blocks},
+                    )
+                except (httpx.RequestError, httpx.InvalidURL) as error:
+                    logger.warning("Workflow publication failed workflow=%s error=%s", workflow.workflow_id,
+                                   type(error).__name__)
+                    results.append({**result, "status": "failed", "message": "Валидатор недоступен."})
+                    continue
+                if response.status_code != 200:
+                    logger.warning("Workflow publication rejected workflow=%s status=%s", workflow.workflow_id,
+                                   response.status_code)
+                    results.append({
+                        **result, "status": "failed",
+                        "message": f"Валидатор отклонил публикацию (HTTP {response.status_code}).",
+                    })
+                    continue
+                results.append({**result, "status": "published"})
+        return {"results": results}
     finally:
         session.lock.release()
 

@@ -63,6 +63,7 @@ class Workflow(Record):
     trigger: Text
     outcome: Text
     requirement_ids: list[Text] = Field(min_length=1)
+    workflow_id: str | None = None
 
 
 class Specification(Record):
@@ -110,11 +111,16 @@ TOOLS = {
 
 
 def tool_schemas():
-    return [
-        {"type": "function", "name": name, "description": description, "strict": True,
-         "parameters": model.model_json_schema()}
-        for name, (model, description) in TOOLS.items()
-    ]
+    tools = []
+    for name, (model, description) in TOOLS.items():
+        parameters = model.model_json_schema()
+        if model is Specification:
+            workflow = parameters["$defs"]["Workflow"]
+            workflow["properties"]["workflow_id"].pop("default", None)
+            workflow["required"].append("workflow_id")
+        tools.append({"type": "function", "name": name, "description": description,
+                      "strict": True, "parameters": parameters})
+    return tools
 
 
 def output_text(output):
@@ -329,8 +335,35 @@ class Agent:
         return question
 
     def save_specification(self, specification):
+        previous = {
+            card.workflow_id: card for card in self.specification.workflows
+        } if self.specification else {}
+        supplied = [card.workflow_id for card in specification.workflows if card.workflow_id is not None]
+        used = set(supplied)
+        if len(used) != len(supplied) or used - previous.keys():
+            raise ValueError("Use each existing workflow_id at most once and pass null for a new workflow.")
+
+        cards = []
+        for card in specification.workflows:
+            if card.workflow_id is None:
+                # A legacy payload without IDs can keep an unchanged card.
+                workflow_id = next((
+                    key for key, old in previous.items()
+                    if key not in used and old.model_copy(update={"workflow_id": None}) == card
+                ), None)
+                workflow_id = workflow_id or str(uuid4())
+                used.add(workflow_id)
+                card = card.model_copy(update={"workflow_id": workflow_id})
+            cards.append(card)
+        specification = specification.model_copy(update={"workflows": cards})
+        result = {
+            "workflows": [
+                {"workflow_id": card.workflow_id, "title": card.title, "trigger": card.trigger}
+                for card in cards
+            ],
+        }
         if specification == self.specification:
-            return {"revision": self.revision}
+            return {"revision": self.revision, **result}
         ids = [item.id for item in specification.prd.requirements]
         if len(set(ids)) != len(ids):
             raise ValueError("Requirement IDs must be unique")
@@ -342,7 +375,7 @@ class Agent:
         self.workflow_builds = {key: graph for key, graph in self.workflow_builds.items() if key in current_keys}
         self.validation = None
         self.revision += 1
-        return {"revision": self.revision}
+        return {"revision": self.revision, **result}
 
     def workflow_requirements(self, workflow):
         return [

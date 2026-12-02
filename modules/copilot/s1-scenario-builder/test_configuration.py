@@ -2,11 +2,13 @@ import json
 import os
 import unittest
 from unittest.mock import patch
-from uuid import UUID
+from uuid import UUID, uuid4
 
+import httpx
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from agent import Specification, Validation
 from chat_api import router, sessions
 from test_agent import Model, message, specification, tool
 
@@ -25,6 +27,63 @@ def invoice_fixture():
 
 
 class ConfigurationTest(unittest.TestCase):
+    def test_publish_binds_service_and_retries_with_same_workflow_ids(self):
+        app = FastAPI()
+        app.include_router(router)
+        client = TestClient(app)
+        context = {"serviceId": str(uuid4()), "userId": str(uuid4())}
+        session_response = client.post("/beta/sessions", json=context)
+        self.assertEqual(session_response.json()["context"], context)
+        session_id = session_response.json()["id"]
+        self.addCleanup(sessions.pop, UUID(session_id), None)
+        route = f"/beta/sessions/{session_id}/publish"
+        agent = sessions[UUID(session_id)].agent
+        raw = specification()
+        raw["workflows"].append({**raw["workflows"][0], "title": "Support", "trigger": "/support"})
+        raw["workflows"].append({**raw["workflows"][0], "title": "Draft", "trigger": "/draft"})
+        agent.save_specification(Specification.model_validate(raw))
+        agent.validation = Validation(specification_issues=[], blocking_questions=[])
+        for workflow in agent.specification.workflows[:2]:
+            agent.workflow_builds[agent.workflow_key(workflow)] = {
+                "summary": {"status": "ready"}, "settings": {},
+                "blocks": [
+                    {"id": "start", "type": "command",
+                     "metadata": {"command": workflow.trigger, "scope": "entry", "next": "finish"}},
+                    {"id": "finish", "type": "send_message", "metadata": {"text": "Done"}},
+                ],
+            }
+        requests = []
+        actual_client = httpx.Client
+
+        def validator(request):
+            requests.append(request)
+            return httpx.Response(422 if len(requests) == 2 else 200,
+                                  json={"workflowId": "fixture", "serviceId": context["serviceId"]})
+
+        with patch.dict(os.environ, {"WORKFLOW_VALIDATOR_URL": "http://validator/"}), patch(
+            "chat_api.httpx.Client", side_effect=lambda **opts: actual_client(
+                **opts, transport=httpx.MockTransport(validator),
+            ),
+        ):
+            self.assertEqual(client.post(route, json={"revision": 9}).status_code, 409)
+            first = client.post(route, json={"revision": 1})
+            retry = client.post(route, json={"revision": 1})
+
+        self.assertEqual(first.status_code, 200, first.text)
+        self.assertEqual(retry.status_code, 200, retry.text)
+        self.assertEqual([item["status"] for item in first.json()["results"]], ["published", "failed", "skipped"])
+        self.assertEqual([item["status"] for item in retry.json()["results"]], ["published", "published", "skipped"])
+        self.assertEqual(len(requests), 4)
+        for index, request in enumerate(requests):
+            workflow = agent.specification.workflows[index % 2]
+            self.assertEqual(request.method, "PUT")
+            self.assertEqual(request.url.path, f"/api/workflow-validator/workflow/{workflow.workflow_id}/graph")
+            self.assertEqual(request.url.params["userId"], context["userId"])
+            body = json.loads(request.content)
+            self.assertEqual(body["serviceId"], context["serviceId"])
+            self.assertEqual(json.loads(body["blocks"][0]["metadata"]),
+                             {"command": workflow.trigger, "scope": "entry", "next": "finish"})
+
     def build_invoice(self, external=False):
         fixture = {
             "blocks": invoice_fixture(), "findings": [{

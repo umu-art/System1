@@ -1,8 +1,10 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, Bot, Loader2, Mic, Plus, Send, Sparkles, Square } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button, CopyChip, SegmentedTabs, Textarea } from '@/components/ui'
 import { copilotApi } from '@/lib/api'
+import { useAppState } from '@/lib/app-state'
+import { queryKeys } from '@/lib/query-keys'
 import { useCopilotSession } from '@/lib/copilot-store'
 import { cn, shortUuid } from '@/lib/utils'
 import { toast } from 'sonner'
@@ -15,6 +17,24 @@ type MobilePane = 'chat' | 'inspector'
 
 export function CopilotPage() {
   const { session, setSession } = useCopilotSession()
+  const { activeService, services } = useAppState()
+  const queryClient = useQueryClient()
+  const createSession = () => copilotApi.createSession(
+    activeService ? { serviceId: activeService.id, userId: activeService.ownerId } : undefined,
+  )
+  const publishMutation = useMutation({
+    mutationFn: ({ id, revision }: { id: string; revision: number }) =>
+      copilotApi.publishWorkflows(id, revision),
+    onSuccess: ({ results }) => {
+      const context = session?.context
+      const published = results.filter((result) => result.status === 'published')
+      if (!context || !published.length) return
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workflows(context.serviceId, context.userId) })
+      for (const result of published) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.workflowBlocks(result.workflowId, context.userId) })
+      }
+    },
+  })
 
   const [input, setInput] = useState('')
   const [pendingUserMessage, setPendingUserMessage] = useState<string | null>(null)
@@ -30,6 +50,7 @@ export function CopilotPage() {
     setConfigurationBusy(true)
     try {
       setSession(await copilotApi.saveConfiguration(session.id, workflowIndex, buildId, blockId, values))
+      publishMutation.reset()
     } finally {
       configurationLock.current = false
       setConfigurationBusy(false)
@@ -39,7 +60,7 @@ export function CopilotPage() {
   const voice = useVoiceInput(async (audio) => {
     let current = session
     if (!current) {
-      current = await copilotApi.createSession()
+      current = await createSession()
       setSession(current)
     }
     const { text } = await copilotApi.transcribe(current.id, audio)
@@ -48,8 +69,9 @@ export function CopilotPage() {
   })
 
   const createSessionMutation = useMutation({
-    mutationFn: () => copilotApi.createSession(),
+    mutationFn: createSession,
     onSuccess: (snap) => {
+      publishMutation.reset()
       setSession(snap)
       setPendingUserMessage(null)
       toast.success(`Сессия копилота создана (${shortUuid(snap.id)})`)
@@ -60,7 +82,7 @@ export function CopilotPage() {
     mutationFn: async (text: string) => {
       let current = session
       if (!current) {
-        current = await copilotApi.createSession()
+        current = await createSession()
         setSession(current)
       }
       return copilotApi.sendMessage(current.id, text)
@@ -70,6 +92,7 @@ export function CopilotPage() {
       setInput('')
     },
     onSuccess: (snap) => {
+      publishMutation.reset()
       setSession(snap)
       setPendingUserMessage(null)
       if (snap.workflow_blocks?.some((blocks) => blocks?.length)) setInspectorTab('map')
@@ -84,7 +107,10 @@ export function CopilotPage() {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' })
   }, [session?.dialog.length, pendingUserMessage, sendMessageMutation.isPending])
 
-  const chatBusy = createSessionMutation.isPending || sendMessageMutation.isPending || configurationBusy
+  const chatBusy = createSessionMutation.isPending || sendMessageMutation.isPending
+    || configurationBusy || publishMutation.isPending
+  const linkedService = services.find((service) => service.id === session?.context?.serviceId)
+  const hasReadyGraph = session?.workflow_builds?.some((build) => build?.status === 'ready')
   const composerBusy = chatBusy || voice.phase !== 'idle'
 
   const handleSubmit = (e: FormEvent) => {
@@ -135,6 +161,39 @@ export function CopilotPage() {
             Новая сессия
           </Button>
         </div>
+
+        {session?.context && (
+          <div className="space-y-2 border-b border-border bg-sidebar/50 px-5 py-2">
+            <div className="flex items-center justify-between gap-3">
+              <span className="truncate text-xs text-muted">
+                Сервис: {linkedService?.name ?? session.context.serviceId}
+              </span>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={!hasReadyGraph || composerBusy}
+                onClick={() => publishMutation.mutate({ id: session.id, revision: session.revision })}
+              >
+                {publishMutation.isPending ? 'Сохраняю…' : 'Сохранить в сервис'}
+              </Button>
+            </div>
+            {publishMutation.error && <p role="alert" className="text-xs text-domain-danger">{publishMutation.error.message}</p>}
+            {publishMutation.data && (
+              <ul aria-live="polite" className="space-y-1 text-xs text-muted">
+                {publishMutation.data.results.map((result) => (
+                  <li key={result.workflowId}>
+                    {result.title} — {result.status === 'published' ? 'сохранён' : result.message}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+        {hasReadyGraph && !session?.context && (
+          <p className="border-b border-border px-5 py-2 text-xs text-muted">
+            Для сохранения выберите сервис и начните новую сессию.
+          </p>
+        )}
 
         <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto p-5">
           {(!session || session.dialog.length === 0) && !pendingUserMessage ? (

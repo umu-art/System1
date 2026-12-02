@@ -202,8 +202,21 @@ export interface CopilotConfiguration {
   }[]
 }
 
+export interface CopilotServiceContext {
+  serviceId: string
+  userId: string
+}
+
+export interface CopilotPublicationResult {
+  workflowId: string
+  title: string
+  status: 'published' | 'skipped' | 'failed'
+  message?: string
+}
+
 export interface CopilotSessionSnapshot {
   id: string
+  context?: CopilotServiceContext | null
   dialog: CopilotMessage[]
   specification: unknown
   revision: number
@@ -247,13 +260,22 @@ export const copilotApi = {
     return copilotResponse(response)
   },
 
-  async createSession(): Promise<CopilotSessionSnapshot> {
-    const res = await loggedFetch('/api/scenario-builder/beta/sessions', {
+  async createSession(context?: CopilotServiceContext): Promise<CopilotSessionSnapshot> {
+    const response = await loggedFetch('/api/scenario-builder/beta/sessions', {
       method: 'POST',
-      headers: { Accept: 'application/json' },
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(context ?? null),
     })
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    return (await res.json()) as CopilotSessionSnapshot
+    return copilotResponse(response)
+  },
+
+  async publishWorkflows(sessionId: string, revision: number): Promise<{ results: CopilotPublicationResult[] }> {
+    const response = await loggedFetch('/api/scenario-builder/beta/sessions/' + sessionId + '/publish', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision }),
+    })
+    return copilotResponse(response)
   },
 
   async getSession(
