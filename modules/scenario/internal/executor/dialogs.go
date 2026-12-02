@@ -32,12 +32,9 @@ func newDialogsClient(base string) (dialogsClient, error) {
 	}, nil
 }
 
-// До появления serviceId во входящем сообщении используем сервис из seed.sql.
-const temporaryDialogServiceID = "00000000-0000-0000-0000-000000000101"
-
-func (c dialogsClient) hasParticipant(ctx context.Context, recipient participant) (bool, error) {
+func (c dialogsClient) hasParticipant(ctx context.Context, serviceID string, recipient participant) (bool, error) {
 	// POST /dialog может создать связь. Сначала проверяем, что клиент уже состоит в сервисе.
-	query := url.Values{"id": {recipient.ClientID}, "serviceId": {temporaryDialogServiceID}}
+	query := url.Values{"id": {recipient.ClientID}, "serviceId": {serviceID}}
 	status, err := c.request(ctx, http.MethodGet, "/api/dialogs/client?"+query.Encode(), nil, http.StatusOK, nil)
 	if err != nil || status == http.StatusNotFound {
 		return false, err
@@ -47,7 +44,7 @@ func (c dialogsClient) hasParticipant(ctx context.Context, recipient participant
 	}
 
 	request := dialogsapi.CreateDialogRequest{
-		ClientId: recipient.ClientID, ServiceId: temporaryDialogServiceID, Type: dialogsapi.DIALOGTYPE_PRIVATE,
+		ClientId: recipient.ClientID, ServiceId: serviceID, Type: dialogsapi.DIALOGTYPE_PRIVATE,
 	}
 	var dialog dialogsapi.DialogDto
 	status, err = c.request(ctx, http.MethodPost, "/api/dialogs/dialog", request, http.StatusCreated, &dialog)
@@ -57,7 +54,7 @@ func (c dialogsClient) hasParticipant(ctx context.Context, recipient participant
 	if status != http.StatusCreated {
 		return false, fmt.Errorf("resolve private dialog: HTTP %d", status)
 	}
-	return dialog.Id == recipient.DialogID && dialog.ServiceId == temporaryDialogServiceID &&
+	return dialog.Id == recipient.DialogID && dialog.ServiceId == serviceID &&
 		dialog.Type == dialogsapi.DIALOGTYPE_PRIVATE && dialog.Status == dialogsapi.DIALOGSTATUS_ACTIVE &&
 		slices.Contains(dialog.ClientIds, recipient.ClientID), nil
 }

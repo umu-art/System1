@@ -42,7 +42,7 @@ where m.id = @id
     for update of m;
 
 -- name: GetSenderStatus :one
-select sc.blocked, sc.restricted, d.status as dialog_status
+select sc.blocked, sc.restricted, d.status as dialog_status, d.service_id
 from dialogs.dialogs d
          join dialogs.service_clients sc on sc.service_id = d.service_id and sc.client_id = @client_id
 where d.id = @dialog_id;

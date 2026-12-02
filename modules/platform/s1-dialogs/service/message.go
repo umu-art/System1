@@ -146,7 +146,7 @@ func (s *Message) create(ctx context.Context, q sqlc.Querier, in MessageInput) (
 // Take отдаёт движку входящее сообщение в обработку, сообщение клиента, которому сервис не отвечает, отмечается обработанным.
 func (s *Message) Take(ctx context.Context, id uuid.UUID) (dialogsapi.MessageDto, error) {
 	var (
-		msg     sqlc.DialogsMessage
+		msg     dialogsapi.MessageDto
 		skipped bool
 	)
 	err := s.tx(ctx, func(q sqlc.Querier) error {
@@ -162,45 +162,47 @@ func (s *Message) Take(ctx context.Context, id uuid.UUID) (dialogsapi.MessageDto
 		return dialogsapi.MessageDto{}, apperr.Conflict("service does not serve this client")
 	}
 	s.log.DebugContext(ctx, logx.EventMessageTaken, slog.String("messaging.message.id", id.String()))
-	return messageDto(msg), nil
+	return msg, nil
 }
 
-func (s *Message) take(ctx context.Context, q sqlc.Querier, id uuid.UUID) (sqlc.DialogsMessage, bool, error) {
+func (s *Message) take(ctx context.Context, q sqlc.Querier, id uuid.UUID) (dialogsapi.MessageDto, bool, error) {
 	msg, err := q.LockInboundMessage(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return sqlc.DialogsMessage{}, false, apperr.NotFound("message not found")
+		return dialogsapi.MessageDto{}, false, apperr.NotFound("message not found")
 	}
 	if err != nil {
-		return sqlc.DialogsMessage{}, false, fmt.Errorf("lock message: %w", err)
+		return dialogsapi.MessageDto{}, false, fmt.Errorf("lock message: %w", err)
 	}
 	if deref(msg.ProcessingStatus) != string(dialogsapi.MESSAGEPROCESSINGSTATUS_PENDING) {
-		return sqlc.DialogsMessage{}, false, apperr.Conflict("message already taken or processed")
+		return dialogsapi.MessageDto{}, false, apperr.Conflict("message already taken or processed")
 	}
 
 	sender, err := q.GetSenderStatus(ctx, sqlc.GetSenderStatusParams{DialogID: msg.DialogID, ClientID: *msg.ClientID})
 	if err != nil {
-		return sqlc.DialogsMessage{}, false, fmt.Errorf("get sender status: %w", err)
+		return dialogsapi.MessageDto{}, false, fmt.Errorf("get sender status: %w", err)
 	}
 	if sender.Blocked || sender.Restricted || sender.DialogStatus == string(dialogsapi.DIALOGSTATUS_CLIENT_BLOCKED_BOT) {
 		if err := q.SetMessageProcessed(ctx, msg.ID); err != nil {
-			return sqlc.DialogsMessage{}, false, fmt.Errorf("set message processed: %w", err)
+			return dialogsapi.MessageDto{}, false, fmt.Errorf("set message processed: %w", err)
 		}
-		return sqlc.DialogsMessage{}, true, nil
+		return dialogsapi.MessageDto{}, true, nil
 	}
 
 	earlier, err := q.HasEarlierUnprocessedMessage(ctx, msg.ID)
 	if err != nil {
-		return sqlc.DialogsMessage{}, false, fmt.Errorf("check earlier messages: %w", err)
+		return dialogsapi.MessageDto{}, false, fmt.Errorf("check earlier messages: %w", err)
 	}
 	if earlier {
-		return sqlc.DialogsMessage{}, false, apperr.Locked("client has an earlier unprocessed message")
+		return dialogsapi.MessageDto{}, false, apperr.Locked("client has an earlier unprocessed message")
 	}
 
 	msg, err = q.SetMessageProcessing(ctx, msg.ID)
 	if err != nil {
-		return sqlc.DialogsMessage{}, false, fmt.Errorf("set message processing: %w", err)
+		return dialogsapi.MessageDto{}, false, fmt.Errorf("set message processing: %w", err)
 	}
-	return msg, false, nil
+	dto := messageDto(msg)
+	dto.ServiceId = sender.ServiceID.String()
+	return dto, false, nil
 }
 
 // MarkProcessed отмечает входящее сообщение обработанным, повторный вызов ничего не меняет.
