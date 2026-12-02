@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query'
 import { ArrowRight, Bot, Loader2, Mic, Plus, Send, Sparkles, Square } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button, CopyChip, SegmentedTabs, Textarea } from '@/components/ui'
-import { copilotApi, localCopilotEnabled } from '@/lib/api'
+import { copilotApi } from '@/lib/api'
 import { useCopilotSession } from '@/lib/copilot-store'
 import { cn, shortUuid } from '@/lib/utils'
 import { toast } from 'sonner'
@@ -72,7 +72,7 @@ export function CopilotPage() {
     onSuccess: (snap) => {
       setSession(snap)
       setPendingUserMessage(null)
-      if (localCopilotEnabled && snap.workflow_blocks?.some((blocks) => blocks?.length)) setInspectorTab('map')
+      if (snap.workflow_blocks?.some((blocks) => blocks?.length)) setInspectorTab('map')
     },
     onError: (_err, text) => {
       setPendingUserMessage(null)
@@ -231,18 +231,16 @@ export function CopilotPage() {
               className="min-h-[44px] max-h-36 resize-none py-2.5"
             />
             <div className="flex shrink-0 flex-col gap-2">
-              {localCopilotEnabled && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={!voice.enabled || chatBusy || voice.phase === 'connecting' || voice.phase === 'transcribing'}
-                  aria-pressed={voice.phase === 'recording'}
-                  onClick={() => void voice.toggle()}
-                >
-                  {voice.phase === 'recording' ? <Square className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
-                  {voice.phase === 'recording' ? 'Остановить' : 'Записать голос'}
-                </Button>
-              )}
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={!voice.enabled || chatBusy || voice.phase === 'connecting' || voice.phase === 'transcribing'}
+                aria-pressed={voice.phase === 'recording'}
+                onClick={() => void voice.toggle()}
+              >
+                {voice.phase === 'recording' ? <Square className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+                {voice.phase === 'recording' ? 'Остановить' : 'Записать голос'}
+              </Button>
               <Button type="submit" disabled={!input.trim() || composerBusy} className="h-[44px]">
                 <Send className="h-3.5 w-3.5" />
                 Отправить
@@ -267,7 +265,7 @@ export function CopilotPage() {
         }}
         visibleOnMobile={mobilePane === 'inspector'}
         graphBusy={composerBusy}
-        onSaveConfiguration={localCopilotEnabled ? saveConfiguration : undefined}
+        onSaveConfiguration={saveConfiguration}
       />
     </div>
   )

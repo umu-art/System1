@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react'
 import type { ServiceDto } from 's1-ui-api'
-import { localCopilotEnabled, ownersApi, servicesApi } from '@/lib/api'
+import { usesLocalCopilotProxy, ownersApi, servicesApi } from '@/lib/api'
 import { restoreCopilotSessionOnce } from '@/lib/copilot-store'
 import { queryKeys } from '@/lib/query-keys'
 
@@ -90,7 +90,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [focusedWorkflowId, setFocusedWorkflowId] = useState<string | null>(null)
   const [focusedRunId, setFocusedRunId] = useState<string | null>(null)
 
-  const needsPlatform = !(localCopilotEnabled && activeTab === 'copilot')
+  const needsPlatform = !(usesLocalCopilotProxy && activeTab === 'copilot')
   const servicesQuery = useQuery({
     enabled: needsPlatform,
     queryKey: queryKeys.services(),

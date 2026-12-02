@@ -40,7 +40,7 @@ export function CopilotInspector({
   onPickQuestion: (question: string) => void
   visibleOnMobile: boolean
   graphBusy: boolean
-  onSaveConfiguration?: SaveCopilotConfiguration
+  onSaveConfiguration: SaveCopilotConfiguration
 }) {
   const reqMap = new Map<string, RequirementItem>(
     (parsedSpec?.prd?.requirements ?? []).map((r) => [r.id, r]),
@@ -301,7 +301,7 @@ function WorkflowMapView({
   reqMap: Map<string, RequirementItem>
   session: CopilotSessionSnapshot | null
   busy: boolean
-  onSaveConfiguration?: SaveCopilotConfiguration
+  onSaveConfiguration: SaveCopilotConfiguration
 }) {
   const [expandedReqKey, setExpandedReqKey] = useState<string | null>(null)
 
@@ -383,7 +383,7 @@ function WorkflowMapView({
                 )}
               </div>
             )}
-            {build && onSaveConfiguration && (
+            {build && (
               <CopilotWorkflowGraph
                 blocks={session?.workflow_blocks?.[idx] ?? []}
                 build={build}

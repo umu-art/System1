@@ -176,7 +176,7 @@ export interface CopilotTraceEvent {
   result: unknown
 }
 
-export const localCopilotEnabled = import.meta.env.DEV && Boolean(import.meta.env.VITE_LOCAL_COPILOT)
+export const usesLocalCopilotProxy = import.meta.env.DEV && Boolean(import.meta.env.VITE_LOCAL_COPILOT)
 
 export interface CopilotBlock {
   id: string
