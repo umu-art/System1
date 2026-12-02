@@ -3,7 +3,14 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
-const apiTarget = process.env.VITE_API_TARGET || 'https://stage.system1.pro'
+const localCopilotTarget = process.env.VITE_LOCAL_COPILOT
+if (localCopilotTarget) {
+  const target = new URL(localCopilotTarget)
+  if (!['localhost', '127.0.0.1', '[::1]'].includes(target.hostname) || target.protocol !== 'http:') {
+    throw new Error('VITE_LOCAL_COPILOT must be a local HTTP URL')
+  }
+}
+const apiTarget = process.env.VITE_API_TARGET || localCopilotTarget || 'https://stage.system1.pro'
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -37,6 +44,13 @@ export default defineConfig({
   },
   server: {
     proxy: {
+      ...(localCopilotTarget && {
+        '/api/scenario-builder/beta': {
+          target: localCopilotTarget,
+          changeOrigin: true,
+          rewrite: (path: string) => path.replace(/^\/api\/scenario-builder/, ''),
+        },
+      }),
       '/api': {
         target: apiTarget,
         changeOrigin: true,

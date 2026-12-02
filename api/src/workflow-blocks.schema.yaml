@@ -30,6 +30,17 @@ components:
           contentMediaType: application/json
           description: JSON-строка с параметрами и переходами блока. Допустимые поля и их значения определяет схема типа в манифесте.
 
+      x-s1-routing:
+        targetPaths:
+          - next
+          - default
+          - onError
+          - onSucceeded
+          - onCanceled
+          - cases.*.next
+        commandTargetPaths:
+          - buttons.*.command
+
   examples:
     workflow-block-catalog-example:
       summary: Десять типов блоков System1
@@ -37,11 +48,12 @@ components:
         blockTypes:
           - type: command
             description: >-
-              Реагирует на команду пользователя и переводит выполнение в next.
+              Реагирует на точную команду пользователя и переводит выполнение в next. При scope run блок ждёт именно указанную команду в текущем запуске. Обычный текст и другие команды не переводят этот блок в next. Совпадающее активное ожидание команды обрабатывается раньше внешнего входа. Повтор внешней команды этого же запуска во время ожидания текста или оплаты оставляет запуск на текущем шаге и показывает системное напоминание.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
+                "x-s1-routing": {"entry": {"field": "scope", "value": "entry"}, "commandField": "command"},
                 "properties": {
                   "command": {"$ref": "#/$defs/commandName", "description": "Имя команды со слешем."},
                   "scope": {
@@ -63,15 +75,21 @@ components:
 
           - type: wait_message
             description: >-
-              Ждёт текст пользователя, сохраняет его в result.text и переходит в next.
+              Принимает текстовое сообщение пользователя. Значение входа — строка.
+              Перед переходом в next блок всегда записывает эту строку в <id>.result.text.
+              Если задан saveAs, блок выполняет вторую запись той же строки в input.<saveAs>.
+              Например, блок ask с saveAs: first_answer после ответа пишет одну и ту же строку в ask.result.text и input.first_answer. Обе ссылки действительны, в том числе после ожидания второго ответа. Имя ключа используется буквально, включая подчёркивания.
+              Ожидание другого сообщения с иным saveAs или без него эту переменную не меняет.
+              Строка доступна в текущем запуске, пока другой блок явно не перезапишет тот же путь.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
+                "x-s1-routing": {"entry": {"field": "scope", "value": "entry"}},
                 "properties": {
                   "scope": {
                     "default": "run",
-                    "description": "entry разрешает открыть запуск по тексту личного диалога при отсутствии подходящего ожидания. У сервиса один такой вход. run принимает текст в уже открытом запуске.",
+                    "description": "entry разрешает открыть запуск по тексту личного диалога при отсутствии подходящего ожидания. У сервиса один такой вход. Первое сообщение сразу удовлетворяет это ожидание и записывается так же, как при scope run. run принимает текст в уже открытом запуске.",
                     "$ref": "#/$defs/scope"
                   },
                   "priority": {
@@ -81,7 +99,7 @@ components:
                     "description": "При конкуренции ожиданий выбирается большее значение."
                   },
                   "resetAfterReceive": {"type": "boolean", "default": true, "description": "Закрыть ожидание после первого принятого сообщения."},
-                  "saveAs": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$", "description": "Дополнительно сохранить текст в input.<имя>."},
+                  "saveAs": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$", "description": "Пишет тот же принятый текст в input.<имя> дополнительно к <id>.result.text. Например, saveAs: parcelNumber делает доступным input.parcelNumber."},
                   "next": {"$ref": "#/$defs/blockId", "description": "ID следующего блока после успешного шага."}
                 },
                 "required": ["next"],
@@ -128,7 +146,7 @@ components:
 
           - type: send_message
             description: >-
-              Отправляет пользователю текст или медиа, при необходимости с кнопками. После отправки переходит в next, если он задан.
+              Отправляет пользователю текст или медиа, при необходимости с кнопками. Ссылка в text доставляет всю строку, на которую указывает. Буквальный текст отправляется как задан, без подстановки переменных внутри строки. После отправки переходит в next, если он задан.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -355,6 +373,7 @@ components:
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
+                "x-s1-copilot-form-fields": ["shopId", "returnUrl", "secretKey"],
                 "properties": {
                   "shopId": {"type": "string", "minLength": 1, "description": "Идентификатор магазина ЮKassa."},
                   "secretKey": {
@@ -364,7 +383,7 @@ components:
                     "description": "Секретный ключ магазина."
                   },
                   "amount": {"$ref": "#/$defs/amount", "description": "Положительная сумма десятичной строкой с двумя знаками и трёхбуквенный код валюты."},
-                  "returnUrl": {"type": "string", "pattern": "^https?://[^\\s]+$", "description": "HTTP(S) URL для возврата пользователя после оплаты."},
+                  "returnUrl": {"type": "string", "pattern": "^https?://[^\\s]+$", "x-s1-copilot-http-url": true, "description": "HTTP(S) URL для возврата пользователя после оплаты."},
                   "description": {
                     "type": "string",
                     "minLength": 1,
@@ -400,6 +419,7 @@ components:
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
+                "x-s1-copilot-form-fields": ["model"],
                 "properties": {
                   "model": {"type": "string", "minLength": 1, "description": "Идентификатор вызываемой модели."},
                   "token": {
@@ -452,6 +472,7 @@ components:
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
+                "x-s1-copilot-form-fields": ["model"],
                 "properties": {
                   "model": {"type": "string", "minLength": 1, "description": "Идентификатор вызываемой модели."},
                   "token": {

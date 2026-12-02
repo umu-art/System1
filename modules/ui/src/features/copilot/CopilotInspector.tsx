@@ -10,6 +10,7 @@ import { useState } from 'react'
 import { Badge, Card, ErrorBoundary, JsonViewer, SegmentedTabs } from '@/components/ui'
 import type { CopilotSessionSnapshot } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { CopilotWorkflowGraph, type SaveCopilotConfiguration } from './CopilotWorkflowGraph'
 import {
   isRecord,
   type ParsedSpecification,
@@ -28,6 +29,8 @@ export function CopilotInspector({
   onTabChange,
   onPickQuestion,
   visibleOnMobile,
+  graphBusy,
+  onSaveConfiguration,
 }: {
   session: CopilotSessionSnapshot | null
   parsedSpec: ParsedSpecification | null
@@ -36,6 +39,8 @@ export function CopilotInspector({
   onTabChange: (tab: InspectorTab) => void
   onPickQuestion: (question: string) => void
   visibleOnMobile: boolean
+  graphBusy: boolean
+  onSaveConfiguration?: SaveCopilotConfiguration
 }) {
   const reqMap = new Map<string, RequirementItem>(
     (parsedSpec?.prd?.requirements ?? []).map((r) => [r.id, r]),
@@ -90,7 +95,13 @@ export function CopilotInspector({
 
         {inspectorTab === 'map' && (
           <ErrorBoundary resetKey={session?.revision ?? 0} title="Ошибка карты сценариев">
-            <WorkflowMapView workflows={parsedSpec?.workflows ?? []} reqMap={reqMap} />
+            <WorkflowMapView
+              workflows={parsedSpec?.workflows ?? []}
+              reqMap={reqMap}
+              session={session}
+              busy={graphBusy}
+              onSaveConfiguration={onSaveConfiguration}
+            />
           </ErrorBoundary>
         )}
 
@@ -282,9 +293,15 @@ function SpecificationView({
 function WorkflowMapView({
   workflows,
   reqMap,
+  session,
+  busy,
+  onSaveConfiguration,
 }: {
   workflows: ParsedWorkflow[]
   reqMap: Map<string, RequirementItem>
+  session: CopilotSessionSnapshot | null
+  busy: boolean
+  onSaveConfiguration?: SaveCopilotConfiguration
 }) {
   const [expandedReqKey, setExpandedReqKey] = useState<string | null>(null)
 
@@ -302,70 +319,83 @@ function WorkflowMapView({
 
   return (
     <div className="bg-dot-grid min-h-full space-y-3 rounded-xl border border-border p-3.5">
-      {workflows.map((wf, idx) => (
-        <Card key={`${wf.title}-${idx}`} className="p-4 space-y-3">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-domain-scenario/15 font-mono text-[10px] font-semibold text-domain-scenario tabular-nums">
-                {idx + 1}
-              </span>
-              <h4 className="truncate text-xs font-semibold text-foreground">{wf.title}</h4>
+      {workflows.map((wf, idx) => {
+        const build = session?.workflow_builds?.[idx]
+        return (
+          <Card key={`${wf.title}-${idx}`} className="p-4 space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-domain-scenario/15 font-mono text-[10px] font-semibold text-domain-scenario tabular-nums">
+                  {idx + 1}
+                </span>
+                <h4 className="truncate text-xs font-semibold text-foreground">{wf.title}</h4>
+              </div>
+              <Badge variant="scenario" className="shrink-0 py-0 text-[10px]">
+                workflow
+              </Badge>
             </div>
-            <Badge variant="scenario" className="shrink-0 py-0 text-[10px]">
-              workflow
-            </Badge>
-          </div>
 
-          <div className="grid grid-cols-1 gap-2 text-xs">
-            {wf.trigger && (
-              <div className="rounded-lg border border-border bg-subtle px-3 py-2">
-                <div className="font-mono text-[10px] uppercase text-muted">Триггер / вход</div>
-                <div className="mt-0.5 text-foreground">{wf.trigger}</div>
-              </div>
-            )}
-            {wf.outcome && (
-              <div className="rounded-lg border border-border bg-subtle px-3 py-2">
-                <div className="font-mono text-[10px] uppercase text-muted">Результат / выход</div>
-                <div className="mt-0.5 text-secondary">{wf.outcome}</div>
-              </div>
-            )}
-          </div>
-
-          {wf.requirementIds.length > 0 && (
-            <div className="space-y-2 border-t border-border pt-2.5">
-              <div className="flex flex-wrap gap-1.5">
-                {wf.requirementIds.map((reqId) => {
-                  const key = `${idx}:${reqId}`
-                  const active = expandedReqKey === key
-                  const req = reqMap.get(reqId)
-                  return (
-                    <button
-                      key={reqId}
-                      type="button"
-                      disabled={!req}
-                      onClick={() => setExpandedReqKey(active ? null : key)}
-                      className={cn(
-                        'rounded-md border px-2 py-0.5 font-mono text-[10px] transition-colors cursor-pointer disabled:opacity-50',
-                        active
-                          ? 'border-domain-copilot/50 bg-domain-copilot/15 text-domain-copilot'
-                          : 'border-border bg-subtle text-muted hover:border-border-strong hover:text-foreground',
-                      )}
-                    >
-                      {reqId}
-                    </button>
-                  )
-                })}
-              </div>
-
-              {expandedReqKey?.startsWith(`${idx}:`) && (
-                <div className="rounded-lg border border-domain-copilot/25 bg-domain-copilot/8 p-2.5 text-xs text-foreground">
-                  {reqMap.get(expandedReqKey.split(':')[1])?.text}
+            <div className="grid grid-cols-1 gap-2 text-xs">
+              {wf.trigger && (
+                <div className="rounded-lg border border-border bg-subtle px-3 py-2">
+                  <div className="font-mono text-[10px] uppercase text-muted">Триггер / вход</div>
+                  <div className="mt-0.5 text-foreground">{wf.trigger}</div>
+                </div>
+              )}
+              {wf.outcome && (
+                <div className="rounded-lg border border-border bg-subtle px-3 py-2">
+                  <div className="font-mono text-[10px] uppercase text-muted">Результат / выход</div>
+                  <div className="mt-0.5 text-secondary">{wf.outcome}</div>
                 </div>
               )}
             </div>
-          )}
-        </Card>
-      ))}
+
+            {wf.requirementIds.length > 0 && (
+              <div className="space-y-2 border-t border-border pt-2.5">
+                <div className="flex flex-wrap gap-1.5">
+                  {wf.requirementIds.map((reqId) => {
+                    const key = `${idx}:${reqId}`
+                    const active = expandedReqKey === key
+                    const req = reqMap.get(reqId)
+                    return (
+                      <button
+                        key={reqId}
+                        type="button"
+                        disabled={!req}
+                        onClick={() => setExpandedReqKey(active ? null : key)}
+                        className={cn(
+                          'rounded-md border px-2 py-0.5 font-mono text-[10px] transition-colors cursor-pointer disabled:opacity-50',
+                          active
+                            ? 'border-domain-copilot/50 bg-domain-copilot/15 text-domain-copilot'
+                            : 'border-border bg-subtle text-muted hover:border-border-strong hover:text-foreground',
+                        )}
+                      >
+                        {reqId}
+                      </button>
+                    )
+                  })}
+                </div>
+
+                {expandedReqKey?.startsWith(`${idx}:`) && (
+                  <div className="rounded-lg border border-domain-copilot/25 bg-domain-copilot/8 p-2.5 text-xs text-foreground">
+                    {reqMap.get(expandedReqKey.split(':')[1])?.text}
+                  </div>
+                )}
+              </div>
+            )}
+            {build && onSaveConfiguration && (
+              <CopilotWorkflowGraph
+                blocks={session?.workflow_blocks?.[idx] ?? []}
+                build={build}
+                configuration={session?.workflow_configuration?.[idx]}
+                workflowIndex={idx}
+                busy={busy}
+                onSave={onSaveConfiguration}
+              />
+            )}
+          </Card>
+        )
+      })}
     </div>
   )
 }
@@ -452,7 +482,18 @@ function TraceTimelineView({ session }: { session: CopilotSessionSnapshot | null
                   issuesCount > 0 || qCount > 0
                     ? `Замечаний: ${issuesCount} · Вопросов: ${qCount}`
                     : 'Проверка прошла без замечаний'
+              } else if (normalizedTool === 'build_workflow_blocks') {
+                title = 'Сборка блоков'
+                summary = typeof res?.block_count === 'number' ? 'Блоки · ' + res.block_count : ''
+              } else if (normalizedTool === 'validate_workflow_blocks') {
+                title = 'Сверка блоков с требованиями'
+                if (Array.isArray(res?.workflow_issues)) {
+                  summary = res.workflow_issues.length
+                    ? 'Замечаний · ' + res.workflow_issues.length
+                    : 'Сверка прошла без замечаний'
+                }
               }
+              if (typeof res?.error === 'string') summary = res.error
 
               return (
                 <details

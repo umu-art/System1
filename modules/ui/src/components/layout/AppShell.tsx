@@ -21,7 +21,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { DebugLogDrawer } from '@/components/s1/DebugLogDrawer'
 import { System1Logo } from '@/components/s1/System1Logo'
 import { StatusDot } from '@/components/ui'
-import { workflowBlocksApi } from '@/lib/api'
+import { localCopilotEnabled, workflowBlocksApi } from '@/lib/api'
 import { useAppState, type NavTab } from '@/lib/app-state'
 import { useDebugLog } from '@/lib/debug-log'
 import { queryKeys } from '@/lib/query-keys'
@@ -119,6 +119,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const mainRef = useRef<HTMLElement>(null)
 
   const manifestQuery = useQuery({
+    enabled: !(localCopilotEnabled && activeTab === 'copilot'),
     queryKey: queryKeys.blockManifest(),
     queryFn: () => workflowBlocksApi.getWorkflowManifest(),
     staleTime: 300_000,
@@ -196,7 +197,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="flex h-14 items-center justify-between gap-2 px-4">
           <System1Logo height={22} />
           <span className="rounded-md border border-border-strong bg-elevated px-1.5 py-0.5 font-mono text-[10px] font-medium tracking-wider text-muted">
-            STAGE
+            {localCopilotEnabled ? 'LOCAL' : 'STAGE'}
           </span>
         </div>
 
@@ -319,7 +320,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               tone={latestLog && !latestLog.ok ? 'danger' : 'analytics'}
               pulse={!latestLog || latestLog.ok}
             />
-            <span className="truncate">stage.system1.pro</span>
+            <span className="truncate">{localCopilotEnabled ? window.location.host : 'stage.system1.pro'}</span>
           </div>
           {latestLog && (
             <span className="shrink-0 tabular-nums text-[10px]">{latestLog.latencyMs}ms</span>

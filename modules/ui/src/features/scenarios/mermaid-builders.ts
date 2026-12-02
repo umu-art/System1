@@ -216,6 +216,7 @@ export function buildWorkflowMermaid({
   blocks,
   direction,
   showDataRefs = false,
+  showButtonTransitions = false,
   selectedBlockId = null,
   activeBlockId = null,
   activeStatus,
@@ -223,6 +224,7 @@ export function buildWorkflowMermaid({
   blocks: WorkflowBlockDto[]
   direction: MermaidDirection
   showDataRefs?: boolean
+  showButtonTransitions?: boolean
   selectedBlockId?: string | null
   activeBlockId?: string | null
   activeStatus?: string
@@ -248,6 +250,17 @@ export function buildWorkflowMermaid({
     parsedByBlockId.set(block.id, parseBlockMetadata(block.metadata).parsed)
   })
 
+  const commandNodes = new Map<string, string>()
+  if (showButtonTransitions) {
+    for (const block of ordered) {
+      const command = parsedByBlockId.get(block.id)?.command
+      const nodeId = idToMermaid.get(block.id)
+      if (block.type === 'command' && typeof command === 'string' && nodeId) {
+        commandNodes.set(command, nodeId)
+      }
+    }
+  }
+
   const lines: string[] = [`graph ${direction}`]
 
   for (const block of ordered) {
@@ -261,7 +274,8 @@ export function buildWorkflowMermaid({
 
   for (const block of ordered) {
     const srcId = idToMermaid.get(block.id)!
-    const transitions = extractBlockTransitions(parsedByBlockId.get(block.id) ?? null)
+    const meta = parsedByBlockId.get(block.id) ?? null
+    const transitions = extractBlockTransitions(meta)
     for (const tr of transitions) {
       const dstId = idToMermaid.get(tr.targetId)
       if (!dstId) continue
@@ -269,6 +283,15 @@ export function buildWorkflowMermaid({
         tr.kind === 'default' || tr.kind === 'onCanceled' || tr.kind === 'onError'
       const arrow = isDotted ? '-.->' : '-->'
       lines.push(`  ${srcId} ${arrow}|${sanitizeEdgeLabel(tr.label)}| ${dstId}`)
+    }
+    if (showButtonTransitions && Array.isArray(meta?.buttons)) {
+      for (const button of meta.buttons) {
+        if (!button || typeof button.command !== 'string') continue
+        const destination = commandNodes.get(button.command)
+        if (!destination) continue
+        const label = typeof button.text === 'string' ? button.text : button.command
+        lines.push(`  ${srcId} -->|${sanitizeEdgeLabel(label)}| ${destination}`)
+      }
     }
   }
 
