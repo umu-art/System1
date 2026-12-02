@@ -476,7 +476,7 @@ paths:
               $ref: '#/components/schemas/MessageRequest'
       responses:
         '200':
-          description: Сообщение взято в обработку
+          description: Сообщение взято в обработку. Ответ содержит serviceId диалога.
           content:
             application/json:
               schema:
@@ -892,6 +892,10 @@ components:
           type: string
           format: uuid
           description: Диалог, к которому относится сообщение.
+        serviceId:
+          type: string
+          format: uuid
+          description: Сервис диалога. Возвращается при взятии сообщения в обработку.
         clientId:
           type: string
           format: uuid

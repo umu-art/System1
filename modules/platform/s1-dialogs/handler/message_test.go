@@ -208,7 +208,7 @@ func withInbound(d *deps, status string) *sqlc.DialogsMessage {
 		ID: uuid.New(), DialogID: uuid.New(), ClientID: &clientID, Direction: "inbound", Text: "Здравствуйте!",
 		ProcessingStatus: ptr(status), Created: created,
 	}
-	d.q.sender = sqlc.GetSenderStatusRow{DialogStatus: "active"}
+	d.q.sender = sqlc.GetSenderStatusRow{DialogStatus: "active", ServiceID: uuid.New()}
 	return d.q.message
 }
 
@@ -228,6 +228,7 @@ func TestTakeMessage(t *testing.T) {
 	require.Equal(t, msg.ID.String(), got.Id)
 	require.Equal(t, msg.DialogID.String(), got.DialogId)
 	require.Equal(t, msg.ClientID.String(), got.ClientId)
+	require.Equal(t, d.q.sender.ServiceID.String(), got.ServiceId)
 	require.Equal(t, "Здравствуйте!", got.Text)
 	require.Equal(t, dialogsapi.MESSAGEPROCESSINGSTATUS_PROCESSING, got.ProcessingStatus)
 }

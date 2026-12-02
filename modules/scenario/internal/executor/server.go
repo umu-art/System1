@@ -114,10 +114,7 @@ func (h *handler) start(ctx context.Context, runID, workflowID, entry string, re
 		if h.messaging == nil {
 			return nil, echo.NewHTTPError(http.StatusServiceUnavailable, "Dialog messaging is unavailable")
 		}
-		if serviceID != temporaryDialogServiceID {
-			return nil, echo.NewHTTPError(http.StatusNotFound, "Workflow is outside the configured dialog service")
-		}
-		member, err := h.messaging.dialogs.hasParticipant(ctx, recipient)
+		member, err := h.messaging.dialogs.hasParticipant(ctx, serviceID, recipient)
 		if err != nil {
 			return nil, echo.NewHTTPError(http.StatusServiceUnavailable, "Dialog lookup unavailable").SetInternal(err)
 		}

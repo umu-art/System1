@@ -170,9 +170,13 @@ func (m *Messaging) receiveMessage(ctx context.Context, id uuid.UUID) error {
 		if message.Id != id.String() || message.Direction != dialogsapi.MESSAGEDIRECTION_INBOUND {
 			return errors.New("s1-dialogs returned an unexpected inbound message")
 		}
+		serviceID, err := uuid.Parse(message.ServiceId)
+		if err != nil {
+			return errors.New("s1-dialogs returned an invalid inbound serviceId")
+		}
 		// take выдаёт текст один раз. При временной ошибке БД повторяем с полученным сообщением.
 		for {
-			if err := m.applyMessage(ctx, message, eventID); err == nil {
+			if err := m.applyMessage(ctx, message, serviceID.String(), eventID); err == nil {
 				break
 			} else {
 				slog.Warn("workflow could not save inbound message", "message_id", id, "error", err)
@@ -196,8 +200,8 @@ func (m *Messaging) receiveMessage(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-func (m *Messaging) applyMessage(ctx context.Context, message dialogsapi.MessageDto, eventID string) error {
-	member, err := m.dialogs.hasParticipant(ctx, participant{DialogID: message.DialogId, ClientID: message.ClientId})
+func (m *Messaging) applyMessage(ctx context.Context, message dialogsapi.MessageDto, serviceID, eventID string) error {
+	member, err := m.dialogs.hasParticipant(ctx, serviceID, participant{DialogID: message.DialogId, ClientID: message.ClientId})
 	if err != nil {
 		return err
 	}
@@ -206,7 +210,7 @@ func (m *Messaging) applyMessage(ctx context.Context, message dialogsapi.Message
 		if err != nil || tag.RowsAffected() == 0 || !member {
 			return err
 		}
-		current, err := routeMessage(ctx, tx, message, eventID)
+		current, err := routeMessage(ctx, tx, message, serviceID, eventID)
 		if errors.Is(err, pgx.ErrNoRows) || current == nil && err == nil {
 			return nil
 		}

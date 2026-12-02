@@ -13,10 +13,10 @@ import (
 	"s1_workflow_engine_api/models"
 )
 
-func routeMessage(ctx context.Context, tx pgx.Tx, message dialogsapi.MessageDto, eventID string) (*run, error) {
+func routeMessage(ctx context.Context, tx pgx.Tx, message dialogsapi.MessageDto, serviceID, eventID string) (*run, error) {
 	event := models.WorkflowRunEventRequest{EventId: eventID, Text: message.Text}
 	recipient := participant{DialogID: message.DialogId, ClientID: message.ClientId}
-	runID, key, err := selectWait(ctx, tx, "", temporaryDialogServiceID, recipient, event)
+	runID, key, err := selectWait(ctx, tx, "", serviceID, recipient, event)
 	var current *run
 	if err == nil {
 		current, err = scanRun(tx.QueryRow(ctx, "SELECT "+runColumns+" FROM workflow.runs r WHERE r.id = $1", runID))
@@ -28,7 +28,7 @@ func routeMessage(ctx context.Context, tx pgx.Tx, message dialogsapi.MessageDto,
 	}
 	isCommand := strings.HasPrefix(event.Text, "/")
 	if isCommand && (current == nil || current.Graph[current.Data.Waits[key].BlockID].Type != "command") {
-		next, handled, err := enterWorkflow(ctx, tx, temporaryDialogServiceID, recipient, event, "command")
+		next, handled, err := enterWorkflow(ctx, tx, serviceID, recipient, event, "command")
 		if err != nil || handled {
 			return next, err
 		}
@@ -37,7 +37,7 @@ func routeMessage(ctx context.Context, tx pgx.Tx, message dialogsapi.MessageDto,
 		if isCommand {
 			return nil, nil
 		}
-		next, _, err := enterWorkflow(ctx, tx, temporaryDialogServiceID, recipient, event, "wait_message")
+		next, _, err := enterWorkflow(ctx, tx, serviceID, recipient, event, "wait_message")
 		return next, err
 	}
 	sent := len(current.Data.Messages)
