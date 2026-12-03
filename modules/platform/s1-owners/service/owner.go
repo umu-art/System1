@@ -31,9 +31,9 @@ func NewOwner(tx Tx, q sqlc.Querier) *Owner {
 // Create регистрирует владельца.
 func (s *Owner) Create(ctx context.Context, req ownersapi.CreateOwnerRequest) (ownersapi.OwnerDto, error) {
 	row, err := s.q.CreateOwner(ctx, sqlc.CreateOwnerParams{
-		Username:  req.Username,
-		FirstName: req.FirstName,
-		LastName:  req.LastName,
+		Username:  nullable(req.Username),
+		FirstName: nullable(req.FirstName),
+		LastName:  nullable(req.LastName),
 		Email:     req.Email,
 	})
 	if name, ok := pg.UniqueViolation(err); ok {
@@ -64,7 +64,7 @@ func (s *Owner) Get(ctx context.Context, id uuid.UUID) (ownersapi.OwnerDto, erro
 
 // Update заменяет имя и фамилию неудалённого владельца.
 func (s *Owner) Update(ctx context.Context, id uuid.UUID, firstName, lastName string) (ownersapi.OwnerDto, error) {
-	row, err := s.q.UpdateOwner(ctx, sqlc.UpdateOwnerParams{ID: id, FirstName: firstName, LastName: lastName})
+	row, err := s.q.UpdateOwner(ctx, sqlc.UpdateOwnerParams{ID: id, FirstName: nullable(firstName), LastName: nullable(lastName)})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ownersapi.OwnerDto{}, apperr.NotFound("owner not found")
 	}
@@ -114,10 +114,18 @@ func (s *Owner) List(ctx context.Context, page, size int32) (ownersapi.OwnerPage
 func ownerDto(row sqlc.GetOwnerRow) ownersapi.OwnerDto {
 	return ownersapi.OwnerDto{
 		Id:        row.ID.String(),
-		Username:  row.Username,
-		FirstName: row.FirstName,
-		LastName:  row.LastName,
+		Username:  value(row.Username),
+		FirstName: value(row.FirstName),
+		LastName:  value(row.LastName),
 		Email:     row.Email,
 		Created:   row.Created,
 	}
+}
+
+// value возвращает пустую строку вместо nil, пустые поля не попадают в JSON.
+func value(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }
