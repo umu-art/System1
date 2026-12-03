@@ -1,6 +1,6 @@
 -- name: CreateOwner :one
-insert into owners.owners (username, first_name, last_name, email, password_hash)
-values (@username, @first_name, @last_name, @email, @password_hash)
+insert into owners.owners (username, first_name, last_name, email)
+values (@username, @first_name, @last_name, @email)
 returning id, created, username, first_name, last_name, email;
 
 -- name: GetOwner :one

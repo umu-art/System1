@@ -12,7 +12,7 @@ paths:
         - owner
       operationId: createOwner
       summary: Зарегистрировать владельца
-      description: Создаёт владельца с логином и паролем. Пароль хранится только в виде хэша.
+      description: Создаёт владельца. Войти он сможет по коду на свой email.
       requestBody:
         required: true
         content:
@@ -26,6 +26,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerDto'
+        '400':
+          description: Запрос не прошёл проверку, в сообщении указано, что не так
         '409':
           description: Логин или email уже заняты другим владельцем, в сообщении указано, какое поле.
     get:
@@ -49,6 +51,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerDto'
+        '400':
+          description: Запрос не прошёл проверку, в сообщении указано, что не так
         '404':
           description: Владельца нет или он удалён
     put:
@@ -70,6 +74,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerDto'
+        '400':
+          description: Запрос не прошёл проверку, в сообщении указано, что не так
         '404':
           description: Владельца нет или он удалён
     delete:
@@ -89,6 +95,8 @@ paths:
       responses:
         '204':
           description: Владелец и его сервисы удалены
+        '400':
+          description: Запрос не прошёл проверку, в сообщении указано, что не так
         '404':
           description: Владельца нет или он уже удалён
 
@@ -124,6 +132,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerPageDto'
+        '400':
+          description: Запрос не прошёл проверку, в сообщении указано, что не так
 
   /api/owners/service:
     post:
@@ -145,6 +155,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ServiceDto'
+        '400':
+          description: Запрос не прошёл проверку, в сообщении указано, что не так
         '422':
           description: Владельца нет или он удалён
     get:
@@ -168,6 +180,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ServiceDto'
+        '400':
+          description: Запрос не прошёл проверку, в сообщении указано, что не так
         '404':
           description: Сервиса нет или он удалён
     put:
@@ -189,6 +203,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ServiceDto'
+        '400':
+          description: Запрос не прошёл проверку, в сообщении указано, что не так
         '404':
           description: Сервиса нет или он удалён
     delete:
@@ -208,6 +224,8 @@ paths:
       responses:
         '204':
           description: Сервис удалён
+        '400':
+          description: Запрос не прошёл проверку, в сообщении указано, что не так
         '404':
           description: Сервиса нет или он уже удалён
 
@@ -250,9 +268,167 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ServicePageDto'
+        '400':
+          description: Запрос не прошёл проверку, в сообщении указано, что не так
+
+  /api/owners/auth/code:
+    post:
+      tags:
+        - auth
+      operationId: sendCode
+      summary: Отправить код входа
+      description: >-
+        Отправляет на email одноразовый код из 6 цифр. Не проверяет, есть ли владелец с этим email,
+        и отвечает одинаково для любого email.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendCodeRequest'
+      responses:
+        '204':
+          description: Код отправлен
+        '400':
+          description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '429':
+          description: Код на этот email запрашивали слишком недавно
+
+  /api/owners/auth/login:
+    post:
+      tags:
+        - auth
+      operationId: login
+      summary: Войти по коду
+      description: >-
+        Проверяет код, отправленный на email. Если владельца с этим email нет, создаёт его только с email.
+        Ставит cookie с токеном владельца.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Владелец вошёл
+          headers:
+            Set-Cookie:
+              description: Cookie s1_token с токеном владельца. HttpOnly, Secure, SameSite=Strict. Срок жизни задаётся настройкой сервиса.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerDto'
+        '400':
+          description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '401':
+          description: Код неверный, истёк или исчерпаны попытки
+
+  /api/owners/auth/logout:
+    post:
+      tags:
+        - auth
+      operationId: logout
+      summary: Выйти
+      description: Удаляет cookie с токеном владельца. Отвечает одинаково, даже если владелец не входил.
+      responses:
+        '204':
+          description: Cookie удалена
+          headers:
+            Set-Cookie:
+              description: Cookie s1_token с пустым значением и Max-Age=0.
+              schema:
+                type: string
+
+  /api/owners/me:
+    get:
+      tags:
+        - auth
+      operationId: getMe
+      summary: Получить текущего владельца
+      description: Возвращает владельца, который вошёл.
+      responses:
+        '200':
+          description: Текущий владелец
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerDto'
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
+
+  /api/owners/context:
+    get:
+      tags:
+        - context
+      operationId: getContext
+      summary: Получить права текущего владельца
+      description: Возвращает, что может делать владелец, который вошёл. Права считаются заново при каждом запросе.
+      responses:
+        '200':
+          description: Права текущего владельца
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerContextDto'
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
 
 components:
   schemas:
+
+    SendCodeRequest:
+      type: object
+      description: Куда отправить код входа.
+      required:
+        - email
+      properties:
+        email:
+          type: string
+          format: email
+          description: Email. Без учёта регистра.
+          maxLength: 255
+          example: ivan@example.com
+
+    LoginRequest:
+      type: object
+      description: Email и код, который на него пришёл.
+      required:
+        - email
+        - code
+      properties:
+        email:
+          type: string
+          format: email
+          description: Email. Без учёта регистра.
+          maxLength: 255
+          example: ivan@example.com
+        code:
+          type: string
+          description: Код из письма.
+          pattern: '^[0-9]{6}$'
+          example: '042917'
+
+    OwnerContextDto:
+      type: object
+      description: Что может делать владелец. Считается по роли владельца.
+      required:
+        - ownerId
+        - canSeeAllOwners
+        - canSeeAllServices
+      properties:
+        ownerId:
+          type: string
+          format: uuid
+          description: Идентификатор владельца.
+        canSeeAllOwners:
+          type: boolean
+          description: Может видеть всех владельцев. Иначе видит только себя.
+        canSeeAllServices:
+          type: boolean
+          description: Может видеть все сервисы и всё, что к ним привязано. Иначе видит только свои сервисы.
 
     CreateOwnerRequest:
       type: object
@@ -262,7 +438,6 @@ components:
         - firstName
         - lastName
         - email
-        - password
       properties:
         username:
           type: string
@@ -287,12 +462,6 @@ components:
           description: Email. Уникален без учёта регистра, после регистрации не меняется.
           maxLength: 255
           example: ivan@example.com
-        password:
-          type: string
-          format: password
-          description: Пароль.
-          minLength: 8
-          maxLength: 72
 
     UpdateOwnerRequest:
       type: object
@@ -324,9 +493,6 @@ components:
       description: Владелец — человек, который создаёт и ведёт сервисы на платформе.
       required:
         - id
-        - username
-        - firstName
-        - lastName
         - email
         - created
       properties:
@@ -336,7 +502,7 @@ components:
           description: Идентификатор владельца.
         username:
           type: string
-          description: Логин.
+          description: Логин. Нет у владельца, который вошёл по коду и ещё не заполнил профиль.
           example: ded_moroz
         firstName:
           type: string

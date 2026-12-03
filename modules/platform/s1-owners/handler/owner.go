@@ -19,11 +19,8 @@ import (
 )
 
 const (
-	maxNameLen     = 255
-	maxEmailLen    = 255
-	minPasswordLen = 8
-	// maxPasswordLen — предел bcrypt: байты после 72-го не учитываются.
-	maxPasswordLen = 72
+	maxNameLen  = 255
+	maxEmailLen = 255
 
 	defaultPage     = 0
 	defaultPageSize = 20
@@ -57,9 +54,6 @@ func (h *Owner) CreateOwner(c echo.Context) error {
 	}
 	if err := checkEmail(req.Email); err != nil {
 		return err
-	}
-	if len(req.Password) < minPasswordLen || len(req.Password) > maxPasswordLen {
-		return apperr.Invalid(fmt.Sprintf("password must be %d to %d bytes", minPasswordLen, maxPasswordLen))
 	}
 	dto, err := h.svc.Create(c.Request().Context(), req)
 	if err != nil {

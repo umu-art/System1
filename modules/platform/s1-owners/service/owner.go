@@ -8,16 +8,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"golang.org/x/crypto/bcrypt"
-
 	ownersapi "s1_owners_api/models"
 	"system1/platform/internal/apperr"
 	"system1/platform/internal/pg"
 	"system1/platform/s1-owners/store/sqlc"
 )
-
-// passwordCost — сложность bcrypt для хэша пароля.
-const passwordCost = 12
 
 const (
 	uniqueUsername = "uk_owners_username"
@@ -33,18 +28,13 @@ func NewOwner(tx Tx, q sqlc.Querier) *Owner {
 	return &Owner{tx: tx, q: q}
 }
 
-// Create регистрирует владельца, пароль сохраняется только в виде хэша.
+// Create регистрирует владельца.
 func (s *Owner) Create(ctx context.Context, req ownersapi.CreateOwnerRequest) (ownersapi.OwnerDto, error) {
-	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), passwordCost)
-	if err != nil {
-		return ownersapi.OwnerDto{}, fmt.Errorf("hash password: %w", err)
-	}
 	row, err := s.q.CreateOwner(ctx, sqlc.CreateOwnerParams{
-		Username:     req.Username,
-		FirstName:    req.FirstName,
-		LastName:     req.LastName,
-		Email:        req.Email,
-		PasswordHash: string(hash),
+		Username:  req.Username,
+		FirstName: req.FirstName,
+		LastName:  req.LastName,
+		Email:     req.Email,
 	})
 	if name, ok := pg.UniqueViolation(err); ok {
 		switch name {
