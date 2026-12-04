@@ -1,6 +1,10 @@
 package main
 
-import "time"
+import (
+	"time"
+
+	"system1/platform/s1-owners/service"
+)
 
 type Config struct {
 	Port        string `env:"PORT" envDefault:"8080"`
@@ -13,6 +17,11 @@ type Config struct {
 	LoginCodeTTL            time.Duration `env:"LOGIN_CODE_TTL,required"`
 	LoginCodeMaxAttempts    int32         `env:"LOGIN_CODE_MAX_ATTEMPTS,required"`
 	LoginCodeResendInterval time.Duration `env:"LOGIN_CODE_RESEND_INTERVAL,required"`
+
+	// OAuthProviders — JSON с провайдерами OAuth по имени, неверный JSON не даёт сервису запуститься.
+	OAuthProviders   service.OAuthProviders `env:"OAUTH_PROVIDERS,required"`
+	OAuthRedirectURI string                 `env:"OAUTH_REDIRECT_URI,required"`
+	OAuthCookieTTL   time.Duration          `env:"OAUTH_COOKIE_TTL,required"`
 
 	SMTPHost     string `env:"SMTP_HOST,required"`
 	SMTPPort     string `env:"SMTP_PORT,required"`

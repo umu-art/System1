@@ -55,9 +55,11 @@ type fakeAuth struct {
 	byEmail     []string
 	createErr   error
 	created     *string
-	owner       sqlc.GetOwnerWithRoleRow
-	ownerErr    error
-	ownerID     uuid.UUID
+	// createdWithNames — аргументы CreateOwnerWithNames при входе через провайдера.
+	createdWithNames *sqlc.CreateOwnerWithNamesParams
+	owner            sqlc.GetOwnerWithRoleRow
+	ownerErr         error
+	ownerID          uuid.UUID
 	// saved — сколько строк «меняет» SaveLoginCode, 0 — код запрашивали слишком недавно.
 	saved   int64
 	saveErr error
@@ -130,11 +132,21 @@ func setupAuth(q *fakeAuth) (*echo.Echo, *service.Tokens) {
 }
 
 func setupAuthWithSender(q *fakeAuth, sender *fakeSender) (*echo.Echo, *service.Tokens) {
+	return setupAuthFull(q, sender, service.OAuthProviders{})
+}
+
+func setupAuthFull(q *fakeAuth, sender *fakeSender, providers service.OAuthProviders) (*echo.Echo, *service.Tokens) {
 	tokens := service.NewTokens(testSecret, testTokenTTL)
 	e := httpx.New(testutil.DiscardLog())
 	e.Use(handler.RequireOwner(tokens, "GET "+mePath, "GET "+contextPath))
 	codes := service.CodeSettings{TTL: testCodeTTL, MaxAttempts: testMaxAttempts, ResendInterval: testResend}
-	auth := handler.NewAuth(service.NewAuth(q, tokens, sender, codes), testTokenTTL)
+	oauth := service.NewOAuth(q, tokens, httpx.NewExternalClient("oauth", time.Second, testutil.DiscardLog()), service.OAuthSettings{
+		Providers:   providers,
+		RedirectURI: testRedirectURI,
+		Secret:      testSecret,
+		CookieTTL:   testOAuthCookieTTL,
+	})
+	auth := handler.NewAuth(service.NewAuth(q, tokens, sender, codes), oauth, testTokenTTL, testOAuthCookieTTL)
 	ownersroutes.RouteAuthAPI(e, auth)
 	ownersroutes.RouteContextAPI(e, handler.NewContext(service.NewContext(q)))
 	return e, tokens

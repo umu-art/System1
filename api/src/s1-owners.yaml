@@ -342,6 +342,94 @@ paths:
               schema:
                 type: string
 
+  /api/owners/oauth/{provider}:
+    get:
+      tags:
+        - auth
+      operationId: startOAuth
+      summary: Начать вход через провайдера
+      description: >-
+        Отправляет браузер на страницу входа провайдера. После входа провайдер вернёт браузер
+        на /api/owners/oauth.
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+            description: Имя провайдера из настроек сервиса.
+            example: yandex
+      responses:
+        '302':
+          description: Переход на страницу входа провайдера
+          headers:
+            Location:
+              description: Страница входа провайдера.
+              schema:
+                type: string
+            Set-Cookie:
+              description: Cookie s1_oauth с данными этого входа. HttpOnly, Secure, SameSite=Lax, срок жизни задаётся настройкой сервиса.
+              schema:
+                type: string
+        '404':
+          description: Такого провайдера нет в настройках сервиса
+
+  /api/owners/oauth:
+    get:
+      tags:
+        - auth
+      operationId: finishOAuth
+      summary: Завершить вход через провайдера
+      description: >-
+        Сюда провайдер возвращает браузер после входа. Берёт email владельца у провайдера. Если владельца
+        с этим email нет, создаёт его с этим email, а также с именем и фамилией, если провайдер их передал. Ставит cookie с токеном владельца и отправляет браузер
+        на /dashboard. При ошибке отправляет браузер на /login?error=, где error — denied, если владелец отменил
+        вход у провайдера, no_email, если провайдер не передал email, и failed при любой другой ошибке.
+      parameters:
+        - name: code
+          in: query
+          required: false
+          schema:
+            type: string
+            description: Код подтверждения от провайдера.
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+            description: Строка, которую сервис передал провайдеру в начале входа.
+        - name: device_id
+          in: query
+          required: false
+          schema:
+            type: string
+            description: Идентификатор устройства, его передают не все провайдеры.
+        - name: error
+          in: query
+          required: false
+          schema:
+            type: string
+            description: Код ошибки от провайдера.
+        - name: error_description
+          in: query
+          required: false
+          schema:
+            type: string
+            description: Описание ошибки от провайдера.
+      responses:
+        '302':
+          description: Переход на /dashboard после входа или на /login?error= при ошибке
+          headers:
+            Location:
+              description: /dashboard или /login?error= с причиной denied, no_email или failed.
+              schema:
+                type: string
+            Set-Cookie:
+              description: >-
+                Cookie s1_oauth удаляется всегда. После входа ставится cookie s1_token, как у входа по коду.
+              schema:
+                type: string
+
   /api/owners/me:
     get:
       tags:

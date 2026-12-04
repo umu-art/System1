@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 	"regexp"
 	"strings"
@@ -17,6 +18,11 @@ import (
 
 const (
 	tokenCookie = "s1_token"
+	oauthCookie = "s1_oauth"
+	// oauthCookiePath — общий префикс начала и завершения входа через провайдера.
+	oauthCookiePath = "/api/owners/oauth"
+	dashboardPath   = "/dashboard"
+	loginPagePath   = "/login"
 	// ownerIDKey — ключ в echo.Context, под которым RequireOwner кладёт id владельца.
 	ownerIDKey = "ownerID"
 )
@@ -24,12 +30,14 @@ const (
 var codePattern = regexp.MustCompile(`^[0-9]{6}$`)
 
 type Auth struct {
-	svc      *service.Auth
-	tokenTTL time.Duration
+	svc            *service.Auth
+	oauth          *service.OAuth
+	tokenTTL       time.Duration
+	oauthCookieTTL time.Duration
 }
 
-func NewAuth(svc *service.Auth, tokenTTL time.Duration) *Auth {
-	return &Auth{svc: svc, tokenTTL: tokenTTL}
+func NewAuth(svc *service.Auth, oauth *service.OAuth, tokenTTL, oauthCookieTTL time.Duration) *Auth {
+	return &Auth{svc: svc, oauth: oauth, tokenTTL: tokenTTL, oauthCookieTTL: oauthCookieTTL}
 }
 
 func (h *Auth) SendCode(c echo.Context) error {
@@ -69,6 +77,49 @@ func (h *Auth) Logout(c echo.Context) error {
 	// Отрицательный MaxAge даёт в заголовке Max-Age=0.
 	c.SetCookie(tokenCookieWith("", -1))
 	return c.NoContent(http.StatusNoContent)
+}
+
+func (h *Auth) StartOAuth(c echo.Context) error {
+	start, err := h.oauth.Start(c.Param("provider"))
+	if err != nil {
+		return err
+	}
+	c.SetCookie(oauthCookieWith(start.Cookie, int(h.oauthCookieTTL.Seconds())))
+	return c.Redirect(http.StatusFound, start.URL)
+}
+
+func (h *Auth) FinishOAuth(c echo.Context) error {
+	var cookie string
+	if ck, err := c.Cookie(oauthCookie); err == nil {
+		cookie = ck.Value
+	}
+	c.SetCookie(oauthCookieWith("", -1))
+	token, err := h.oauth.Finish(c.Request().Context(), cookie, service.OAuthCallback{
+		Code:             c.QueryParam("code"),
+		State:            c.QueryParam("state"),
+		DeviceID:         c.QueryParam("device_id"),
+		Error:            c.QueryParam("error"),
+		ErrorDescription: c.QueryParam("error_description"),
+	})
+	if err != nil {
+		// Ответ уже отправлен, ошибку возвращаем только для строки лога запроса.
+		_ = c.Redirect(http.StatusFound, loginPagePath+"?error="+oauthErrorReason(err))
+		return err
+	}
+	c.SetCookie(tokenCookieWith(token, int(h.tokenTTL.Seconds())))
+	return c.Redirect(http.StatusFound, dashboardPath)
+}
+
+// oauthErrorReason переводит ошибку входа через провайдера в причину, которую показывает страница входа.
+func oauthErrorReason(err error) string {
+	switch {
+	case errors.Is(err, service.ErrOAuthDenied):
+		return "denied"
+	case errors.Is(err, service.ErrOAuthNoEmail):
+		return "no_email"
+	default:
+		return "failed"
+	}
 }
 
 func (h *Auth) GetMe(c echo.Context) error {
@@ -119,5 +170,18 @@ func tokenCookieWith(value string, maxAge int) *http.Cookie {
 		HttpOnly: true,
 		Secure:   true,
 		SameSite: http.SameSiteStrictMode,
+	}
+}
+
+// oauthCookieWith собирает cookie s1_oauth, SameSite=Lax нужен, чтобы она пришла при возврате браузера от провайдера.
+func oauthCookieWith(value string, maxAge int) *http.Cookie {
+	return &http.Cookie{
+		Name:     oauthCookie,
+		Value:    value,
+		Path:     oauthCookiePath,
+		MaxAge:   maxAge,
+		HttpOnly: true,
+		Secure:   true,
+		SameSite: http.SameSiteLaxMode,
 	}
 }

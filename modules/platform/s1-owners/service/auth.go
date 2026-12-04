@@ -96,7 +96,10 @@ func (s *Auth) Login(ctx context.Context, email, code string) (ownersapi.OwnerDt
 	if n == 0 {
 		return ownersapi.OwnerDto{}, "", apperr.Unauthenticated("invalid code")
 	}
-	row, err := s.ownerByEmail(ctx, email)
+	row, err := ownerByEmail(ctx, s.q, email, func() (sqlc.GetOwnerWithRoleRow, error) {
+		created, err := s.q.CreateOwnerByEmail(ctx, email)
+		return sqlc.GetOwnerWithRoleRow(created), err
+	})
 	if err != nil {
 		return ownersapi.OwnerDto{}, "", err
 	}
@@ -107,24 +110,24 @@ func (s *Auth) Login(ctx context.Context, email, code string) (ownersapi.OwnerDt
 	return authOwnerDto(row), token, nil
 }
 
-// ownerByEmail находит неудалённого владельца по email, а если его нет, создаёт владельца только с email.
-func (s *Auth) ownerByEmail(ctx context.Context, email string) (sqlc.GetOwnerWithRoleRow, error) {
-	row, err := s.q.GetOwnerByEmail(ctx, email)
+// ownerByEmail находит неудалённого владельца по email, а если его нет, создаёт его через create.
+func ownerByEmail(ctx context.Context, q sqlc.Querier, email string, create func() (sqlc.GetOwnerWithRoleRow, error)) (sqlc.GetOwnerWithRoleRow, error) {
+	row, err := q.GetOwnerByEmail(ctx, email)
 	if err == nil {
 		return sqlc.GetOwnerWithRoleRow(row), nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return sqlc.GetOwnerWithRoleRow{}, fmt.Errorf("get owner by email: %w", err)
 	}
-	created, err := s.q.CreateOwnerByEmail(ctx, email)
+	created, err := create()
 	if err == nil {
-		return sqlc.GetOwnerWithRoleRow(created), nil
+		return created, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return sqlc.GetOwnerWithRoleRow{}, fmt.Errorf("create owner by email: %w", err)
+		return sqlc.GetOwnerWithRoleRow{}, fmt.Errorf("create owner: %w", err)
 	}
 	// Владельца с этим email только что создал параллельный запрос.
-	row, err = s.q.GetOwnerByEmail(ctx, email)
+	row, err = q.GetOwnerByEmail(ctx, email)
 	if err != nil {
 		return sqlc.GetOwnerWithRoleRow{}, fmt.Errorf("get owner by email: %w", err)
 	}
