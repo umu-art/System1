@@ -32,6 +32,8 @@ func kindStatus(k apperr.Kind) int {
 		return http.StatusUnprocessableEntity
 	case apperr.KindLocked:
 		return http.StatusLocked
+	case apperr.KindTooManyRequests:
+		return http.StatusTooManyRequests
 	case apperr.KindNotImplemented:
 		return http.StatusNotImplemented
 	default:

@@ -18,6 +18,7 @@ import {
 import { motion } from 'motion/react'
 import { Popover } from 'radix-ui'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { ProfileMenu } from '@/components/layout/ProfileMenu'
 import { DebugLogDrawer } from '@/components/s1/DebugLogDrawer'
 import { System1Logo } from '@/components/s1/System1Logo'
 import { StatusDot } from '@/components/ui'
@@ -389,6 +390,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
+
+            <ProfileMenu />
           </div>
         </header>
 

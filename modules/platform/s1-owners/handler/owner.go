@@ -5,7 +5,6 @@ import (
 	"math"
 	"net/http"
 	"net/mail"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -19,18 +18,13 @@ import (
 )
 
 const (
-	maxNameLen     = 255
-	maxEmailLen    = 255
-	minPasswordLen = 8
-	// maxPasswordLen — предел bcrypt: байты после 72-го не учитываются.
-	maxPasswordLen = 72
+	maxNameLen  = 255
+	maxEmailLen = 255
 
 	defaultPage     = 0
 	defaultPageSize = 20
 	maxPageSize     = 100
 )
-
-var usernamePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{3,32}$`)
 
 type Owner struct {
 	svc *service.Owner
@@ -45,9 +39,6 @@ func (h *Owner) CreateOwner(c echo.Context) error {
 	if err := httpx.BindJSON(c, &req); err != nil {
 		return err
 	}
-	if !usernamePattern.MatchString(req.Username) {
-		return apperr.Invalid("username must be 3 to 32 latin letters, digits, '_', '.' or '-'")
-	}
 	var err error
 	if req.FirstName, err = parseName("firstName", req.FirstName); err != nil {
 		return err
@@ -57,9 +48,6 @@ func (h *Owner) CreateOwner(c echo.Context) error {
 	}
 	if err := checkEmail(req.Email); err != nil {
 		return err
-	}
-	if len(req.Password) < minPasswordLen || len(req.Password) > maxPasswordLen {
-		return apperr.Invalid(fmt.Sprintf("password must be %d to %d bytes", minPasswordLen, maxPasswordLen))
 	}
 	dto, err := h.svc.Create(c.Request().Context(), req)
 	if err != nil {

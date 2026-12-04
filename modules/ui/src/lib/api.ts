@@ -1,4 +1,5 @@
 import {
+  AuthApi,
   BlockApi,
   ChannelApi,
   ClientApi,
@@ -138,6 +139,13 @@ const config = new Configuration({
   fetchApi: loggedFetch,
 })
 
+// Ошибки входа страница показывает сама, а код из письма не попадает в лог запросов.
+const authConfig = new Configuration({
+  basePath: '',
+  fetchApi: (input, init) => loggedFetch(input, init, { silentStatuses: [401, 429], omitRequestBody: true }),
+})
+
+export const authApi = new AuthApi(authConfig)
 export const ownersApi = new OwnerApi(config)
 export const servicesApi = new ServiceApi(config)
 export const channelsApi = new ChannelApi(config)

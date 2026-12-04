@@ -317,8 +317,8 @@ func seedOwner(t *testing.T, ctx context.Context, db *pgxpool.Pool) (string, str
 	create := func() (string, string) {
 		owner, service := uuid.NewString(), uuid.NewString()
 		if _, err := db.Exec(ctx, `
-			INSERT INTO owners.owners (id, username, first_name, last_name, email, password_hash)
-			VALUES ($1, $2, 'Integration', 'Test', $3, 'unused')`, owner, owner, owner+"@example.invalid"); err != nil {
+			INSERT INTO owners.owners (id, first_name, last_name, email)
+			VALUES ($1, 'Integration', 'Test', $2)`, owner, owner+"@example.invalid"); err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() {

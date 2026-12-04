@@ -1,10 +1,10 @@
 -- name: CreateOwner :one
-insert into owners.owners (username, first_name, last_name, email, password_hash)
-values (@username, @first_name, @last_name, @email, @password_hash)
-returning id, created, username, first_name, last_name, email;
+insert into owners.owners (first_name, last_name, email)
+values (@first_name, @last_name, @email)
+returning id, created, first_name, last_name, email;
 
 -- name: GetOwner :one
-select id, created, username, first_name, last_name, email
+select id, created, first_name, last_name, email
 from owners.owners
 where id = @id
   and not removed;
@@ -16,7 +16,7 @@ set first_name = @first_name,
     updated    = now()
 where id = @id
   and not removed
-returning id, created, username, first_name, last_name, email;
+returning id, created, first_name, last_name, email;
 
 -- name: RemoveOwner :execrows
 update owners.owners
@@ -33,7 +33,7 @@ where owner_id = @owner_id
   and not removed;
 
 -- name: ListOwners :many
-select id, created, username, first_name, last_name, email
+select id, created, first_name, last_name, email
 from owners.owners
 where not removed
 order by created desc, id desc
