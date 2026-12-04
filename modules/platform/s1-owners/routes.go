@@ -22,7 +22,7 @@ func registerRoutes(e *echo.Echo, cfg Config, pool *pgxpool.Pool, log *slog.Logg
 	q := sqlc.New(pool)
 	tx := service.NewTx(pool)
 	tokens := service.NewTokens(cfg.JWTSecret, cfg.TokenTTL)
-	e.Use(handler.RequireOwner(tokens, "GET /api/owners/me", "GET /api/owners/context"))
+	e.Use(handler.RequireOwner(tokens, "GET /api/owners/me", "PUT /api/owners/me", "GET /api/owners/context"))
 	ownersroutes.RouteOwnerAPI(e, handler.NewOwner(service.NewOwner(tx, q)))
 	ownersroutes.RouteServiceAPI(e, handler.NewService(service.NewService(q)))
 	sender := mail.NewSender(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUsername, cfg.SMTPPassword)

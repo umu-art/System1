@@ -146,6 +146,18 @@ func (s *Auth) Me(ctx context.Context, id uuid.UUID) (ownersapi.OwnerDto, error)
 	return authOwnerDto(row), nil
 }
 
+// UpdateMe заменяет имя и фамилию владельца, который вошёл.
+func (s *Auth) UpdateMe(ctx context.Context, id uuid.UUID, firstName, lastName string) (ownersapi.OwnerDto, error) {
+	row, err := s.q.UpdateOwner(ctx, sqlc.UpdateOwnerParams{ID: id, FirstName: nullable(firstName), LastName: nullable(lastName)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ownersapi.OwnerDto{}, apperr.Unauthenticated("owner not found")
+	}
+	if err != nil {
+		return ownersapi.OwnerDto{}, fmt.Errorf("update owner: %w", err)
+	}
+	return ownerDto(sqlc.GetOwnerRow(row)), nil
+}
+
 // newCode возвращает случайный код из 6 цифр.
 func newCode() (string, error) {
 	n, err := rand.Int(rand.Reader, big.NewInt(codeRange))

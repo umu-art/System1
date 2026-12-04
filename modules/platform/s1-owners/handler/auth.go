@@ -130,6 +130,26 @@ func (h *Auth) GetMe(c echo.Context) error {
 	return c.JSON(http.StatusOK, dto)
 }
 
+func (h *Auth) UpdateMe(c echo.Context) error {
+	var req ownersapi.UpdateMeRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return err
+	}
+	firstName, err := parseName("firstName", req.FirstName)
+	if err != nil {
+		return err
+	}
+	lastName, err := parseName("lastName", req.LastName)
+	if err != nil {
+		return err
+	}
+	dto, err := h.svc.UpdateMe(c.Request().Context(), currentOwner(c), firstName, lastName)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, dto)
+}
+
 // RequireOwner пускает к маршрутам routes вида "GET /path" только с действующим токеном и кладёт id владельца в echo.Context.
 func RequireOwner(tokens *service.Tokens, routes ...string) echo.MiddlewareFunc {
 	protected := make(map[string]bool, len(routes))

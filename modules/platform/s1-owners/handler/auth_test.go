@@ -1,12 +1,16 @@
 package handler_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -60,6 +64,7 @@ type fakeAuth struct {
 	owner            sqlc.GetOwnerWithRoleRow
 	ownerErr         error
 	ownerID          uuid.UUID
+	update           *sqlc.UpdateOwnerParams
 	// saved — сколько строк «меняет» SaveLoginCode, 0 — код запрашивали слишком недавно.
 	saved   int64
 	saveErr error
@@ -127,6 +132,21 @@ func (f *fakeAuth) GetOwnerWithRole(_ context.Context, id uuid.UUID) (sqlc.GetOw
 	return f.owner, f.ownerErr
 }
 
+func (f *fakeAuth) UpdateOwner(_ context.Context, arg sqlc.UpdateOwnerParams) (sqlc.UpdateOwnerRow, error) {
+	f.calls++
+	f.update = &arg
+	if f.ownerErr != nil {
+		return sqlc.UpdateOwnerRow{}, f.ownerErr
+	}
+	return sqlc.UpdateOwnerRow{
+		ID:        arg.ID,
+		Created:   f.owner.Created,
+		FirstName: arg.FirstName,
+		LastName:  arg.LastName,
+		Email:     f.owner.Email,
+	}, nil
+}
+
 func setupAuth(q *fakeAuth) (*echo.Echo, *service.Tokens) {
 	return setupAuthWithSender(q, &fakeSender{})
 }
@@ -138,7 +158,7 @@ func setupAuthWithSender(q *fakeAuth, sender *fakeSender) (*echo.Echo, *service.
 func setupAuthFull(q *fakeAuth, sender *fakeSender, providers service.OAuthProviders) (*echo.Echo, *service.Tokens) {
 	tokens := service.NewTokens(testSecret, testTokenTTL)
 	e := httpx.New(testutil.DiscardLog())
-	e.Use(handler.RequireOwner(tokens, "GET "+mePath, "GET "+contextPath))
+	e.Use(handler.RequireOwner(tokens, "GET "+mePath, "PUT "+mePath, "GET "+contextPath))
 	codes := service.CodeSettings{TTL: testCodeTTL, MaxAttempts: testMaxAttempts, ResendInterval: testResend}
 	oauth := service.NewOAuth(q, tokens, httpx.NewExternalClient("oauth", time.Second, testutil.DiscardLog()), service.OAuthSettings{
 		Providers:   providers,
@@ -183,7 +203,19 @@ func tokenCookie(t *testing.T, rec *httptest.ResponseRecorder) *http.Cookie {
 // doWithToken выполняет GET-запрос с cookie s1_token, пустой token — без cookie.
 func doWithToken(t *testing.T, e *echo.Echo, target, token string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
+	return doWithTokenBody(t, e, http.MethodGet, target, token, nil)
+}
+
+func doWithTokenBody(t *testing.T, e *echo.Echo, method, target, token string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	var r io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		require.NoError(t, err)
+		r = bytes.NewReader(b)
+	}
+	req := httptest.NewRequestWithContext(t.Context(), method, target, r)
+	req.Header.Set("Content-Type", "application/json")
 	if token != "" {
 		req.AddCookie(&http.Cookie{Name: "s1_token", Value: token})
 	}
@@ -447,6 +479,56 @@ func TestGetMeRemovedOwner(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, rec.Code)
 }
 
+func TestUpdateMe(t *testing.T) {
+	q := &fakeAuth{owner: newAuthOwner("classic")}
+	e, tokens := setupAuth(q)
+	token, err := tokens.Issue(q.owner.ID, "classic")
+	require.NoError(t, err)
+
+	rec := doWithTokenBody(t, e, http.MethodPut, mePath, token, ownersapi.UpdateMeRequest{FirstName: "  Иван ", LastName: "Петров"})
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, sqlc.UpdateOwnerParams{ID: q.owner.ID, FirstName: ptr("Иван"), LastName: ptr("Петров")}, *q.update)
+	require.Equal(t, ownersapi.OwnerDto{
+		Id:        q.owner.ID.String(),
+		FirstName: "Иван",
+		LastName:  "Петров",
+		Email:     "ivan@example.com",
+		Created:   q.owner.Created,
+	}, testutil.DecodeJSON[ownersapi.OwnerDto](t, rec))
+}
+
+func TestUpdateMeInvalid(t *testing.T) {
+	for name, req := range map[string]ownersapi.UpdateMeRequest{
+		"blank first name":  {FirstName: "   ", LastName: "Петров"},
+		"missing last name": {FirstName: "Иван"},
+		"long last name":    {FirstName: "Иван", LastName: strings.Repeat("я", 256)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			q := &fakeAuth{owner: newAuthOwner("classic")}
+			e, tokens := setupAuth(q)
+			token, err := tokens.Issue(q.owner.ID, "classic")
+			require.NoError(t, err)
+
+			rec := doWithTokenBody(t, e, http.MethodPut, mePath, token, req)
+
+			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			require.Zero(t, q.calls)
+		})
+	}
+}
+
+func TestUpdateMeRemovedOwner(t *testing.T) {
+	q := &fakeAuth{ownerErr: pgx.ErrNoRows}
+	e, tokens := setupAuth(q)
+	token, err := tokens.Issue(uuid.New(), "classic")
+	require.NoError(t, err)
+
+	rec := doWithTokenBody(t, e, http.MethodPut, mePath, token, ownersapi.UpdateMeRequest{FirstName: "Иван", LastName: "Петров"})
+
+	require.Equal(t, http.StatusUnauthorized, rec.Code)
+}
+
 func TestTokenRequired(t *testing.T) {
 	expired, err := service.NewTokens(testSecret, -time.Minute).Issue(uuid.New(), "classic")
 	require.NoError(t, err)
@@ -461,13 +543,17 @@ func TestTokenRequired(t *testing.T) {
 		{"expired", expired},
 		{"other secret", foreign},
 	}
-	for _, path := range []string{mePath, contextPath} {
+	for _, route := range []struct{ method, path string }{
+		{http.MethodGet, mePath},
+		{http.MethodPut, mePath},
+		{http.MethodGet, contextPath},
+	} {
 		for _, tt := range tests {
-			t.Run(path+" "+tt.name, func(t *testing.T) {
+			t.Run(route.method+" "+route.path+" "+tt.name, func(t *testing.T) {
 				q := &fakeAuth{owner: newAuthOwner("classic")}
 				e, _ := setupAuth(q)
 
-				rec := doWithToken(t, e, path, tt.token)
+				rec := doWithTokenBody(t, e, route.method, route.path, tt.token, ownersapi.UpdateMeRequest{FirstName: "Иван", LastName: "Петров"})
 
 				require.Equal(t, http.StatusUnauthorized, rec.Code)
 				require.Zero(t, q.calls)

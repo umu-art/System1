@@ -446,6 +446,29 @@ paths:
                 $ref: '#/components/schemas/OwnerDto'
         '401':
           description: Токена нет, он неверный или истёк, или владелец удалён
+    put:
+      tags:
+        - auth
+      operationId: updateMe
+      summary: Изменить данные текущего владельца
+      description: Обновляет данные владельца, который вошёл.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateMeRequest'
+      responses:
+        '200':
+          description: Владелец изменён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerDto'
+        '400':
+          description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
 
   /api/owners/context:
     get:
@@ -557,6 +580,26 @@ components:
           type: string
           format: uuid
           description: Идентификатор владельца.
+        firstName:
+          type: string
+          description: Имя.
+          minLength: 1
+          maxLength: 255
+          example: Иван
+        lastName:
+          type: string
+          description: Фамилия.
+          minLength: 1
+          maxLength: 255
+          example: Петров
+
+    UpdateMeRequest:
+      type: object
+      description: Новые данные текущего владельца.
+      required:
+        - firstName
+        - lastName
+      properties:
         firstName:
           type: string
           description: Имя.
