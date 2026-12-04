@@ -32,22 +32,20 @@ const (
 //go:embed login_code.html
 var loginHTML string
 
-// Sender отправляет письма через SMTP-сервер с TLS с первого байта (порт 465).
+// Sender отправляет письма через SMTP-сервер с TLS с первого байта (порт 465) от имени ящика, под которым входит.
 type Sender struct {
 	host     string
 	port     string
-	username string
 	password string
 	from     netmail.Address
 }
 
-func NewSender(host, port, username, password, from string) *Sender {
+func NewSender(host, port, username, password string) *Sender {
 	return &Sender{
 		host:     host,
 		port:     port,
-		username: username,
 		password: password,
-		from:     netmail.Address{Name: senderName, Address: from},
+		from:     netmail.Address{Name: senderName, Address: username},
 	}
 }
 
@@ -150,7 +148,7 @@ func (s *Sender) send(ctx context.Context, to string, msg []byte) error {
 		return fmt.Errorf("smtp hello: %w", err)
 	}
 	defer func() { _ = c.Close() }()
-	if err := c.Auth(smtp.PlainAuth("", s.username, s.password, s.host)); err != nil {
+	if err := c.Auth(smtp.PlainAuth("", s.from.Address, s.password, s.host)); err != nil {
 		return fmt.Errorf("smtp auth: %w", err)
 	}
 	if err := c.Mail(s.from.Address); err != nil {

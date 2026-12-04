@@ -18,7 +18,7 @@ func registerRoutes(e *echo.Echo, cfg Config, pool *pgxpool.Pool) {
 	e.Use(handler.RequireOwner(tokens, "GET /api/owners/me", "GET /api/owners/context"))
 	ownersroutes.RouteOwnerAPI(e, handler.NewOwner(service.NewOwner(tx, q)))
 	ownersroutes.RouteServiceAPI(e, handler.NewService(service.NewService(q)))
-	sender := mail.NewSender(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUsername, cfg.SMTPPassword, cfg.MailFrom)
+	sender := mail.NewSender(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUsername, cfg.SMTPPassword)
 	codes := service.CodeSettings{
 		TTL:            cfg.LoginCodeTTL,
 		MaxAttempts:    cfg.LoginCodeMaxAttempts,

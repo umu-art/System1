@@ -14,7 +14,7 @@ import (
 )
 
 func TestLoginMessage(t *testing.T) {
-	s := NewSender("smtp.example.com", "465", "info@system1.pro", "secret", "info@system1.pro")
+	s := NewSender("smtp.example.com", "465", "info@system1.pro", "secret")
 	now := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
 
 	raw, err := s.loginMessage("ivan@example.com", "042917", 10*time.Minute, now)

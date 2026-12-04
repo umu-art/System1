@@ -18,5 +18,4 @@ type Config struct {
 	SMTPPort     string `env:"SMTP_PORT,required"`
 	SMTPUsername string `env:"SMTP_USERNAME,required"`
 	SMTPPassword string `env:"SMTP_PASSWORD,required"`
-	MailFrom     string `env:"MAIL_FROM,required"`
 }
