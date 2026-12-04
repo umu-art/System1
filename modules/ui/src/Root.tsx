@@ -9,6 +9,9 @@ import { navigate, usePathname } from '@/lib/router'
 const LoginPage = lazy(() =>
   import('@/features/auth/LoginPage').then((m) => ({ default: m.LoginPage })),
 )
+const ProfileSetupPage = lazy(() =>
+  import('@/features/auth/ProfileSetupPage').then((m) => ({ default: m.ProfileSetupPage })),
+)
 
 function FullScreenSpinner() {
   return (
@@ -25,7 +28,8 @@ function Redirect({ to }: { to: string }) {
   return <FullScreenSpinner />
 }
 
-// Root на старте спрашивает /api/owners/me: без входа пускает только на /login, после входа — на /dashboard.
+// Root на старте спрашивает /api/owners/me: без входа пускает только на /login, после входа — на /dashboard,
+// а владельца без имени или фамилии сначала просит их заполнить.
 export function Root() {
   const pathname = usePathname()
   const me = useMe()
@@ -55,7 +59,14 @@ export function Root() {
   }
 
   if (pathname === '/dashboard') {
-    if (!loggedIn) return <Redirect to="/login" />
+    if (me.data === null) return <Redirect to="/login" />
+    if (!me.data.firstName || !me.data.lastName) {
+      return (
+        <Suspense fallback={<FullScreenSpinner />}>
+          <ProfileSetupPage me={me.data} />
+        </Suspense>
+      )
+    }
     return (
       <AppStateProvider>
         <App />
