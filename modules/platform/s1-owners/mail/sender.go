@@ -32,6 +32,9 @@ const (
 //go:embed login_code.html
 var loginHTML string
 
+// loginTpl разбирается один раз при старте: шаблон встроен в бинарник и не меняется.
+var loginTpl = template.Must(template.New("login_code").Parse(loginHTML))
+
 // Sender отправляет письма через SMTP-сервер с TLS с первого байта (порт 465) от имени ящика, под которым входит.
 type Sender struct {
 	host     string
@@ -61,12 +64,8 @@ func (s *Sender) SendLoginCode(ctx context.Context, to, code string, ttl time.Du
 // loginMessage собирает письмо с кодом входа: текстовая и HTML-версии в multipart/alternative.
 func (s *Sender) loginMessage(to, code string, ttl time.Duration, now time.Time) ([]byte, error) {
 	duration := minutes(ttl)
-	tpl, err := template.New("login_code").Parse(loginHTML)
-	if err != nil {
-		return nil, fmt.Errorf("parse login code template: %w", err)
-	}
 	var html bytes.Buffer
-	if err := tpl.Execute(&html, struct{ Code, Duration string }{code, duration}); err != nil {
+	if err := loginTpl.Execute(&html, struct{ Code, Duration string }{code, duration}); err != nil {
 		return nil, fmt.Errorf("render login code template: %w", err)
 	}
 
