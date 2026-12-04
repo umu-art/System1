@@ -40,7 +40,6 @@ export function OwnersPage() {
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
   const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
 
   const [editFirstName, setEditFirstName] = useState('')
   const [editLastName, setEditLastName] = useState('')
@@ -77,7 +76,7 @@ export function OwnersPage() {
     return owners.filter(
       (o) =>
         `${o.firstName} ${o.lastName}`.toLowerCase().includes(q) ||
-        o.username.toLowerCase().includes(q) ||
+        (o.username ?? '').toLowerCase().includes(q) ||
         o.email.toLowerCase().includes(q) ||
         o.id.toLowerCase().includes(q),
     )
@@ -91,7 +90,6 @@ export function OwnersPage() {
           firstName: firstName.trim(),
           lastName: lastName.trim(),
           email: email.trim(),
-          password,
         },
       }),
     onSuccess: (created) => {
@@ -101,7 +99,6 @@ export function OwnersPage() {
       setFirstName('')
       setLastName('')
       setEmail('')
-      setPassword('')
       void queryClient.invalidateQueries({ queryKey: ['owners'] })
     },
   })
@@ -154,8 +151,8 @@ export function OwnersPage() {
   const openOwnerDetails = (owner: OwnerDto) => {
     setSelectedOwner(owner)
     setDrawerTab('profile')
-    setEditFirstName(owner.firstName)
-    setEditLastName(owner.lastName)
+    setEditFirstName(owner.firstName ?? '')
+    setEditLastName(owner.lastName ?? '')
   }
 
   const handleCreate = (e: FormEvent) => {
@@ -537,16 +534,6 @@ export function OwnersPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="ivan@example.com"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label>Пароль (минимум 8 символов)</Label>
-            <Input
-              required
-              type="password"
-              minLength={8}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
             />
           </div>
           <div className="flex justify-end gap-2 pt-2">
