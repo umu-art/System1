@@ -32,8 +32,18 @@ func NewAuth(svc *service.Auth, tokenTTL time.Duration) *Auth {
 	return &Auth{svc: svc, tokenTTL: tokenTTL}
 }
 
-func (h *Auth) SendCode(echo.Context) error {
-	return apperr.NotImplemented()
+func (h *Auth) SendCode(c echo.Context) error {
+	var req ownersapi.SendCodeRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return err
+	}
+	if err := checkEmail(req.Email); err != nil {
+		return err
+	}
+	if err := h.svc.SendCode(c.Request().Context(), strings.ToLower(req.Email)); err != nil {
+		return err
+	}
+	return c.NoContent(http.StatusNoContent)
 }
 
 func (h *Auth) Login(c echo.Context) error {
@@ -63,14 +73,6 @@ func (h *Auth) Logout(c echo.Context) error {
 
 func (h *Auth) GetMe(c echo.Context) error {
 	dto, err := h.svc.Me(c.Request().Context(), currentOwner(c))
-	if err != nil {
-		return err
-	}
-	return c.JSON(http.StatusOK, dto)
-}
-
-func (h *Auth) GetContext(c echo.Context) error {
-	dto, err := h.svc.Context(c.Request().Context(), currentOwner(c))
 	if err != nil {
 		return err
 	}

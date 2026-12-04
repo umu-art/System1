@@ -29,6 +29,7 @@ func TestErrorResponses(t *testing.T) {
 		{"conflict", apperr.Conflict("already exists"), http.StatusConflict, "already exists"},
 		{"unprocessable", apperr.Unprocessable("owner not found"), http.StatusUnprocessableEntity, "owner not found"},
 		{"locked", apperr.Locked("earlier message"), http.StatusLocked, "earlier message"},
+		{"too many requests", apperr.TooManyRequests("code sent recently"), http.StatusTooManyRequests, "code sent recently"},
 		{"not implemented", apperr.NotImplemented(), http.StatusNotImplemented, internalError},
 		{"wrapped apperr", errorsJoin(apperr.NotFound("gone")), http.StatusNotFound, "gone"},
 		{"echo error", echo.NewHTTPError(http.StatusMethodNotAllowed, "nope"), http.StatusMethodNotAllowed, "nope"},

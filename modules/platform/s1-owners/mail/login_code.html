@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>Код входа в System1</title>
+<style>
+  body { margin: 0; padding: 0; }
+  a { color: inherit; }
+  @media (max-width: 560px) {
+    .s1-pad { padding-left: 24px !important; padding-right: 24px !important; }
+    .s1-code { font-size: 30px !important; letter-spacing: 8px !important; }
+  }
+  @media (prefers-color-scheme: dark) {
+    .s1-canvas { background-color: #070709 !important; }
+    .s1-card { background-color: #111115 !important; border-color: #26262c !important; }
+    .s1-well { background-color: #050507 !important; border-color: #26262c !important; }
+    .s1-rule { border-color: #26262c !important; }
+    .s1-primary { color: #f5f5f7 !important; }
+    .s1-secondary { color: #a1a1aa !important; }
+    .s1-muted { color: #71717a !important; }
+    .s1-logo { filter: invert(1) !important; }
+  }
+</style>
+</head>
+<body class="s1-canvas" style="margin:0;padding:0;background-color:#f5f5f7;">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">
+    Ваш код входа: {{.Code}}. Он действует {{.Duration}}.
+  </div>
+  <table role="presentation" class="s1-canvas" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f5f5f7;">
+    <tr>
+      <td align="center" style="padding:40px 16px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:520px;">
+
+          <tr>
+            <td style="padding:0 4px 24px 4px;">
+              <img class="s1-logo" src="https://system1.pro/system1-logo.png" width="112" height="28" alt="System1"
+                   style="display:block;width:112px;height:28px;border:0;outline:none;text-decoration:none;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:20px;font-weight:700;color:#09090b;">
+            </td>
+          </tr>
+
+          <tr>
+            <td class="s1-card" style="background-color:#ffffff;border:1px solid #e4e4e7;border-radius:14px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td class="s1-pad" style="padding:36px 40px 8px 40px;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+                    <p class="s1-muted" style="margin:0 0 12px 0;font-size:11px;line-height:16px;font-weight:600;letter-spacing:1.2px;text-transform:uppercase;color:#71717a;">
+                      Вход в аккаунт
+                    </p>
+                    <h1 class="s1-primary" style="margin:0 0 12px 0;font-size:24px;line-height:32px;font-weight:600;letter-spacing:-0.3px;color:#09090b;">
+                      Ваш код входа
+                    </h1>
+                    <p class="s1-secondary" style="margin:0;font-size:15px;line-height:24px;color:#52525b;">
+                      Введите его на странице входа System1. Код действует {{.Duration}} и сработает только один раз.
+                    </p>
+                  </td>
+                </tr>
+
+                <tr>
+                  <td class="s1-pad" style="padding:24px 40px 24px 40px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                      <tr>
+                        <td class="s1-well s1-code s1-primary" align="center"
+                            style="background-color:#ededf1;border:1px solid #e4e4e7;border-radius:10px;padding:22px 12px;font-family:'JetBrains Mono',SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace;font-size:36px;line-height:44px;font-weight:600;letter-spacing:12px;color:#09090b;">
+                          {{.Code}}
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+
+                <tr>
+                  <td class="s1-pad" style="padding:0 40px 36px 40px;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+                    <p class="s1-secondary s1-rule" style="margin:0;padding-top:20px;border-top:1px solid #e4e4e7;font-size:13px;line-height:20px;color:#52525b;">
+                      Если вы не запрашивали код, просто проигнорируйте это письмо: без кода в аккаунт никто не войдёт. Никому не сообщайте код.
+                    </p>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <tr>
+            <td style="padding:24px 4px 0 4px;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+              <p class="s1-muted" style="margin:0 0 4px 0;font-size:12px;line-height:18px;color:#71717a;">
+                System1 — no-code платформа для диалоговых сервисов с AI-агентами.
+              </p>
+              <p class="s1-muted" style="margin:0;font-size:12px;line-height:18px;color:#71717a;">
+                Письмо отправлено автоматически, отвечать на него не нужно. ·
+                <a href="https://system1.pro" class="s1-muted" style="color:#71717a;text-decoration:underline;">system1.pro</a>
+              </p>
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

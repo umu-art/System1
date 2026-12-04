@@ -13,6 +13,7 @@ const (
 	KindConflict
 	KindUnprocessable
 	KindLocked
+	KindTooManyRequests
 	KindNotImplemented
 )
 
@@ -66,6 +67,11 @@ func Unprocessable(message string) error {
 
 func Locked(message string) error {
 	return &Error{Kind: KindLocked, Message: message}
+}
+
+// TooManyRequests — то же действие повторили раньше, чем разрешено.
+func TooManyRequests(message string) error {
+	return &Error{Kind: KindTooManyRequests, Message: message}
 }
 
 func NotImplemented() error {

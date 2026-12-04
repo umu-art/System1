@@ -13,4 +13,10 @@ type Config struct {
 	LoginCodeTTL            time.Duration `env:"LOGIN_CODE_TTL,required"`
 	LoginCodeMaxAttempts    int32         `env:"LOGIN_CODE_MAX_ATTEMPTS,required"`
 	LoginCodeResendInterval time.Duration `env:"LOGIN_CODE_RESEND_INTERVAL,required"`
+
+	SMTPHost     string `env:"SMTP_HOST,required"`
+	SMTPPort     string `env:"SMTP_PORT,required"`
+	SMTPUsername string `env:"SMTP_USERNAME,required"`
+	SMTPPassword string `env:"SMTP_PASSWORD,required"`
+	MailFrom     string `env:"MAIL_FROM,required"`
 }

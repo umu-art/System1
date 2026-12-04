@@ -34,6 +34,8 @@ const (
 	testSecret      = "test-secret"
 	testTokenTTL    = 720 * time.Hour
 	testMaxAttempts = 5
+	testCodeTTL     = 10 * time.Minute
+	testResend      = time.Minute
 	testCode        = "042917"
 )
 
@@ -56,6 +58,31 @@ type fakeAuth struct {
 	owner       sqlc.GetOwnerWithRoleRow
 	ownerErr    error
 	ownerID     uuid.UUID
+	// saved — сколько строк «меняет» SaveLoginCode, 0 — код запрашивали слишком недавно.
+	saved   int64
+	saveErr error
+	save    *sqlc.SaveLoginCodeParams
+}
+
+func (f *fakeAuth) SaveLoginCode(_ context.Context, arg sqlc.SaveLoginCodeParams) (int64, error) {
+	f.calls++
+	f.save = &arg
+	return f.saved, f.saveErr
+}
+
+// fakeSender подменяет отправку писем и запоминает, что отправлено.
+type fakeSender struct {
+	err   error
+	calls int
+	to    string
+	code  string
+	ttl   time.Duration
+}
+
+func (f *fakeSender) SendLoginCode(_ context.Context, to, code string, ttl time.Duration) error {
+	f.calls++
+	f.to, f.code, f.ttl = to, code, ttl
+	return f.err
 }
 
 func (f *fakeAuth) UseLoginAttempt(_ context.Context, arg sqlc.UseLoginAttemptParams) (string, error) {
@@ -99,12 +126,17 @@ func (f *fakeAuth) GetOwnerWithRole(_ context.Context, id uuid.UUID) (sqlc.GetOw
 }
 
 func setupAuth(q *fakeAuth) (*echo.Echo, *service.Tokens) {
+	return setupAuthWithSender(q, &fakeSender{})
+}
+
+func setupAuthWithSender(q *fakeAuth, sender *fakeSender) (*echo.Echo, *service.Tokens) {
 	tokens := service.NewTokens(testSecret, testTokenTTL)
 	e := httpx.New(testutil.DiscardLog())
 	e.Use(handler.RequireOwner(tokens, "GET "+mePath, "GET "+contextPath))
-	auth := handler.NewAuth(service.NewAuth(q, tokens, testMaxAttempts), testTokenTTL)
+	codes := service.CodeSettings{TTL: testCodeTTL, MaxAttempts: testMaxAttempts, ResendInterval: testResend}
+	auth := handler.NewAuth(service.NewAuth(q, tokens, sender, codes), testTokenTTL)
 	ownersroutes.RouteAuthAPI(e, auth)
-	ownersroutes.RouteContextAPI(e, auth)
+	ownersroutes.RouteContextAPI(e, handler.NewContext(service.NewContext(q)))
 	return e, tokens
 }
 
@@ -297,12 +329,84 @@ func TestLogout(t *testing.T) {
 	require.Zero(t, q.calls)
 }
 
-func TestSendCodeNotImplemented(t *testing.T) {
-	e, _ := setupAuth(&fakeAuth{})
+func TestSendCode(t *testing.T) {
+	q := &fakeAuth{saved: 1}
+	sender := &fakeSender{}
+	e, _ := setupAuthWithSender(q, sender)
+
+	rec := testutil.Do(t, e, http.MethodPost, codePath, ownersapi.SendCodeRequest{Email: "Ivan@Example.com"})
+
+	require.Equal(t, http.StatusNoContent, rec.Code)
+	require.Equal(t, 1, sender.calls)
+	require.Equal(t, "ivan@example.com", sender.to)
+	require.Regexp(t, `^[0-9]{6}$`, sender.code)
+	require.Equal(t, testCodeTTL, sender.ttl)
+	require.Equal(t, "ivan@example.com", q.save.Email)
+	require.Equal(t, hash(sender.code), q.save.CodeHash)
+	require.Equal(t, testCodeTTL.Microseconds(), q.save.Ttl.Microseconds)
+	require.Equal(t, testResend.Microseconds(), q.save.ResendInterval.Microseconds)
+	require.Nil(t, q.deleteArg)
+}
+
+func TestSendCodeNewCodeEachTime(t *testing.T) {
+	sender := &fakeSender{}
+	e, _ := setupAuthWithSender(&fakeAuth{saved: 1}, sender)
+	codes := map[string]bool{}
+	for range 5 {
+		rec := testutil.Do(t, e, http.MethodPost, codePath, ownersapi.SendCodeRequest{Email: "ivan@example.com"})
+		require.Equal(t, http.StatusNoContent, rec.Code)
+		codes[sender.code] = true
+	}
+	require.Greater(t, len(codes), 1)
+}
+
+func TestSendCodeTooOften(t *testing.T) {
+	q := &fakeAuth{saved: 0}
+	sender := &fakeSender{}
+	e, _ := setupAuthWithSender(q, sender)
 
 	rec := testutil.Do(t, e, http.MethodPost, codePath, ownersapi.SendCodeRequest{Email: "ivan@example.com"})
 
-	require.Equal(t, http.StatusNotImplemented, rec.Code)
+	require.Equal(t, http.StatusTooManyRequests, rec.Code)
+	require.Zero(t, sender.calls)
+}
+
+func TestSendCodeMailFails(t *testing.T) {
+	q := &fakeAuth{saved: 1, deleted: 1}
+	sender := &fakeSender{err: errors.New("smtp: connection refused")}
+	e, _ := setupAuthWithSender(q, sender)
+
+	rec := testutil.Do(t, e, http.MethodPost, codePath, ownersapi.SendCodeRequest{Email: "ivan@example.com"})
+
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+	require.NotNil(t, q.deleteArg)
+	require.Equal(t, sqlc.DeleteLoginCodeParams{Email: "ivan@example.com", CodeHash: hash(sender.code)}, *q.deleteArg)
+}
+
+func TestSendCodeInvalid(t *testing.T) {
+	for _, email := range []string{"", "not-an-email", "Ivan <ivan@example.com>"} {
+		t.Run(email, func(t *testing.T) {
+			q := &fakeAuth{saved: 1}
+			sender := &fakeSender{}
+			e, _ := setupAuthWithSender(q, sender)
+
+			rec := testutil.Do(t, e, http.MethodPost, codePath, ownersapi.SendCodeRequest{Email: email})
+
+			require.Equal(t, http.StatusBadRequest, rec.Code)
+			require.Zero(t, q.calls)
+			require.Zero(t, sender.calls)
+		})
+	}
+}
+
+func TestSendCodeDBError(t *testing.T) {
+	sender := &fakeSender{}
+	e, _ := setupAuthWithSender(&fakeAuth{saveErr: errors.New("connection refused")}, sender)
+
+	rec := testutil.Do(t, e, http.MethodPost, codePath, ownersapi.SendCodeRequest{Email: "ivan@example.com"})
+
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+	require.Zero(t, sender.calls)
 }
 
 func TestGetMe(t *testing.T) {
@@ -360,43 +464,4 @@ func TestTokenRequired(t *testing.T) {
 			})
 		}
 	}
-}
-
-func TestGetContext(t *testing.T) {
-	tests := []struct {
-		role string
-		all  bool
-	}{
-		{"classic", false},
-		{"admin", true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.role, func(t *testing.T) {
-			q := &fakeAuth{owner: newAuthOwner(tt.role)}
-			e, tokens := setupAuth(q)
-			// Права считаются по роли из базы, а не из токена.
-			token, err := tokens.Issue(q.owner.ID, "classic")
-			require.NoError(t, err)
-
-			rec := doWithToken(t, e, contextPath, token)
-
-			require.Equal(t, http.StatusOK, rec.Code)
-			require.Equal(t, ownersapi.OwnerContextDto{
-				OwnerId:           q.owner.ID.String(),
-				CanSeeAllOwners:   tt.all,
-				CanSeeAllServices: tt.all,
-			}, testutil.DecodeJSON[ownersapi.OwnerContextDto](t, rec))
-		})
-	}
-}
-
-func TestGetContextRemovedOwner(t *testing.T) {
-	q := &fakeAuth{ownerErr: pgx.ErrNoRows}
-	e, tokens := setupAuth(q)
-	token, err := tokens.Issue(uuid.New(), "admin")
-	require.NoError(t, err)
-
-	rec := doWithToken(t, e, contextPath, token)
-
-	require.Equal(t, http.StatusUnauthorized, rec.Code)
 }

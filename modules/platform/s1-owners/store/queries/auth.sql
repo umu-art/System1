@@ -32,3 +32,14 @@ select id, created, username, first_name, last_name, email, role
 from owners.owners
 where id = @id
   and not removed;
+
+-- name: SaveLoginCode :execrows
+-- Заменяет код на email новым, но не чаще раза в resend_interval: тогда ничего не меняет и возвращает 0 строк.
+insert into owners.login_codes (email, created, expires, code_hash)
+values (@email, now(), now() + @ttl::interval, @code_hash)
+on conflict (email) do update
+    set created   = excluded.created,
+        expires   = excluded.expires,
+        code_hash = excluded.code_hash,
+        attempts  = 0
+where owners.login_codes.created <= now() - @resend_interval::interval;

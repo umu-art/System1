@@ -2,37 +2,84 @@ package service
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math/big"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	ownersapi "s1_owners_api/models"
 	"system1/platform/internal/apperr"
 	"system1/platform/s1-owners/store/sqlc"
 )
 
-const roleAdmin = "admin"
+// codeRange — сколько всего кодов из 6 цифр.
+const codeRange = 1_000_000
 
-// Auth входит по коду из письма и отвечает, кто вошёл и что ему можно.
-type Auth struct {
-	q           sqlc.Querier
-	tokens      *Tokens
-	maxAttempts int32
+// CodeSender отправляет код входа на email.
+type CodeSender interface {
+	SendLoginCode(ctx context.Context, to, code string, ttl time.Duration) error
 }
 
-func NewAuth(q sqlc.Querier, tokens *Tokens, maxAttempts int32) *Auth {
-	return &Auth{q: q, tokens: tokens, maxAttempts: maxAttempts}
+// CodeSettings — срок жизни кода, число попыток его ввести и как часто его можно запрашивать.
+type CodeSettings struct {
+	TTL            time.Duration
+	MaxAttempts    int32
+	ResendInterval time.Duration
+}
+
+// Auth входит по коду из письма и отвечает, кто вошёл.
+type Auth struct {
+	q      sqlc.Querier
+	tokens *Tokens
+	sender CodeSender
+	codes  CodeSettings
+}
+
+func NewAuth(q sqlc.Querier, tokens *Tokens, sender CodeSender, codes CodeSettings) *Auth {
+	return &Auth{q: q, tokens: tokens, sender: sender, codes: codes}
+}
+
+// SendCode сохраняет новый код для email и отправляет его письмом; email уже в нижнем регистре.
+func (s *Auth) SendCode(ctx context.Context, email string) error {
+	code, err := newCode()
+	if err != nil {
+		return err
+	}
+	hash := hashCode(code)
+	n, err := s.q.SaveLoginCode(ctx, sqlc.SaveLoginCodeParams{
+		Email:          email,
+		Ttl:            interval(s.codes.TTL),
+		CodeHash:       hash,
+		ResendInterval: interval(s.codes.ResendInterval),
+	})
+	if err != nil {
+		return fmt.Errorf("save login code: %w", err)
+	}
+	if n == 0 {
+		return apperr.TooManyRequests("code was sent recently")
+	}
+	if err := s.sender.SendLoginCode(ctx, email, code, s.codes.TTL); err != nil {
+		// Удаляем неотправленный код, чтобы можно было сразу запросить новый; ctx мог уже истечь.
+		if _, derr := s.q.DeleteLoginCode(context.WithoutCancel(ctx), sqlc.DeleteLoginCodeParams{Email: email, CodeHash: hash}); derr != nil {
+			return fmt.Errorf("send login code: %w; delete login code: %w", err, derr)
+		}
+		return fmt.Errorf("send login code: %w", err)
+	}
+	return nil
 }
 
 // Login проверяет код, находит или создаёт владельца с этим email и выпускает ему токен; email уже в нижнем регистре.
 func (s *Auth) Login(ctx context.Context, email, code string) (ownersapi.OwnerDto, string, error) {
 	hash := hashCode(code)
-	stored, err := s.q.UseLoginAttempt(ctx, sqlc.UseLoginAttemptParams{Email: email, MaxAttempts: s.maxAttempts})
+	stored, err := s.q.UseLoginAttempt(ctx, sqlc.UseLoginAttemptParams{Email: email, MaxAttempts: s.codes.MaxAttempts})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ownersapi.OwnerDto{}, "", apperr.Unauthenticated("invalid code")
 	}
@@ -86,36 +133,27 @@ func (s *Auth) ownerByEmail(ctx context.Context, email string) (sqlc.GetOwnerWit
 
 // Me возвращает владельца, который вошёл; удалённый владелец считается не вошедшим.
 func (s *Auth) Me(ctx context.Context, id uuid.UUID) (ownersapi.OwnerDto, error) {
-	row, err := s.current(ctx, id)
+	row, err := s.q.GetOwnerWithRole(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ownersapi.OwnerDto{}, apperr.Unauthenticated("owner not found")
+	}
 	if err != nil {
-		return ownersapi.OwnerDto{}, err
+		return ownersapi.OwnerDto{}, fmt.Errorf("get owner with role: %w", err)
 	}
 	return authOwnerDto(row), nil
 }
 
-// Context считает права владельца, который вошёл, по его текущей роли.
-func (s *Auth) Context(ctx context.Context, id uuid.UUID) (ownersapi.OwnerContextDto, error) {
-	row, err := s.current(ctx, id)
+// newCode возвращает случайный код из 6 цифр.
+func newCode() (string, error) {
+	n, err := rand.Int(rand.Reader, big.NewInt(codeRange))
 	if err != nil {
-		return ownersapi.OwnerContextDto{}, err
+		return "", fmt.Errorf("generate login code: %w", err)
 	}
-	admin := row.Role == roleAdmin
-	return ownersapi.OwnerContextDto{
-		OwnerId:           row.ID.String(),
-		CanSeeAllOwners:   admin,
-		CanSeeAllServices: admin,
-	}, nil
+	return fmt.Sprintf("%06d", n.Int64()), nil
 }
 
-func (s *Auth) current(ctx context.Context, id uuid.UUID) (sqlc.GetOwnerWithRoleRow, error) {
-	row, err := s.q.GetOwnerWithRole(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return sqlc.GetOwnerWithRoleRow{}, apperr.Unauthenticated("owner not found")
-	}
-	if err != nil {
-		return sqlc.GetOwnerWithRoleRow{}, fmt.Errorf("get owner with role: %w", err)
-	}
-	return row, nil
+func interval(d time.Duration) pgtype.Interval {
+	return pgtype.Interval{Microseconds: d.Microseconds(), Valid: true}
 }
 
 // hashCode возвращает SHA-256 кода в hex, в базе хранится только он.
