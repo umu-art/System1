@@ -33,7 +33,7 @@ import {
 import { channelsApi, ownersApi, servicesApi } from '@/lib/api'
 import { useAppState } from '@/lib/app-state'
 import { queryKeys } from '@/lib/query-keys'
-import { cn, formatDateTime, shortUuid } from '@/lib/utils'
+import { cn, formatDateTime, hasOwnerName, ownerLabel, ownerName, shortUuid } from '@/lib/utils'
 import { toast } from 'sonner'
 
 type ServiceDrawerTab = 'overview' | 'channels' | 'json'
@@ -196,7 +196,7 @@ export function ServicesPage() {
               onClick={() => setOwnerFilter('')}
               className="inline-flex items-center gap-1 rounded-full border border-border-strong bg-elevated px-2.5 py-0.5 text-[11px] text-foreground transition-colors hover:border-foreground/40 cursor-pointer"
             >
-              <span>@{filteredOwner.username}</span>
+              <span>{ownerName(filteredOwner)}</span>
               <X className="h-3 w-3 text-muted" />
             </button>
           )}
@@ -278,12 +278,12 @@ export function ServicesPage() {
                                 )}
                               >
                                 <div className="min-w-0">
-                                  <div className="truncate">
-                                    {o.firstName} {o.lastName}
-                                  </div>
-                                  <div className="truncate font-mono text-[10px] text-muted">
-                                    @{o.username}
-                                  </div>
+                                  <div className="truncate">{ownerName(o)}</div>
+                                  {hasOwnerName(o) && (
+                                    <div className="truncate font-mono text-[10px] text-muted">
+                                      {o.email}
+                                    </div>
+                                  )}
                                 </div>
                                 {active && <Check className="h-3.5 w-3.5 shrink-0" />}
                               </button>
@@ -338,10 +338,10 @@ export function ServicesPage() {
                     <td className="px-4 py-3">
                       {owner ? (
                         <div>
-                          <div className="font-medium text-foreground">
-                            {owner.firstName} {owner.lastName}
-                          </div>
-                          <div className="font-mono text-[11px] text-muted">@{owner.username}</div>
+                          <div className="font-medium text-foreground">{ownerName(owner)}</div>
+                          {hasOwnerName(owner) && (
+                            <div className="font-mono text-[11px] text-muted">{owner.email}</div>
+                          )}
                         </div>
                       ) : (
                         <span className="font-mono text-[11px] text-muted">
@@ -386,7 +386,7 @@ export function ServicesPage() {
         title={selectedService?.name || 'Сервис'}
         subtitle={
           selectedOwner
-            ? `${selectedOwner.firstName} ${selectedOwner.lastName} (@${selectedOwner.username})`
+            ? ownerName(selectedOwner)
             : selectedService?.id
         }
         badge={
@@ -502,7 +502,7 @@ export function ServicesPage() {
               <div>
                 <div className="font-mono text-[10px] uppercase text-muted">Владелец</div>
                 <div className="mt-1 font-medium text-foreground">
-                  {selectedOwner ? `@${selectedOwner.username}` : shortUuid(selectedService.ownerId)}
+                  {selectedOwner ? ownerName(selectedOwner) : shortUuid(selectedService.ownerId)}
                 </div>
               </div>
               <div>
@@ -630,7 +630,7 @@ export function ServicesPage() {
             >
               {owners.map((o) => (
                 <option key={o.id} value={o.id}>
-                  {o.firstName} {o.lastName} (@{o.username})
+                  {ownerLabel(o)}
                 </option>
               ))}
             </select>

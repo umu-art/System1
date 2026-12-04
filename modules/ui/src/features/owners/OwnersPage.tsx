@@ -20,7 +20,7 @@ import {
 import { ownersApi, servicesApi } from '@/lib/api'
 import { useAppState } from '@/lib/app-state'
 import { queryKeys } from '@/lib/query-keys'
-import { formatDateTime, getInitials } from '@/lib/utils'
+import { formatDateTime, getInitials, hasOwnerName, ownerLabel, ownerName } from '@/lib/utils'
 import { toast } from 'sonner'
 
 type OwnerDrawerTab = 'profile' | 'services' | 'json'
@@ -36,7 +36,6 @@ export function OwnersPage() {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
   const [createSvcOwner, setCreateSvcOwner] = useState<OwnerDto | null>(null)
 
-  const [username, setUsername] = useState('')
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
   const [email, setEmail] = useState('')
@@ -76,7 +75,6 @@ export function OwnersPage() {
     return owners.filter(
       (o) =>
         `${o.firstName} ${o.lastName}`.toLowerCase().includes(q) ||
-        (o.username ?? '').toLowerCase().includes(q) ||
         o.email.toLowerCase().includes(q) ||
         o.id.toLowerCase().includes(q),
     )
@@ -86,16 +84,14 @@ export function OwnersPage() {
     mutationFn: () =>
       ownersApi.createOwner({
         createOwnerRequest: {
-          username: username.trim(),
           firstName: firstName.trim(),
           lastName: lastName.trim(),
           email: email.trim(),
         },
       }),
     onSuccess: (created) => {
-      toast.success(`Владелец @${created.username} зарегистрирован`)
+      toast.success(`Владелец ${ownerName(created)} зарегистрирован`)
       setCreateOpen(false)
-      setUsername('')
       setFirstName('')
       setLastName('')
       setEmail('')
@@ -185,7 +181,7 @@ export function OwnersPage() {
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Поиск по имени, @логину, email, UUID…"
+              placeholder="Поиск по имени, email, UUID…"
               className="h-8 pl-8 text-xs"
             />
           </div>
@@ -255,15 +251,17 @@ export function OwnersPage() {
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-3">
                           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border-strong bg-elevated font-mono text-[11px] font-semibold text-foreground">
-                            {getInitials(owner.firstName, owner.lastName, owner.username)}
+                            {getInitials(owner.firstName, owner.lastName, owner.email.slice(0, 2).toUpperCase())}
                           </div>
                           <div className="min-w-0">
                             <div className="truncate font-medium text-foreground">
-                              {owner.firstName} {owner.lastName}
+                              {ownerName(owner)}
                             </div>
-                            <div className="mt-0.5 truncate font-mono text-[11px] text-muted">
-                              @{owner.username} · {owner.email}
-                            </div>
+                            {hasOwnerName(owner) && (
+                              <div className="mt-0.5 truncate font-mono text-[11px] text-muted">
+                                {owner.email}
+                              </div>
+                            )}
                           </div>
                         </div>
                       </td>
@@ -319,10 +317,8 @@ export function OwnersPage() {
       <SlideOverDrawer
         open={Boolean(selectedOwner)}
         onOpenChange={(o) => !o && setSelectedOwner(null)}
-        title={selectedOwner ? `${selectedOwner.firstName} ${selectedOwner.lastName}` : ''}
-        subtitle={
-          selectedOwner ? `@${selectedOwner.username} · ${selectedOwner.email}` : undefined
-        }
+        title={selectedOwner ? ownerName(selectedOwner) : ''}
+        subtitle={selectedOwner && hasOwnerName(selectedOwner) ? selectedOwner.email : undefined}
         badge={
           selectedOwner ? (
             <Badge variant="platform">Сервисов: {selectedOwnerServices.length}</Badge>
@@ -371,11 +367,7 @@ export function OwnersPage() {
                 <span className="font-mono text-[10px] uppercase text-muted">Owner UUID</span>
                 <CopyChip value={selectedOwner.id} full />
               </div>
-              <div>
-                <div className="font-mono text-[10px] uppercase text-muted">Логин</div>
-                <div className="mt-1 font-mono text-foreground">@{selectedOwner.username}</div>
-              </div>
-              <div>
+              <div className="col-span-2">
                 <div className="font-mono text-[10px] uppercase text-muted">Создан</div>
                 <div className="mt-1 font-mono text-[11px] text-secondary tabular-nums">
                   {formatDateTime(selectedOwner.created)}
@@ -489,8 +481,8 @@ export function OwnersPage() {
         title="Удалить владельца?"
         description={
           selectedOwnerServices.length > 0
-            ? `Внимание: удаление @${selectedOwner?.username ?? ''} каскадно удалит все принадлежащие ему сервисы (${selectedOwnerServices.length} шт.).`
-            : `Учётная запись @${selectedOwner?.username ?? ''} будет удалена.`
+            ? `Внимание: удаление ${selectedOwner ? ownerLabel(selectedOwner) : ''} каскадно удалит все принадлежащие ему сервисы (${selectedOwnerServices.length} шт.).`
+            : `Учётная запись ${selectedOwner ? ownerLabel(selectedOwner) : ''} будет удалена.`
         }
         confirmLabel="Удалить владельца"
         pending={deleteMutation.isPending}
@@ -506,16 +498,6 @@ export function OwnersPage() {
         description="Создание новой учётной записи владельца"
       >
         <form onSubmit={handleCreate} className="space-y-3.5">
-          <div className="space-y-1.5">
-            <Label>Логин (3–32 символа)</Label>
-            <Input
-              required
-              pattern="[A-Za-z0-9_.\-]{3,32}"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="ded_moroz"
-            />
-          </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label>Имя</Label>
@@ -550,7 +532,7 @@ export function OwnersPage() {
       <Modal
         open={Boolean(createSvcOwner)}
         onOpenChange={(o) => !o && setCreateSvcOwner(null)}
-        title={createSvcOwner ? `Новый сервис · @${createSvcOwner.username}` : 'Новый сервис'}
+        title={createSvcOwner ? `Новый сервис · ${ownerName(createSvcOwner)}` : 'Новый сервис'}
         description="Привязка нового сервиса к выбранному владельцу"
       >
         <form onSubmit={handleCreateService} className="space-y-3.5">

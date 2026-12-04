@@ -48,3 +48,25 @@ export function getInitials(
   }
   return fallback
 }
+
+type OwnerNames = { firstName?: string; lastName?: string; email: string }
+
+function fullName(owner: OwnerNames): string {
+  return [owner.firstName, owner.lastName].filter(Boolean).join(' ')
+}
+
+// ownerName возвращает имя и фамилию владельца, а если их нет — email.
+export function ownerName(owner: OwnerNames): string {
+  return fullName(owner) || owner.email
+}
+
+// ownerLabel возвращает имя владельца вместе с email, чтобы его нельзя было спутать с другим.
+export function ownerLabel(owner: OwnerNames): string {
+  const name = fullName(owner)
+  return name ? `${name} (${owner.email})` : owner.email
+}
+
+// hasOwnerName сообщает, заполнено ли у владельца имя или фамилия.
+export function hasOwnerName(owner: OwnerNames): boolean {
+  return fullName(owner) !== ''
+}
