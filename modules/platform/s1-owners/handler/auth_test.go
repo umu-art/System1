@@ -1,0 +1,402 @@
+package handler_test
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/labstack/echo/v4"
+	"github.com/stretchr/testify/require"
+
+	ownersroutes "s1_owners_api/handlers"
+	ownersapi "s1_owners_api/models"
+	"system1/platform/internal/httpx"
+	"system1/platform/internal/testutil"
+	"system1/platform/s1-owners/handler"
+	"system1/platform/s1-owners/service"
+	"system1/platform/s1-owners/store/sqlc"
+)
+
+const (
+	loginPath   = "/api/owners/auth/login"
+	logoutPath  = "/api/owners/auth/logout"
+	codePath    = "/api/owners/auth/code"
+	mePath      = "/api/owners/me"
+	contextPath = "/api/owners/context"
+
+	testSecret      = "test-secret"
+	testTokenTTL    = 720 * time.Hour
+	testMaxAttempts = 5
+	testCode        = "042917"
+)
+
+// fakeAuth подменяет базу для входа: отдаёт заданные строки и ошибки и запоминает аргументы.
+type fakeAuth struct {
+	sqlc.Querier
+	calls int
+	// codeHash и codeErr отдаёт UseLoginAttempt.
+	codeHash string
+	codeErr  error
+	attempt  *sqlc.UseLoginAttemptParams
+	// deleted — сколько кодов «удаляет» DeleteLoginCode.
+	deleted   int64
+	deleteArg *sqlc.DeleteLoginCodeParams
+	// byEmailErrs по очереди отдаёт GetOwnerByEmail, когда очередь пуста — строку owner.
+	byEmailErrs []error
+	byEmail     []string
+	createErr   error
+	created     *string
+	owner       sqlc.GetOwnerWithRoleRow
+	ownerErr    error
+	ownerID     uuid.UUID
+}
+
+func (f *fakeAuth) UseLoginAttempt(_ context.Context, arg sqlc.UseLoginAttemptParams) (string, error) {
+	f.calls++
+	f.attempt = &arg
+	return f.codeHash, f.codeErr
+}
+
+func (f *fakeAuth) DeleteLoginCode(_ context.Context, arg sqlc.DeleteLoginCodeParams) (int64, error) {
+	f.calls++
+	f.deleteArg = &arg
+	return f.deleted, nil
+}
+
+func (f *fakeAuth) GetOwnerByEmail(_ context.Context, email string) (sqlc.GetOwnerByEmailRow, error) {
+	f.calls++
+	f.byEmail = append(f.byEmail, email)
+	if len(f.byEmailErrs) > 0 {
+		err := f.byEmailErrs[0]
+		f.byEmailErrs = f.byEmailErrs[1:]
+		return sqlc.GetOwnerByEmailRow{}, err
+	}
+	return sqlc.GetOwnerByEmailRow(f.owner), nil
+}
+
+func (f *fakeAuth) CreateOwnerByEmail(_ context.Context, email string) (sqlc.CreateOwnerByEmailRow, error) {
+	f.calls++
+	f.created = &email
+	if f.createErr != nil {
+		return sqlc.CreateOwnerByEmailRow{}, f.createErr
+	}
+	row := f.owner
+	row.Email = email
+	return sqlc.CreateOwnerByEmailRow(row), nil
+}
+
+func (f *fakeAuth) GetOwnerWithRole(_ context.Context, id uuid.UUID) (sqlc.GetOwnerWithRoleRow, error) {
+	f.calls++
+	f.ownerID = id
+	return f.owner, f.ownerErr
+}
+
+func setupAuth(q *fakeAuth) (*echo.Echo, *service.Tokens) {
+	tokens := service.NewTokens(testSecret, testTokenTTL)
+	e := httpx.New(testutil.DiscardLog())
+	e.Use(handler.RequireOwner(tokens, "GET "+mePath, "GET "+contextPath))
+	auth := handler.NewAuth(service.NewAuth(q, tokens, testMaxAttempts), testTokenTTL)
+	ownersroutes.RouteAuthAPI(e, auth)
+	ownersroutes.RouteContextAPI(e, auth)
+	return e, tokens
+}
+
+func newAuthOwner(role string) sqlc.GetOwnerWithRoleRow {
+	return sqlc.GetOwnerWithRoleRow{
+		ID:      uuid.New(),
+		Created: time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC),
+		Email:   "ivan@example.com",
+		Role:    role,
+	}
+}
+
+func hash(code string) string {
+	sum := sha256.Sum256([]byte(code))
+	return hex.EncodeToString(sum[:])
+}
+
+// validCode настраивает фейк так, будто на email отправлен testCode.
+func validCode(q *fakeAuth) {
+	q.codeHash = hash(testCode)
+	q.deleted = 1
+}
+
+func tokenCookie(t *testing.T, rec *httptest.ResponseRecorder) *http.Cookie {
+	t.Helper()
+	cookies := rec.Result().Cookies()
+	require.Len(t, cookies, 1)
+	require.Equal(t, "s1_token", cookies[0].Name)
+	return cookies[0]
+}
+
+// doWithToken выполняет GET-запрос с cookie s1_token, пустой token — без cookie.
+func doWithToken(t *testing.T, e *echo.Echo, target, token string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
+	if token != "" {
+		req.AddCookie(&http.Cookie{Name: "s1_token", Value: token})
+	}
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestLoginExistingOwner(t *testing.T) {
+	q := &fakeAuth{owner: newAuthOwner("classic")}
+	validCode(q)
+	e, tokens := setupAuth(q)
+
+	rec := testutil.Do(t, e, http.MethodPost, loginPath,
+		ownersapi.LoginRequest{Email: "Ivan@Example.com", Code: testCode})
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	got := testutil.DecodeJSON[ownersapi.OwnerDto](t, rec)
+	require.Equal(t, q.owner.ID.String(), got.Id)
+	require.Equal(t, "ivan@example.com", got.Email)
+	require.Equal(t, sqlc.UseLoginAttemptParams{Email: "ivan@example.com", MaxAttempts: testMaxAttempts}, *q.attempt)
+	require.Equal(t, sqlc.DeleteLoginCodeParams{Email: "ivan@example.com", CodeHash: hash(testCode)}, *q.deleteArg)
+	require.Nil(t, q.created)
+
+	cookie := tokenCookie(t, rec)
+	require.True(t, cookie.HttpOnly)
+	require.True(t, cookie.Secure)
+	require.Equal(t, http.SameSiteStrictMode, cookie.SameSite)
+	require.Equal(t, "/", cookie.Path)
+	require.Equal(t, int(testTokenTTL.Seconds()), cookie.MaxAge)
+	id, err := tokens.Parse(cookie.Value)
+	require.NoError(t, err)
+	require.Equal(t, q.owner.ID, id)
+}
+
+func TestLoginCreatesOwner(t *testing.T) {
+	q := &fakeAuth{owner: newAuthOwner("classic"), byEmailErrs: []error{pgx.ErrNoRows}}
+	validCode(q)
+	e, _ := setupAuth(q)
+
+	rec := testutil.Do(t, e, http.MethodPost, loginPath,
+		ownersapi.LoginRequest{Email: "New@Example.com", Code: testCode})
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.NotNil(t, q.created)
+	require.Equal(t, "new@example.com", *q.created)
+	require.Equal(t, "new@example.com", testutil.DecodeJSON[ownersapi.OwnerDto](t, rec).Email)
+	tokenCookie(t, rec)
+}
+
+func TestLoginOwnerCreatedConcurrently(t *testing.T) {
+	q := &fakeAuth{
+		owner:       newAuthOwner("classic"),
+		byEmailErrs: []error{pgx.ErrNoRows},
+		createErr:   pgx.ErrNoRows,
+	}
+	validCode(q)
+	e, _ := setupAuth(q)
+
+	rec := testutil.Do(t, e, http.MethodPost, loginPath,
+		ownersapi.LoginRequest{Email: "ivan@example.com", Code: testCode})
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Len(t, q.byEmail, 2)
+	require.Equal(t, q.owner.ID.String(), testutil.DecodeJSON[ownersapi.OwnerDto](t, rec).Id)
+}
+
+func TestLoginRejected(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup func(q *fakeAuth)
+	}{
+		{"no active code", func(q *fakeAuth) { q.codeErr = pgx.ErrNoRows }},
+		{"wrong code", func(q *fakeAuth) { q.codeHash = hash("111111") }},
+		{"code already used", func(q *fakeAuth) { q.codeHash = hash(testCode) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			q := &fakeAuth{owner: newAuthOwner("classic")}
+			tt.setup(q)
+			e, _ := setupAuth(q)
+
+			rec := testutil.Do(t, e, http.MethodPost, loginPath,
+				ownersapi.LoginRequest{Email: "ivan@example.com", Code: testCode})
+
+			require.Equal(t, http.StatusUnauthorized, rec.Code)
+			require.Empty(t, rec.Result().Cookies())
+			require.Empty(t, q.byEmail)
+			require.Nil(t, q.created)
+		})
+	}
+}
+
+func TestLoginWrongCodeKeepsCode(t *testing.T) {
+	q := &fakeAuth{codeHash: hash("111111")}
+	e, _ := setupAuth(q)
+
+	rec := testutil.Do(t, e, http.MethodPost, loginPath,
+		ownersapi.LoginRequest{Email: "ivan@example.com", Code: testCode})
+
+	require.Equal(t, http.StatusUnauthorized, rec.Code)
+	require.NotNil(t, q.attempt)
+	require.Nil(t, q.deleteArg)
+}
+
+func TestLoginInvalid(t *testing.T) {
+	tests := []struct {
+		name string
+		req  ownersapi.LoginRequest
+	}{
+		{"no email", ownersapi.LoginRequest{Code: testCode}},
+		{"bad email", ownersapi.LoginRequest{Email: "Ivan <ivan@example.com>", Code: testCode}},
+		{"no code", ownersapi.LoginRequest{Email: "ivan@example.com"}},
+		{"short code", ownersapi.LoginRequest{Email: "ivan@example.com", Code: "12345"}},
+		{"letters in code", ownersapi.LoginRequest{Email: "ivan@example.com", Code: "12345a"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			q := &fakeAuth{}
+			e, _ := setupAuth(q)
+
+			rec := testutil.Do(t, e, http.MethodPost, loginPath, tt.req)
+
+			require.Equal(t, http.StatusBadRequest, rec.Code)
+			require.Zero(t, q.calls)
+		})
+	}
+}
+
+func TestLoginDBError(t *testing.T) {
+	q := &fakeAuth{codeErr: errors.New("connection refused")}
+	e, _ := setupAuth(q)
+
+	rec := testutil.Do(t, e, http.MethodPost, loginPath,
+		ownersapi.LoginRequest{Email: "ivan@example.com", Code: testCode})
+
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+	require.Empty(t, rec.Result().Cookies())
+}
+
+func TestLogout(t *testing.T) {
+	q := &fakeAuth{}
+	e, _ := setupAuth(q)
+
+	rec := testutil.Do(t, e, http.MethodPost, logoutPath, nil)
+
+	require.Equal(t, http.StatusNoContent, rec.Code)
+	cookie := tokenCookie(t, rec)
+	require.Empty(t, cookie.Value)
+	require.Contains(t, rec.Header().Get("Set-Cookie"), "Max-Age=0")
+	require.True(t, cookie.HttpOnly)
+	require.True(t, cookie.Secure)
+	require.Equal(t, http.SameSiteStrictMode, cookie.SameSite)
+	require.Equal(t, "/", cookie.Path)
+	require.Zero(t, q.calls)
+}
+
+func TestSendCodeNotImplemented(t *testing.T) {
+	e, _ := setupAuth(&fakeAuth{})
+
+	rec := testutil.Do(t, e, http.MethodPost, codePath, ownersapi.SendCodeRequest{Email: "ivan@example.com"})
+
+	require.Equal(t, http.StatusNotImplemented, rec.Code)
+}
+
+func TestGetMe(t *testing.T) {
+	q := &fakeAuth{owner: newAuthOwner("classic")}
+	q.owner.Username = ptr("ded_moroz")
+	e, tokens := setupAuth(q)
+	token, err := tokens.Issue(q.owner.ID, "classic")
+	require.NoError(t, err)
+
+	rec := doWithToken(t, e, mePath, token)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, q.owner.ID, q.ownerID)
+	got := testutil.DecodeJSON[ownersapi.OwnerDto](t, rec)
+	require.Equal(t, q.owner.ID.String(), got.Id)
+	require.Equal(t, "ded_moroz", got.Username)
+	require.Equal(t, "ivan@example.com", got.Email)
+}
+
+func TestGetMeRemovedOwner(t *testing.T) {
+	q := &fakeAuth{ownerErr: pgx.ErrNoRows}
+	e, tokens := setupAuth(q)
+	token, err := tokens.Issue(uuid.New(), "classic")
+	require.NoError(t, err)
+
+	rec := doWithToken(t, e, mePath, token)
+
+	require.Equal(t, http.StatusUnauthorized, rec.Code)
+}
+
+func TestTokenRequired(t *testing.T) {
+	expired, err := service.NewTokens(testSecret, -time.Minute).Issue(uuid.New(), "classic")
+	require.NoError(t, err)
+	foreign, err := service.NewTokens("other-secret", time.Hour).Issue(uuid.New(), "classic")
+	require.NoError(t, err)
+	tests := []struct {
+		name  string
+		token string
+	}{
+		{"no cookie", ""},
+		{"garbage", "not-a-jwt"},
+		{"expired", expired},
+		{"other secret", foreign},
+	}
+	for _, path := range []string{mePath, contextPath} {
+		for _, tt := range tests {
+			t.Run(path+" "+tt.name, func(t *testing.T) {
+				q := &fakeAuth{owner: newAuthOwner("classic")}
+				e, _ := setupAuth(q)
+
+				rec := doWithToken(t, e, path, tt.token)
+
+				require.Equal(t, http.StatusUnauthorized, rec.Code)
+				require.Zero(t, q.calls)
+			})
+		}
+	}
+}
+
+func TestGetContext(t *testing.T) {
+	tests := []struct {
+		role string
+		all  bool
+	}{
+		{"classic", false},
+		{"admin", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.role, func(t *testing.T) {
+			q := &fakeAuth{owner: newAuthOwner(tt.role)}
+			e, tokens := setupAuth(q)
+			// Права считаются по роли из базы, а не из токена.
+			token, err := tokens.Issue(q.owner.ID, "classic")
+			require.NoError(t, err)
+
+			rec := doWithToken(t, e, contextPath, token)
+
+			require.Equal(t, http.StatusOK, rec.Code)
+			require.Equal(t, ownersapi.OwnerContextDto{
+				OwnerId:           q.owner.ID.String(),
+				CanSeeAllOwners:   tt.all,
+				CanSeeAllServices: tt.all,
+			}, testutil.DecodeJSON[ownersapi.OwnerContextDto](t, rec))
+		})
+	}
+}
+
+func TestGetContextRemovedOwner(t *testing.T) {
+	q := &fakeAuth{ownerErr: pgx.ErrNoRows}
+	e, tokens := setupAuth(q)
+	token, err := tokens.Issue(uuid.New(), "admin")
+	require.NoError(t, err)
+
+	rec := doWithToken(t, e, contextPath, token)
+
+	require.Equal(t, http.StatusUnauthorized, rec.Code)
+}

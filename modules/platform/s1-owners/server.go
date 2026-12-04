@@ -13,6 +13,6 @@ import (
 func newServer(cfg Config, log *slog.Logger, pool *pgxpool.Pool) *echo.Echo {
 	e := httpx.New(log)
 	httpx.Health(e, serviceName, cfg.Env, pool.Ping)
-	registerRoutes(e, pool)
+	registerRoutes(e, cfg, pool)
 	return e
 }

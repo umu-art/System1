@@ -10,9 +10,14 @@ import (
 	"system1/platform/s1-owners/store/sqlc"
 )
 
-func registerRoutes(e *echo.Echo, pool *pgxpool.Pool) {
+func registerRoutes(e *echo.Echo, cfg Config, pool *pgxpool.Pool) {
 	q := sqlc.New(pool)
 	tx := service.NewTx(pool)
+	tokens := service.NewTokens(cfg.JWTSecret, cfg.TokenTTL)
+	e.Use(handler.RequireOwner(tokens, "GET /api/owners/me", "GET /api/owners/context"))
 	ownersroutes.RouteOwnerAPI(e, handler.NewOwner(service.NewOwner(tx, q)))
 	ownersroutes.RouteServiceAPI(e, handler.NewService(service.NewService(q)))
+	auth := handler.NewAuth(service.NewAuth(q, tokens, cfg.LoginCodeMaxAttempts), cfg.TokenTTL)
+	ownersroutes.RouteAuthAPI(e, auth)
+	ownersroutes.RouteContextAPI(e, auth)
 }
