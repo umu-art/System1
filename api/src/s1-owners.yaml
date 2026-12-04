@@ -60,7 +60,7 @@ paths:
         - owner
       operationId: updateOwner
       summary: Изменить имя владельца
-      description: Заменяет имя и фамилию владельца. Логин и email не меняются.
+      description: Заменяет имя и фамилию владельца.
       requestBody:
         required: true
         content:
@@ -441,7 +441,7 @@ components:
       properties:
         username:
           type: string
-          description: Логин. Уникален без учёта регистра, после регистрации не меняется.
+          description: Логин. Уникален без учёта регистра.
           pattern: '^[A-Za-z0-9_.-]{3,32}$'
           example: ded_moroz
         firstName:
@@ -459,7 +459,7 @@ components:
         email:
           type: string
           format: email
-          description: Email. Уникален без учёта регистра, после регистрации не меняется.
+          description: Email. Уникален без учёта регистра.
           maxLength: 255
           example: ivan@example.com
 
