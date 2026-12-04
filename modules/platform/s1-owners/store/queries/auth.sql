@@ -15,7 +15,7 @@ where email = @email
   and code_hash = @code_hash;
 
 -- name: GetOwnerByEmail :one
-select id, created, username, first_name, last_name, email, role
+select id, created, first_name, last_name, email, role
 from owners.owners
 where lower(email) = @email
   and not removed;
@@ -25,17 +25,17 @@ where lower(email) = @email
 insert into owners.owners (email)
 values (@email)
 on conflict (lower(email)) where not removed do nothing
-returning id, created, username, first_name, last_name, email, role;
+returning id, created, first_name, last_name, email, role;
 
 -- name: CreateOwnerWithNames :one
 -- Если владельца с этим email уже создал параллельный запрос, ничего не вставляет и не возвращает строк.
 insert into owners.owners (email, first_name, last_name)
 values (@email, sqlc.narg(first_name), sqlc.narg(last_name))
 on conflict (lower(email)) where not removed do nothing
-returning id, created, username, first_name, last_name, email, role;
+returning id, created, first_name, last_name, email, role;
 
 -- name: GetOwnerWithRole :one
-select id, created, username, first_name, last_name, email, role
+select id, created, first_name, last_name, email, role
 from owners.owners
 where id = @id
   and not removed;

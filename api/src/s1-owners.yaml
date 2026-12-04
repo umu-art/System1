@@ -29,7 +29,7 @@ paths:
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
         '409':
-          description: Логин или email уже заняты другим владельцем, в сообщении указано, какое поле.
+          description: Email уже занят другим владельцем.
     get:
       tags:
         - owner
@@ -522,16 +522,10 @@ components:
       type: object
       description: Данные для регистрации владельца.
       required:
-        - username
         - firstName
         - lastName
         - email
       properties:
-        username:
-          type: string
-          description: Логин. Уникален без учёта регистра.
-          pattern: '^[A-Za-z0-9_.-]{3,32}$'
-          example: ded_moroz
         firstName:
           type: string
           description: Имя.
@@ -588,10 +582,6 @@ components:
           type: string
           format: uuid
           description: Идентификатор владельца.
-        username:
-          type: string
-          description: Логин. Нет у владельца, который вошёл по коду и ещё не заполнил профиль.
-          example: ded_moroz
         firstName:
           type: string
           description: Имя.

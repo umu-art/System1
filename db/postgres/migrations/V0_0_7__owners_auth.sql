@@ -1,6 +1,6 @@
 alter table owners.owners
     drop column password_hash,
-    alter column username drop not null,
+    drop column username,
     alter column first_name drop not null,
     alter column last_name drop not null,
     add column role varchar(50) default 'classic' not null;

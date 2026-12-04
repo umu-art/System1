@@ -168,7 +168,6 @@ func hashCode(code string) string {
 func authOwnerDto(row sqlc.GetOwnerWithRoleRow) ownersapi.OwnerDto {
 	return ownersapi.OwnerDto{
 		Id:        row.ID.String(),
-		Username:  value(row.Username),
 		FirstName: value(row.FirstName),
 		LastName:  value(row.LastName),
 		Email:     row.Email,

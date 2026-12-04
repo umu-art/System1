@@ -5,7 +5,6 @@ import (
 	"math"
 	"net/http"
 	"net/mail"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -27,8 +26,6 @@ const (
 	maxPageSize     = 100
 )
 
-var usernamePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{3,32}$`)
-
 type Owner struct {
 	svc *service.Owner
 }
@@ -41,9 +38,6 @@ func (h *Owner) CreateOwner(c echo.Context) error {
 	var req ownersapi.CreateOwnerRequest
 	if err := httpx.BindJSON(c, &req); err != nil {
 		return err
-	}
-	if !usernamePattern.MatchString(req.Username) {
-		return apperr.Invalid("username must be 3 to 32 latin letters, digits, '_', '.' or '-'")
 	}
 	var err error
 	if req.FirstName, err = parseName("firstName", req.FirstName); err != nil {

@@ -53,7 +53,6 @@ func (f *fakeOwners) CreateOwner(_ context.Context, arg sqlc.CreateOwnerParams) 
 	return sqlc.CreateOwnerRow{
 		ID:        uuid.New(),
 		Created:   time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC),
-		Username:  arg.Username,
 		FirstName: arg.FirstName,
 		LastName:  arg.LastName,
 		Email:     arg.Email,
@@ -119,7 +118,6 @@ func setupOwner(q *fakeOwners) *echo.Echo {
 
 func newOwnerRequest() ownersapi.CreateOwnerRequest {
 	return ownersapi.CreateOwnerRequest{
-		Username:  "ded_moroz",
 		FirstName: "Иван",
 		LastName:  "Петров",
 		Email:     "ivan@example.com",
@@ -139,7 +137,6 @@ func TestCreateOwner(t *testing.T) {
 	require.NotEmpty(t, dto.Id)
 	require.Equal(t, ownersapi.OwnerDto{
 		Id:        dto.Id,
-		Username:  "ded_moroz",
 		FirstName: "Иван",
 		LastName:  "Петров",
 		Email:     "ivan@example.com",
@@ -149,8 +146,6 @@ func TestCreateOwner(t *testing.T) {
 
 func TestCreateOwnerInvalid(t *testing.T) {
 	for name, change := range map[string]func(r *ownersapi.CreateOwnerRequest){
-		"short username":   func(r *ownersapi.CreateOwnerRequest) { r.Username = "ab" },
-		"username symbols": func(r *ownersapi.CreateOwnerRequest) { r.Username = "ded moroz" },
 		"blank first name": func(r *ownersapi.CreateOwnerRequest) { r.FirstName = "   " },
 		"long last name":   func(r *ownersapi.CreateOwnerRequest) { r.LastName = strings.Repeat("я", 256) },
 		"missing email":    func(r *ownersapi.CreateOwnerRequest) { r.Email = "" },
@@ -172,19 +167,12 @@ func TestCreateOwnerInvalid(t *testing.T) {
 }
 
 func TestCreateOwnerConflict(t *testing.T) {
-	for constraint, message := range map[string]string{
-		"uk_owners_username": "username already taken",
-		"uk_owners_email":    "email already taken",
-	} {
-		t.Run(constraint, func(t *testing.T) {
-			q := &fakeOwners{err: &pgconn.PgError{Code: "23505", ConstraintName: constraint}}
+	q := &fakeOwners{err: &pgconn.PgError{Code: "23505", ConstraintName: "uk_owners_email"}}
 
-			rec := testutil.Do(t, setupOwner(q), http.MethodPost, ownerPath, newOwnerRequest())
+	rec := testutil.Do(t, setupOwner(q), http.MethodPost, ownerPath, newOwnerRequest())
 
-			require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
-			require.Contains(t, rec.Body.String(), message)
-		})
-	}
+	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+	require.Contains(t, rec.Body.String(), "email already taken")
 }
 
 func TestCreateOwnerDBError(t *testing.T) {
@@ -200,7 +188,6 @@ func newOwnerRow() sqlc.GetOwnerRow {
 	return sqlc.GetOwnerRow{
 		ID:        uuid.New(),
 		Created:   time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC),
-		Username:  ptr("ded_moroz"),
 		FirstName: ptr("Иван"),
 		LastName:  ptr("Петров"),
 		Email:     "ivan@example.com",
@@ -218,7 +205,6 @@ func TestGetOwner(t *testing.T) {
 	require.Equal(t, q.row.ID, q.id)
 	require.Equal(t, ownersapi.OwnerDto{
 		Id:        q.row.ID.String(),
-		Username:  "ded_moroz",
 		FirstName: "Иван",
 		LastName:  "Петров",
 		Email:     q.row.Email,
@@ -228,13 +214,12 @@ func TestGetOwner(t *testing.T) {
 
 func TestGetOwnerWithoutProfile(t *testing.T) {
 	row := newOwnerRow()
-	row.Username, row.FirstName, row.LastName = nil, nil, nil
+	row.FirstName, row.LastName = nil, nil
 	q := &fakeOwners{row: row}
 
 	rec := testutil.Do(t, setupOwner(q), http.MethodGet, ownerPath+"?id="+row.ID.String(), nil)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	require.NotContains(t, rec.Body.String(), "username")
 	require.NotContains(t, rec.Body.String(), "firstName")
 	require.NotContains(t, rec.Body.String(), "lastName")
 }
@@ -283,7 +268,7 @@ func TestUpdateOwner(t *testing.T) {
 	dto := testutil.DecodeJSON[ownersapi.OwnerDto](t, rec)
 	require.Equal(t, "Пётр", dto.FirstName)
 	require.Equal(t, "Иванов", dto.LastName)
-	require.Equal(t, "ded_moroz", dto.Username)
+	require.Equal(t, "ivan@example.com", dto.Email)
 }
 
 func TestUpdateOwnerInvalid(t *testing.T) {
@@ -362,7 +347,6 @@ func TestListOwners(t *testing.T) {
 	require.Equal(t, ownersapi.OwnerPageDto{
 		Items: []ownersapi.OwnerDto{{
 			Id:        row.ID.String(),
-			Username:  "ded_moroz",
 			FirstName: "Иван",
 			LastName:  "Петров",
 			Email:     row.Email,

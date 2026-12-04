@@ -1,5 +1,5 @@
-INSERT INTO owners.owners (id, username, first_name, last_name, email)
-VALUES ('00000000-0000-0000-0000-000000000001', 'test_owner', 'Тест', 'Владелец', 'test-owner@example.com')
+INSERT INTO owners.owners (id, first_name, last_name, email)
+VALUES ('00000000-0000-0000-0000-000000000001', 'Тест', 'Владелец', 'test-owner@example.com')
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO owners.services (id, owner_id, name, description)

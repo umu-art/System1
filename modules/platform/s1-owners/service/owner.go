@@ -14,10 +14,7 @@ import (
 	"system1/platform/s1-owners/store/sqlc"
 )
 
-const (
-	uniqueUsername = "uk_owners_username"
-	uniqueEmail    = "uk_owners_email"
-)
+const uniqueEmail = "uk_owners_email"
 
 type Owner struct {
 	tx Tx
@@ -31,18 +28,12 @@ func NewOwner(tx Tx, q sqlc.Querier) *Owner {
 // Create регистрирует владельца.
 func (s *Owner) Create(ctx context.Context, req ownersapi.CreateOwnerRequest) (ownersapi.OwnerDto, error) {
 	row, err := s.q.CreateOwner(ctx, sqlc.CreateOwnerParams{
-		Username:  nullable(req.Username),
 		FirstName: nullable(req.FirstName),
 		LastName:  nullable(req.LastName),
 		Email:     req.Email,
 	})
-	if name, ok := pg.UniqueViolation(err); ok {
-		switch name {
-		case uniqueUsername:
-			return ownersapi.OwnerDto{}, apperr.Wrap(apperr.KindConflict, "username already taken", err)
-		case uniqueEmail:
-			return ownersapi.OwnerDto{}, apperr.Wrap(apperr.KindConflict, "email already taken", err)
-		}
+	if name, ok := pg.UniqueViolation(err); ok && name == uniqueEmail {
+		return ownersapi.OwnerDto{}, apperr.Wrap(apperr.KindConflict, "email already taken", err)
 	}
 	if err != nil {
 		return ownersapi.OwnerDto{}, fmt.Errorf("create owner: %w", pg.MapErr(err))
@@ -114,7 +105,6 @@ func (s *Owner) List(ctx context.Context, page, size int32) (ownersapi.OwnerPage
 func ownerDto(row sqlc.GetOwnerRow) ownersapi.OwnerDto {
 	return ownersapi.OwnerDto{
 		Id:        row.ID.String(),
-		Username:  value(row.Username),
 		FirstName: value(row.FirstName),
 		LastName:  value(row.LastName),
 		Email:     row.Email,

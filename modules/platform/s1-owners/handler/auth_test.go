@@ -423,7 +423,6 @@ func TestSendCodeDBError(t *testing.T) {
 
 func TestGetMe(t *testing.T) {
 	q := &fakeAuth{owner: newAuthOwner("classic")}
-	q.owner.Username = ptr("ded_moroz")
 	e, tokens := setupAuth(q)
 	token, err := tokens.Issue(q.owner.ID, "classic")
 	require.NoError(t, err)
@@ -434,7 +433,6 @@ func TestGetMe(t *testing.T) {
 	require.Equal(t, q.owner.ID, q.ownerID)
 	got := testutil.DecodeJSON[ownersapi.OwnerDto](t, rec)
 	require.Equal(t, q.owner.ID.String(), got.Id)
-	require.Equal(t, "ded_moroz", got.Username)
 	require.Equal(t, "ivan@example.com", got.Email)
 }
 
