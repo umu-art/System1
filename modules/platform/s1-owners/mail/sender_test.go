@@ -57,7 +57,7 @@ func TestLoginMessage(t *testing.T) {
 	html := bodies["text/html; charset=utf-8"]
 	require.Contains(t, text, "Ваш код входа: 042917")
 	require.Contains(t, text, "Код действует 10 минут")
-	require.Contains(t, html, "042917")
+	require.Contains(t, html, ">042917<")
 	require.Contains(t, html, "Код действует 10 минут")
 	require.NotContains(t, html, "{{")
 }
