@@ -2,10 +2,12 @@ package validator
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"slices"
+	"system1/scenario/internal/components"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v4"
@@ -33,7 +35,24 @@ func blockResponse(c echo.Context, err error, status int) error {
 }
 
 func (h *handler) GetWorkflowManifest(c echo.Context) error {
-	return c.JSON(http.StatusOK, h.catalog.manifest)
+	manifest := h.catalog.manifest
+	if raw := c.QueryParam("serviceId"); raw != "" {
+		service, err := workflowhttp.UUID(raw, "serviceId")
+		if err != nil {
+			return err
+		}
+		ctx := c.Request().Context()
+		rows, err := h.db.Query(ctx, `SELECT v.definition::text FROM workflow_validator.component_versions v
+  JOIN owners.services s ON s.id=v.service_id WHERE s.id=$1 AND s.owner_id=$2 AND NOT s.removed ORDER BY v.name,v.version`, service, workflowhttp.TemporaryUserID(ctx))
+		if err != nil {
+			return err
+		}
+		manifest.Components, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+	}
+	return c.JSON(http.StatusOK, manifest)
 }
 
 func (h *handler) GetWorkflowBlock(c echo.Context) error {
@@ -132,7 +151,7 @@ func (h *handler) DeleteWorkflowBlock(c echo.Context) error {
 				}
 			}
 		}
-		return nil
+		return h.compileWorkflow(ctx, tx, workflowID)
 	})
 	return blockResponse(c, err, http.StatusOK)
 }
@@ -153,7 +172,7 @@ func (h *handler) saveBlocks(ctx context.Context, workflowID string, blocks []mo
 		if replace && !slices.Contains(persisted, blocks[0].Id) {
 			return echo.NewHTTPError(http.StatusNotFound, "Block not found")
 		}
-		return writeBlocks(ctx, tx, workflowID, serviceID, blocks, persisted)
+		return h.writeBlocks(ctx, tx, workflowID, serviceID, blocks, persisted)
 	})
 }
 
@@ -163,8 +182,10 @@ func (h *handler) validateBatch(blocks []models.WorkflowBlockDto) error {
 	}
 	seen := make(map[string]bool, len(blocks))
 	for _, block := range blocks {
-		if err := h.catalog.validate(block); err != nil {
-			return validationError(err.Error())
+		if block.Id == "" || !needsResolution(block.Type, json.RawMessage(block.Metadata)) {
+			if err := h.catalog.validate(block); err != nil {
+				return validationError(err.Error())
+			}
 		}
 		if seen[block.Id] {
 			return validationError(fmt.Sprintf("Duplicate block id %q", block.Id))
@@ -174,7 +195,10 @@ func (h *handler) validateBatch(blocks []models.WorkflowBlockDto) error {
 	return nil
 }
 
-func writeBlocks(ctx context.Context, tx pgx.Tx, workflowID, serviceID string, blocks []models.WorkflowBlockDto, persisted []string) error {
+func (h *handler) writeBlocks(ctx context.Context, tx pgx.Tx, workflowID, serviceID string, blocks []models.WorkflowBlockDto, persisted []string) error {
+	if err := h.resolveComponents(ctx, tx, serviceID, blocks); err != nil {
+		return err
+	}
 	ids := make(map[string]bool, len(persisted)+len(blocks))
 	for _, id := range persisted {
 		ids[id] = true
@@ -201,7 +225,27 @@ func writeBlocks(ctx context.Context, tx pgx.Tx, workflowID, serviceID string, b
 			return err
 		}
 	}
-	return checkEntryTriggers(ctx, tx, workflowID, serviceID)
+	if err := checkEntryTriggers(ctx, tx, workflowID, serviceID); err != nil {
+		return err
+	}
+	return h.compileWorkflow(ctx, tx, workflowID)
+}
+
+func (h *handler) compileWorkflow(ctx context.Context, tx pgx.Tx, workflowID string) error {
+	blocks, err := listBlocks(ctx, tx, workflowID)
+	if err != nil {
+		return err
+	}
+	graph := make(components.Graph, len(blocks))
+	for _, b := range blocks {
+		graph[b.Id] = components.Block{Type: b.Type, Metadata: json.RawMessage(b.Metadata)}
+	}
+	plan, err := components.Expand(graph, h.catalog.validateNode)
+	if err != nil {
+		return validationError(err.Error())
+	}
+	_, err = tx.Exec(ctx, "UPDATE workflow_validator.workflows SET compiled_graph=$2 WHERE id=$1", workflowID, plan)
+	return err
 }
 
 func checkEntryTriggers(ctx context.Context, tx pgx.Tx, workflowID, serviceID string) error {

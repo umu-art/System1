@@ -25,20 +25,23 @@ func TestCatalogExamples(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&manifest); err != nil {
 		t.Fatal(err)
 	}
-	if len(manifest.BlockTypes) != 10 {
+	if len(manifest.BlockTypes) != 13 {
 		t.Fatalf("got %d block types", len(manifest.BlockTypes))
 	}
 	examples := map[string][]string{
-		"command":        {`{"command":"/video","scope":"entry","next":"VIDEO.greeting"}`},
-		"wait_message":   {`{"priority":0,"resetAfterReceive":true,"next":"VIDEO.check"}`, `{"scope":"entry","saveAs":"request","next":"SUPPORT.reply"}`},
-		"wait_payment":   {`{"paymentId":{"ref":"VIDEO.invoice.result.paymentId"},"onSucceeded":"VIDEO.credit","onCanceled":"VIDEO.payment_issue"}`},
-		"send_message":   {`{"text":{"ref":"event.text"}}`, `{"text":"Оплатить видеопоздравление","buttons":[{"text":"Оплатить","url":{"ref":"VIDEO.invoice.result.paymentUrl"}}],"next":"VIDEO.paid"}`},
-		"set_value":      {`{"ref":"input.savedAudio","value":{"ref":"VIDEO.voice.result"},"next":"VIDEO.clip"}`},
-		"add_value":      {`{"ref":"state.generations_allowed","value":1,"next":"VIDEO.voice"}`},
-		"condition":      {`{"cases":[{"ref":"VIDEO.greeting.result.text","transform":"length","predicate":"lt","value":30,"next":"VIDEO.ask_again"}],"default":"VIDEO.invoice"}`},
-		"create_invoice": {`{"shopId":"shop-example","secretKey":"<секретный ключ>","amount":{"value":"199.00","currency":"RUB"},"returnUrl":"https://example.org/return","description":"Видеопоздравление","next":"VIDEO.pay_link","onError":"VIDEO.payment_issue"}`},
-		"generate_audio": {`{"model":"tts-example","input":[{"type":"text","value":"Дорогие друзья!"},{"type":"text","value":{"ref":"VIDEO.greeting.result.text"}}],"next":"VIDEO.clip","onError":"VIDEO.generation_issue"}`},
-		"generate_video": {`{"model":"video-example","input":[{"type":"img","value":{"ref":"input.firstFrame"}},{"type":"img","value":{"ref":"input.lastFrame"}},{"type":"audio","value":{"ref":"VIDEO.voice.result"}},{"type":"text","value":"Сделай переход от первого кадра ко второму под озвучку."}],"next":"VIDEO.deliver","onError":"VIDEO.generation_issue"}`},
+		"set":             {`{"assign":[{"var":"state.count","op":"increment","value":1}]}`},
+		"handoff_support": {`{"onError":"fallback"}`},
+		"component":       {`{"definition":{"name":"ask","version":1,"description":"Ask","entry":"reply","ports":["done"],"blocks":[{"id":"reply","type":"wait_message","metadata":{"next":"@done"}}]},"on":{}}`},
+		"command":         {`{"command":"/video","scope":"entry","next":"VIDEO.greeting"}`},
+		"wait_message":    {`{"priority":0,"resetAfterReceive":true,"next":"VIDEO.check"}`, `{"scope":"entry","saveAs":"request","next":"SUPPORT.reply"}`},
+		"wait_payment":    {`{"paymentId":{"ref":"VIDEO.invoice.result.paymentId"},"onSucceeded":"VIDEO.credit","onCanceled":"VIDEO.payment_issue"}`},
+		"send_message":    {`{"text":{"ref":"event.text"}}`, `{"text":"Оплатить видеопоздравление","buttons":[{"text":"Оплатить","url":{"ref":"VIDEO.invoice.result.paymentUrl"}}],"next":"VIDEO.paid"}`},
+		"set_value":       {`{"ref":"input.savedAudio","value":{"ref":"VIDEO.voice.result"},"next":"VIDEO.clip"}`},
+		"add_value":       {`{"ref":"state.generations_allowed","value":1,"next":"VIDEO.voice"}`},
+		"condition":       {`{"cases":[{"ref":"VIDEO.greeting.result.text","transform":"length","predicate":"lt","value":30,"next":"VIDEO.ask_again"}],"default":"VIDEO.invoice"}`},
+		"create_invoice":  {`{"shopId":"shop-example","secretKey":"<секретный ключ>","amount":{"value":"199.00","currency":"RUB"},"returnUrl":"https://example.org/return","description":"Видеопоздравление","next":"VIDEO.pay_link","onError":"VIDEO.payment_issue"}`},
+		"generate_audio":  {`{"model":"tts-example","input":[{"type":"text","value":"Дорогие друзья!"},{"type":"text","value":{"ref":"VIDEO.greeting.result.text"}}],"next":"VIDEO.clip","onError":"VIDEO.generation_issue"}`},
+		"generate_video":  {`{"model":"video-example","input":[{"type":"img","value":{"ref":"input.firstFrame"}},{"type":"img","value":{"ref":"input.lastFrame"}},{"type":"audio","value":{"ref":"VIDEO.voice.result"}},{"type":"text","value":"Сделай переход от первого кадра ко второму под озвучку."}],"next":"VIDEO.deliver","onError":"VIDEO.generation_issue"}`},
 	}
 	for _, entry := range manifest.BlockTypes {
 		t.Run(entry.Type, func(t *testing.T) {

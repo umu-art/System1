@@ -57,7 +57,7 @@ func TestWorkflowServices(t *testing.T) {
 	var manifest validatorapi.WorkflowManifestDto
 	call("GET", "/api/workflow-validator/workflow/block/metadata", nil, nil, 404)
 	call("GET", "/api/workflow-validator/workflow/block/manifest", nil, &manifest, 200)
-	if len(manifest.BlockTypes) != 10 {
+	if len(manifest.BlockTypes) != 13 {
 		t.Fatalf("unexpected catalog: %d types", len(manifest.BlockTypes))
 	}
 	call("POST", "/api/workflow-validator/workflow", map[string]string{"serviceId": otherServiceID}, nil, 404)

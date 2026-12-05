@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { Badge, Button, Input, JsonViewer, Label, MermaidDiagram } from '@/components/ui'
+import { ComponentExplorer } from '@/features/scenarios/ComponentExplorer'
 import { buildWorkflowMermaid } from '@/features/scenarios/mermaid-builders'
 import type { CopilotBlock, CopilotBuild, CopilotConfiguration } from '@/lib/api'
 
@@ -101,6 +102,7 @@ export function CopilotWorkflowGraph({
         <span>Блоки · {build.block_count}</span>
         <Badge variant={build.status === 'ready' ? 'analytics' : 'default'}>{statusLabels[build.status]}</Badge>
       </div>
+      <ComponentExplorer key={workflowIndex} selected={selectedBlock}>
       {blocks.length > 0 && (
         <MermaidDiagram
           code={graph.code}
@@ -109,7 +111,8 @@ export function CopilotWorkflowGraph({
           onNodeClick={(id) => setSelectedId(graph.nodeMap.get(id)?.id ?? null)}
         />
       )}
-      {selectedBlock && <JsonViewer title={selectedBlock.id} data={selectedBlock.metadata} />}
+      {selectedBlock && !selectedBlock.metadata.definition && <JsonViewer title={selectedBlock.id} data={selectedBlock.metadata} />}
+      </ComponentExplorer>
       {blocks.length > 0 && build.workflow_issues === null && build.block_issues.length === 0 && (
         <p className="text-xs text-muted">Ожидает сверки с требованиями.</p>
       )}
