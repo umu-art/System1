@@ -1,3 +1,4 @@
+import supportExample from '../../../../../docs/workflow/support.component.json'
 import type { WorkflowBlockDto } from 's1-ui-api'
 
 export interface DemoWorkflowTemplate {
@@ -52,6 +53,13 @@ export const DEMO_WORKFLOW_TEMPLATES: DemoWorkflowTemplate[] = [
         }),
       },
     ],
+  },
+  {
+    id: 'support-component',
+    name: 'Обращение в поддержку',
+    commandBadge: '/support',
+    description: 'Вложенный вопрос собирает описание обращения. Заглушка передачи ведёт в ветку ошибки.',
+    blocks: supportExample.map(b => ({ ...b, metadata: JSON.stringify(b.metadata) })),
   },
   {
     id: 'voice',
@@ -264,6 +272,12 @@ export function isRunnableFallbackBlock(block: WorkflowBlockDto): boolean {
 export function extractBlockTransitions(meta: ParsedBlockMeta | null): BlockTransition[] {
   if (!meta) return []
   const transitions: BlockTransition[] = []
+  for (const [port, target] of Object.entries(meta.on ?? {})) {
+    if (typeof target === 'string') transitions.push({ label: port, kind: 'cases', targetId: target })
+  }
+  for (const port of ['conflict', 'invalid'] as const) {
+    if (typeof meta[port] === 'string') transitions.push({ label: port, kind: 'onError', targetId: meta[port] })
+  }
 
   if (typeof meta.next === 'string' && meta.next) {
     transitions.push({ label: 'next', kind: 'next', targetId: meta.next })
@@ -274,7 +288,7 @@ export function extractBlockTransitions(meta: ParsedBlockMeta | null): BlockTran
       if (c && typeof c === 'object' && typeof (c as Record<string, unknown>).next === 'string') {
         const branch = c as Record<string, unknown>
         const targetId = branch.next as string
-        const pred = typeof branch.predicate === 'string' ? branch.predicate : `#${idx + 1}`
+        const pred = typeof branch.expr === 'string' ? branch.expr : typeof branch.predicate === 'string' ? branch.predicate : `#${idx + 1}`
         const val = branch.value !== undefined ? String(branch.value) : ''
         transitions.push({
           label: `cases[${idx + 1}] ${pred}${val ? ` ${val}` : ''}`,

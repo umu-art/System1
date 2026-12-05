@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"system1/scenario/internal/components"
+
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -19,12 +21,8 @@ const (
 	failed         = "failed"
 )
 
-type block struct {
-	Type     string          `json:"type"`
-	Metadata json.RawMessage `json:"metadata"`
-}
-
-type graph map[string]block
+type block = components.Block
+type graph = components.Graph
 
 type participant struct {
 	DialogID string
@@ -57,6 +55,7 @@ type waitRegistration struct {
 }
 
 type runState struct {
+	Frames    map[string]components.Frame               `json:"frames,omitempty"`
 	Waits     map[string]waitRegistration               `json:"waits,omitempty"`
 	Error     string                                    `json:"error,omitempty"`
 	PaymentID string                                    `json:"paymentId,omitempty"`
@@ -67,6 +66,10 @@ type runState struct {
 }
 
 type parameters struct {
+	SyntaxVersion     int
+	Expect            string
+	Assign            []assignment
+	Invalid, Conflict string
 	Scope             string
 	ResetAfterReceive *bool
 	Command           string
@@ -86,6 +89,7 @@ type parameters struct {
 }
 
 type condition struct {
+	Expr      string
 	Predicate string
 	Ref       string
 	Transform string
@@ -113,6 +117,9 @@ type storedMessage struct {
 }
 
 func (r *run) advance(eventText string) {
+	if r.Status == failed {
+		return
+	}
 	for steps := 0; r.BlockID != ""; steps++ {
 		if steps >= 128 || r.Data.Steps >= 10000 {
 			r.fail(errors.New("Execution step limit exceeded"))
@@ -220,6 +227,14 @@ func (r *run) execute(id, kind string, p parameters, eventText string) (string, 
 			return "", errors.New("Dialog messages require text")
 		}
 		r.addMessage(message)
+	case "$enter", "$return":
+		return r.component(id, kind, eventText)
+	case "set":
+		return r.changeVariables(id, p, eventText)
+	case "handoff_support":
+		err := errors.New("Передача в поддержку ещё не подключена")
+		r.Data.Results[id] = map[string]any{"error": err.Error(), "code": "handoff_unavailable"}
+		return "", err
 	case "condition":
 		return r.choose(p, eventText)
 	case "set_value", "add_value":
@@ -297,6 +312,16 @@ func (r *run) fail(err error) {
 
 func (r *run) choose(p parameters, eventText string) (string, error) {
 	for _, branch := range p.Cases {
+		if branch.Expr != "" {
+			ok, err := r.predicate(branch.Expr, eventText, nil)
+			if err != nil {
+				return "", err
+			}
+			if ok {
+				return branch.Next, nil
+			}
+			continue
+		}
 		value, err := r.read(branch.Ref, eventText)
 		if err != nil {
 			return "", err
@@ -344,6 +369,14 @@ func (r *run) read(path, eventText string) (any, error) {
 	if suffix, ok := strings.CutPrefix(path, "input."); ok {
 		return lookup(r.Variables.Input, suffix, path)
 	}
+	if scope := r.Graph[r.BlockID].Scope; scope != "" {
+		f := r.Data.Frames[scope]
+		for prefix, root := range map[string]map[string]any{"args.": f.Args, "config.": f.Config, "local.": f.Local} {
+			if suffix, ok := strings.CutPrefix(path, prefix); ok {
+				return lookup(root, suffix, path)
+			}
+		}
+	}
 	if suffix, ok := strings.CutPrefix(path, "state."); ok {
 		return lookup(r.Variables.State, suffix, path)
 	}
@@ -354,7 +387,11 @@ func (r *run) read(path, eventText string) (any, error) {
 		}
 		id := path[:index]
 		suffix := path[index+len(".result"):]
-		if value, exists := r.Data.Results[id]; exists && (suffix == "" || strings.HasPrefix(suffix, ".")) {
+		key := id
+		if scope := r.Graph[r.BlockID].Scope; scope != "" {
+			key = scope + "/" + id
+		}
+		if value, exists := r.Data.Results[key]; exists && (suffix == "" || strings.HasPrefix(suffix, ".")) {
 			return lookup(value, strings.TrimPrefix(suffix, "."), path)
 		}
 		end = index

@@ -50,6 +50,10 @@ function sanitizeEdgeLabel(raw: string, maxLen = 28): string {
 
 function formatBlockHint(block: WorkflowBlockDto, meta: ParsedBlockMeta | null): string {
   if (!meta) return block.type
+  if (meta.definition && typeof meta.definition === 'object') {
+    const d = meta.definition as Record<string, unknown>
+    if (typeof d.name === 'string') return String(d.title || d.name) + ' · v' + String(d.version)
+  }
 
   switch (block.type) {
     case 'command': {
@@ -181,7 +185,8 @@ function extractRefEdgesForBlock(
       if (typeof obj.ref === 'string') {
         refs.push(obj.ref)
       }
-      for (const child of Object.values(obj)) {
+      for (const [key, child] of Object.entries(obj)) {
+        if (key === 'definition') continue
         if (child && typeof child === 'object') {
           walk(child)
         }

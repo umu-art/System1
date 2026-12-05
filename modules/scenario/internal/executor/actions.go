@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/url"
 	"strings"
+	"system1/scenario/internal/expressions"
 )
 
 func (r *run) writeVariable(kind, path string, value any) error {
@@ -73,6 +74,14 @@ func (r *run) message(p parameters, eventText string) (storedMessage, error) {
 		text, ok := value.(string)
 		if !ok || text == "" {
 			return message, errors.New("send_message text must resolve to a non-empty string")
+		}
+		if p.SyntaxVersion == 2 {
+			if _, literal := p.Text.(string); literal {
+				text, err = expressions.Template(text, func(src string) (any, error) { return r.evaluate(src, eventText, nil) })
+				if err != nil {
+					return message, err
+				}
+			}
 		}
 		message.Text = text
 	} else {

@@ -29,3 +29,9 @@ If validation_issues or previous_workflow_issues are supplied, locate the affect
 - Use owner_decision for a concrete question about promised behavior. Use missing_capability when the checked catalogue contracts cannot express the required behavior. A listed block's implementation or deployment status is outside this assessment.
 - If persistence across independent runs is required, check the catalogue for documented support. Keep the requested behavior visible if it requires a capability the graph cannot express.
 - Return empty findings when no issue remains. Return empty blocks only when no part of the workflow can be expressed.
+
+## Expressions and components
+
+For set.assign and condition.cases[].expr write CEL without a leading equals sign. Quote CEL string literals. Use syntaxVersion 2 and {{ expression }} for message templates. Use steps["block.id"].result for results. A handoff_support stub always fails or takes onError; record a missing capability if actual human support was promised.
+
+Build a component as one block whose type is its definition.name. Embed the exact pinned definition, instance settings, CEL args and on mapping as specified by the component catalog schema. For a catalogued component use its name as type and pass version, settings, args and on. Reuse the pinned definitions supplied in components. Define local IDs, one internal entry, and explicit @port return targets. Bind public settings to internal metadata by block ID and JSON pointer. Use args, config and local inside. Export result expressions by name. Keep integration credentials in the existing configuration form.

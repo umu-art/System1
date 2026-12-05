@@ -1,3 +1,7 @@
+from copy import deepcopy
+
+from components import children, instance
+
 import json
 from pathlib import Path
 from typing import Literal
@@ -57,13 +61,14 @@ BEHAVIOR_CATALOG = [_behavior_descriptor(entry) for entry in CATALOG]
 
 
 def workflow_behavior_blocks(blocks):
-    return [
-        {**block, "metadata": {
-            name: value for name, value in block["metadata"].items()
-            if name not in INTEGRATION_FIELDS[block["type"]]
-        }}
-        for block in blocks
-    ]
+    visible = []
+    for block in blocks:
+        meta = {k: v for k, v in block["metadata"].items() if k not in INTEGRATION_FIELDS.get(block["type"], ())}
+        if instance(block):
+            d = meta["definition"]
+            meta["definition"] = {**d, "blocks": workflow_behavior_blocks(d["blocks"])}
+        visible.append({**block, "metadata": meta})
+    return visible
 
 
 def is_secret_setting(block_type, field):
@@ -180,6 +185,39 @@ def review_build(build):
     }}
 
 
+def hydrate_definition(kind, metadata, library, depth=0):
+    if depth >= 16:
+        return
+    if kind not in TYPE_SCHEMAS and "definition" not in metadata and isinstance(metadata.get("version"), int):
+        saved = library.get((kind, metadata["version"]))
+        if saved:
+            metadata.pop("version")
+            metadata["definition"] = deepcopy(saved)
+    definition = metadata.get("definition")
+    if isinstance(definition, dict) and isinstance(definition.get("blocks"), list):
+        for child in definition["blocks"]:
+            if isinstance(child, dict) and isinstance(child.get("metadata"), dict) and isinstance(child.get("type"), str):
+                hydrate_definition(child["type"], child["metadata"], library, depth + 1)
+
+
+def sanitize_component(block, depth=0):
+    if depth >= 16 or not TYPE_SCHEMAS["component"].is_valid(block["metadata"]):
+        raise ValueError("Invalid component definition")
+    definition = block["metadata"]["definition"]
+    by_id = {child["id"]: child for child in definition["blocks"]}
+    for setting in definition.get("settings", {}).values():
+        child = by_id.get(setting["block"])
+        field = setting["field"].split("/")[1]
+        if child is None or field in INTEGRATION_FIELDS.get(child["type"], ()) or field == "definition":
+            raise ValueError("Invalid exposed configuration field")
+    for child in definition["blocks"]:
+        for field in INTEGRATION_FIELDS.get(child["type"], ()):
+            if is_secret_setting(child["type"], field):
+                child["metadata"].pop(field, None)
+        if instance(child):
+            sanitize_component(child, depth + 1)
+
+
 class GeneratedBlock(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -205,7 +243,8 @@ class BuildResult(BaseModel):
     blocks: list[GeneratedBlock]
     findings: list[BuildFinding]
 
-    def decode_blocks(self):
+    def decode_blocks(self, definitions=()):
+        library = {(d["name"], d["version"]): d for d in definitions}
         blocks, issues = [], []
         for item in self.blocks:
             try:
@@ -215,13 +254,21 @@ class BuildResult(BaseModel):
             if not isinstance(metadata, dict):
                 issues.append(f"{item.id}: metadata_json must contain a JSON object.")
                 continue
+            hydrate_definition(item.type, metadata, library)
             for field in INTEGRATION_FIELDS.get(item.type, ()):
                 value = metadata.get(field)
                 if is_secret_setting(item.type, field) or value is None or (
                     isinstance(value, str) and not value.strip()
                 ):
                     metadata.pop(field, None)
-            blocks.append({"id": item.id, "type": item.type, "metadata": metadata})
+            block = {"id": item.id, "type": item.type, "metadata": metadata}
+            if instance(block):
+                try:
+                    sanitize_component(block)
+                except ValueError as error:
+                    issues.append(f"{item.id}: {error}")
+                    continue
+            blocks.append(block)
         return blocks, issues
 
     def check_findings(self, requirement_ids):
@@ -259,10 +306,13 @@ def _metadata_strings(metadata, path):
     return (value for value in values if isinstance(value, str))
 
 
-def block_issues(blocks, unconfigured_types=()):
+def block_issues(blocks, unconfigured_types=(), *, entry_id=None, ports=(), depth=0):
+    if depth > 16:
+        return ["Component nesting limit exceeded."]
     issues = []
     for block in blocks:
-        validator = TYPE_SCHEMAS.get(block["type"])
+        kind = "component" if instance(block) else block["type"]
+        validator = TYPE_SCHEMAS.get(kind)
         dto = {**block, "metadata": json.dumps(block["metadata"], ensure_ascii=False)}
         errors = list(BLOCK_SCHEMA.iter_errors(dto))
         if validator is None:
@@ -279,6 +329,25 @@ def block_issues(blocks, unconfigured_types=()):
                 if not (error.validator == "required" and not error.path and error.message in expected)
             )
         issues.extend(f"{block['id']} {error.json_path}: {error.message}" for error in errors)
+        if depth and not errors:
+            meta = block["metadata"]
+            if meta.get("resetAfterReceive") is False:
+                issues.append(f"{block['id']}: a component wait must finish on receipt")
+            if kind == "component" and set(meta["definition"]["ports"]) - meta["on"].keys():
+                issues.append(f"{block['id']}: connect each nested port to a block or return port")
+            elif kind not in ("component", "condition", "wait_payment", "handoff_support") and not meta.get("next"):
+                issues.append(f"{block['id']}: missing internal next or return port")
+        if kind == "component" and not errors:
+            meta = block["metadata"]
+            d = meta["definition"]
+            if set(meta["on"]) - set(d["ports"]) or meta.get("args", {}).keys() != d.get("inputs", {}).keys():
+                issues.append(f"{block['id']}: component arguments or ports do not match its interface")
+            try:
+                inner = children(block)
+                issues.extend(f"{block['id']}/{issue}" for issue in block_issues(
+                    inner, entry_id=d["entry"], ports=d["ports"], depth=depth + 1))
+            except ValueError as error:
+                issues.append(f"{block['id']}: {error}")
     if issues:
         return issues
 
@@ -290,7 +359,7 @@ def block_issues(blocks, unconfigured_types=()):
         if block_id in by_id:
             issues.append(f"Duplicate block ID {block_id!r}.")
         by_id[block_id] = block
-        routing = TYPE_SCHEMAS[kind].schema.get("x-s1-routing", {})
+        routing = TYPE_SCHEMAS["component" if instance(block) else kind].schema.get("x-s1-routing", {})
         if (entry := routing.get("entry")) and metadata.get(entry["field"]) == entry["value"]:
             entries.append(block_id)
         if (field := routing.get("commandField")) and (name := metadata.get(field)):
@@ -298,17 +367,24 @@ def block_issues(blocks, unconfigured_types=()):
                 issues.append(f"Duplicate command {name!r}.")
             commands[name] = block_id
 
+    if entry_id is not None:
+        if entries:
+            issues.append("An inner component cannot have an external entry")
+        entries = [entry_id]
     if len(entries) != 1:
         issues.append("The selected workflow needs exactly one explicit entry block.")
     links = {}
     for block_id, block in by_id.items():
         metadata = block["metadata"]
-        routing = TYPE_SCHEMAS[block["type"]].schema.get("x-s1-routing", {})
+        routing = TYPE_SCHEMAS["component" if instance(block) else block["type"]].schema.get("x-s1-routing", {})
         targets = {
             value
             for path in GRAPH_ROUTING["targetPaths"] + routing.get("targetPaths", [])
             for value in _metadata_strings(metadata, path)
         }
+        if instance(block):
+            targets.update(metadata["on"].values())
+        targets -= {"@" + port for port in ports}
         for path in GRAPH_ROUTING["commandTargetPaths"] + routing.get("commandTargetPaths", []):
             for command in _metadata_strings(metadata, path):
                 if command not in commands:

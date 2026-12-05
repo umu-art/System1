@@ -156,7 +156,7 @@ func insertRun(ctx context.Context, tx pgx.Tx, current *run, serviceID string, o
 	return true, enqueueReplies(ctx, tx, current, 0)
 }
 
-const workflowSnapshot = `COALESCE((
+const workflowSnapshot = `COALESCE(w.compiled_graph, (
 	SELECT jsonb_object_agg(b.id, jsonb_build_object('type', b.type, 'metadata', b.metadata))
 	FROM workflow_validator.blocks b WHERE b.workflow_id = w.id
 ), '{}'::jsonb)`

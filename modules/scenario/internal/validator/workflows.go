@@ -101,7 +101,7 @@ func (h *handler) PublishWorkflowGraph(c echo.Context) error {
 		if _, err := tx.Exec(ctx, "DELETE FROM workflow_validator.blocks WHERE workflow_id = $1", workflowID); err != nil {
 			return err
 		}
-		return writeBlocks(ctx, tx, workflowID, serviceID, body.Blocks, nil)
+		return h.writeBlocks(ctx, tx, workflowID, serviceID, body.Blocks, nil)
 	})
 	if err != nil {
 		return blockResponse(c, err, http.StatusOK)

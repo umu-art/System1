@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: Workflow Blocks Api
-  description: Каталог десяти типов System1. Каждая запись содержит самостоятельную JSON Schema Draft 2020-12 для параметров объекта metadata.
+  description: Каталог типов System1. Каждая запись содержит самостоятельную JSON Schema Draft 2020-12 для параметров объекта metadata.
   version: 1.0.0
 
 components:
@@ -22,7 +22,7 @@ components:
           description: Строковый идентификатор, уникальный в пределах воркфлоу. Регистр имеет значение.
         type:
           type: string
-          description: Тип блока из каталога.
+          description: Тип блока из каталога либо имя компонента сервиса. Для ранее опубликованного компонента metadata может содержать version, settings, args и on без definition.
           minLength: 1
           example: send_message
         metadata:
@@ -38,12 +38,14 @@ components:
           - onSucceeded
           - onCanceled
           - cases.*.next
+          - conflict
+          - invalid
         commandTargetPaths:
           - buttons.*.command
 
   examples:
     workflow-block-catalog-example:
-      summary: Десять типов блоков System1
+      summary: Типы блоков System1
       value:
         blockTypes:
           - type: command
@@ -137,7 +139,7 @@ components:
                   },
                   "readPath": {
                     "type": "string",
-                    "pattern": "^(?:event\\.text|(?:input|state)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
+                    "pattern": "^(?:event\\.text|(?:input|state|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
                     "description": "Путь в input или state, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
                   },
                   "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."}
@@ -152,6 +154,7 @@ components:
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
                 "properties": {
+                  "syntaxVersion": {"type":"integer","enum":[1,2],"default":2, "description": "Version 2 evaluates {{ CEL }} in text."},
                   "text": {
                     "description": "Текст сообщения или ссылка на строку. Передайте text либо media.",
                     "type": ["string", "object"],
@@ -184,7 +187,7 @@ components:
                   },
                   "readPath": {
                     "type": "string",
-                    "pattern": "^(?:event\\.text|(?:input|state)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
+                    "pattern": "^(?:event\\.text|(?:input|state|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
                     "description": "Путь в input или state, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
                   },
                   "button": {
@@ -256,7 +259,7 @@ components:
                   "writePath": {"type": "string", "pattern": "^(?:input|state)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*$"},
                   "readPath": {
                     "type": "string",
-                    "pattern": "^(?:event\\.text|(?:input|state)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
+                    "pattern": "^(?:event\\.text|(?:input|state|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
                     "description": "Путь в input или state, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
                   },
                   "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."}
@@ -288,7 +291,7 @@ components:
                   },
                   "readPath": {
                     "type": "string",
-                    "pattern": "^(?:event\\.text|(?:input|state)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
+                    "pattern": "^(?:event\\.text|(?:input|state|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
                     "description": "Путь в input или state, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
                   },
                   "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."}
@@ -313,7 +316,7 @@ components:
                 },
                 "required": ["cases", "default"],
                 "$defs": {
-                  "branch": {
+                  "branch": {"oneOf": [{
                     "type": "object",
                     "properties": {
                       "predicate": {"$ref": "#/$defs/predicate"},
@@ -349,10 +352,10 @@ components:
                         }
                       }
                     ]
-                  },
+                  }, {"type":"object","properties":{"expr":{"type":"string","minLength":1},"next":{"$ref":"#/$defs/blockId"}},"required":["expr","next"],"additionalProperties":false}]},
                   "readPath": {
                     "type": "string",
-                    "pattern": "^(?:event\\.text|(?:input|state)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
+                    "pattern": "^(?:event\\.text|(?:input|state|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
                     "description": "Путь в input или state, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
                   },
                   "scalar": {
@@ -458,7 +461,7 @@ components:
                   },
                   "readPath": {
                     "type": "string",
-                    "pattern": "^(?:event\\.text|(?:input|state)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
+                    "pattern": "^(?:event\\.text|(?:input|state|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
                     "description": "Путь в input или state, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
                   },
                   "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."}
@@ -503,7 +506,7 @@ components:
                   },
                   "readPath": {
                     "type": "string",
-                    "pattern": "^(?:event\\.text|(?:input|state)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
+                    "pattern": "^(?:event\\.text|(?:input|state|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
                     "description": "Путь в input или state, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
                   },
                   "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."},
@@ -535,4 +538,395 @@ components:
                     "enum": ["text", "audio", "video", "img"]
                   }
                 }
+              }
+
+          - type: set
+            description: >-
+              Атомарная последовательность изменений. Строковые value, expect, when, match и update — CEL без префикса. Строковый литерал CEL заключается в кавычки.
+            schema: |-
+              {
+                "type": "object",
+                "properties": {
+                  "expect": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "assign": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 256,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "var": {
+                          "type": "string",
+                          "pattern": "^(input|state|local)\\.[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$"
+                        },
+                        "op": {
+                          "enum": [
+                            "set",
+                            "unset",
+                            "set_if_empty",
+                            "increment",
+                            "decrement",
+                            "toggle",
+                            "append",
+                            "prepend",
+                            "remove_where",
+                            "update_where",
+                            "upsert_by",
+                            "clear",
+                            "merge"
+                          ]
+                        },
+                        "value": {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean",
+                            "null"
+                          ]
+                        },
+                        "when": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "match": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "key": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "update": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "min": {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean",
+                            "null"
+                          ]
+                        },
+                        "max": {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean",
+                            "null"
+                          ]
+                        },
+                        "max_items": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      },
+                      "required": [
+                        "var",
+                        "op"
+                      ],
+                      "additionalProperties": false,
+                      "allOf": [
+                        {
+                          "if": {
+                            "properties": {
+                              "op": {
+                                "enum": [
+                                  "set",
+                                  "set_if_empty",
+                                  "increment",
+                                  "decrement",
+                                  "append",
+                                  "prepend",
+                                  "merge",
+                                  "upsert_by"
+                                ]
+                              }
+                            }
+                          },
+                          "then": {
+                            "required": [
+                              "value"
+                            ]
+                          }
+                        },
+                        {
+                          "if": {
+                            "properties": {
+                              "op": {
+                                "enum": [
+                                  "update_where",
+                                  "remove_where"
+                                ]
+                              }
+                            }
+                          },
+                          "then": {
+                            "required": [
+                              "match"
+                            ]
+                          }
+                        },
+                        {
+                          "if": {
+                            "properties": {
+                              "op": {
+                                "enum": [
+                                  "update_where"
+                                ]
+                              }
+                            }
+                          },
+                          "then": {
+                            "required": [
+                              "update"
+                            ]
+                          }
+                        },
+                        {
+                          "if": {
+                            "properties": {
+                              "op": {
+                                "enum": [
+                                  "upsert_by"
+                                ]
+                              }
+                            }
+                          },
+                          "then": {
+                            "required": [
+                              "key"
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "next": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "conflict": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "invalid": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "assign"
+                ],
+                "additionalProperties": false,
+                "$schema": "https://json-schema.org/draft/2020-12/schema"
+              }
+
+          - type: handoff_support
+            description: >-
+              Заглушка передачи обращения в поддержку. Выполнение переходит в onError либо завершается ошибкой.
+            schema: |-
+              {
+                "type": "object",
+                "properties": {
+                  "description": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "onError": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "next": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [],
+                "additionalProperties": false,
+                "$schema": "https://json-schema.org/draft/2020-12/schema"
+              }
+
+          - type: component
+            description: >-
+              Версионированный компонент. Переход @port внутри графа возвращает результат родителю. settings привязаны к полям, args содержат выражения CEL, on связывает порты.
+            schema: |-
+              {
+                "type": "object",
+                "properties": {
+                  "definition": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "version": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "description": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "entry": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "settings": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "block": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "field": {
+                              "type": "string",
+                              "pattern": "^/"
+                            },
+                            "default": {}
+                          },
+                          "required": [
+                            "block",
+                            "field"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "inputs": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "enum": [
+                            "string",
+                            "number",
+                            "bool",
+                            "list",
+                            "object",
+                            "any"
+                          ]
+                        }
+                      },
+                      "outputs": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "oneOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "object",
+                              "required": [
+                                "type",
+                                "from"
+                              ],
+                              "properties": {
+                                "type": {
+                                  "enum": [
+                                    "string",
+                                    "number",
+                                    "bool",
+                                    "list",
+                                    "object",
+                                    "any"
+                                  ]
+                                },
+                                "from": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          ]
+                        }
+                      },
+                      "ports": {
+                        "type": "array",
+                        "uniqueItems": true,
+                        "minItems": 1,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "blocks": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "type": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "metadata": {
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "type",
+                            "metadata"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "version",
+                      "description",
+                      "entry",
+                      "blocks",
+                      "ports"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "settings": {
+                    "type": "object",
+                    "additionalProperties": {}
+                  },
+                  "args": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                      ]
+                    }
+                  },
+                  "on": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                "required": [
+                  "definition",
+                  "on"
+                ],
+                "additionalProperties": false,
+                "$schema": "https://json-schema.org/draft/2020-12/schema"
               }

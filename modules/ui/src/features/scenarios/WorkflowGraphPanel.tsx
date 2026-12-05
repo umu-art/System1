@@ -40,6 +40,7 @@ import {
   type BlockTransition,
   type ParsedBlockMeta,
 } from './demo-workflows'
+import { ComponentExplorer } from './ComponentExplorer'
 import { buildWorkflowMermaid } from './mermaid-builders'
 
 const BLOCK_TYPE_VARIANT: Record<string, BadgeProps['variant']> = {
@@ -529,7 +530,7 @@ export function WorkflowGraphPanel({
             }
           />
         ) : (
-          <div className="space-y-4">
+          <ComponentExplorer key={workflow.workflowId} selected={selectedBlock && selectedMeta?.parsed ? { ...selectedBlock, metadata: selectedMeta.parsed } : null}>
             <MermaidDiagram
               title="Граф переходов"
               code={mermaid.code}
@@ -666,7 +667,7 @@ export function WorkflowGraphPanel({
                 )}
               </div>
             )}
-          </div>
+          </ComponentExplorer>
         )}
       </div>
 

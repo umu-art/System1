@@ -66,8 +66,33 @@ class Session:
     def __init__(self, context: ServiceContext | None = None):
         self.id = uuid4()
         self.context = context
-        self.agent = Agent(respond)
+        self.agent = Agent(respond, self.published_components)
         self.lock = Lock()
+
+    def published_components(self):
+        url = os.getenv("WORKFLOW_VALIDATOR_URL", "").rstrip("/")
+        if not self.context or not url:
+            return []
+        try:
+            response = httpx.get(url + "/api/workflow-validator/workflow/block/manifest",
+                                 params=self.context.model_dump(mode="json"), timeout=5)
+            response.raise_for_status()
+            definitions = [json.loads(raw) for raw in response.json().get("components", [])]
+        except (httpx.HTTPError, ValueError):
+            return []
+        # Only offer definitions that are safe to send verbatim to the builder.
+        from copy import deepcopy
+        from workflow_blocks import sanitize_component
+        usable = []
+        for definition in definitions:
+            clone = deepcopy(definition)
+            try:
+                sanitize_component({"type": clone["name"], "metadata": {"definition": clone, "on": {}}})
+            except (ValueError, KeyError):
+                continue
+            if definition == clone:
+                usable.append(definition)
+        return usable
 
     def snapshot(self):
         builds = [

@@ -1,0 +1,129 @@
+[
+  {
+    "id": "start",
+    "type": "command",
+    "metadata": {
+      "scope": "entry",
+      "command": "/support",
+      "next": "intake"
+    }
+  },
+  {
+    "id": "intake",
+    "type": "support_intake",
+    "metadata": {
+      "definition": {
+        "name": "support_intake",
+        "title": "Принять обращение",
+        "version": 1,
+        "description": "Собирает описание для поддержки.",
+        "entry": "ask_issue",
+        "ports": [
+          "submitted"
+        ],
+        "settings": {
+          "question": {
+            "title": "Вопрос клиенту",
+            "block": "ask_issue",
+            "field": "/settings/question",
+            "default": "Опишите проблему"
+          }
+        },
+        "outputs": {
+          "issue": {
+            "type": "string",
+            "from": "steps.ask_issue.result.answer"
+          }
+        },
+        "blocks": [
+          {
+            "id": "ask_issue",
+            "type": "ask",
+            "metadata": {
+              "definition": {
+                "name": "ask",
+                "title": "Задать вопрос",
+                "version": 1,
+                "description": "Отправляет вопрос и возвращает ответ клиента.",
+                "entry": "prompt",
+                "ports": [
+                  "answered"
+                ],
+                "outputs": {
+                  "answer": {
+                    "type": "string",
+                    "from": "steps.reply.result.text"
+                  }
+                },
+                "settings": {
+                  "question": {
+                    "title": "Текст вопроса",
+                    "block": "prompt",
+                    "field": "/text",
+                    "default": "Что случилось?"
+                  }
+                },
+                "blocks": [
+                  {
+                    "id": "prompt",
+                    "type": "send_message",
+                    "metadata": {
+                      "next": "reply"
+                    }
+                  },
+                  {
+                    "id": "reply",
+                    "type": "wait_message",
+                    "metadata": {
+                      "scope": "run",
+                      "next": "@answered"
+                    }
+                  }
+                ]
+              },
+              "settings": {},
+              "on": {
+                "answered": "@submitted"
+              }
+            }
+          }
+        ]
+      },
+      "settings": {
+        "question": "Что произошло с заказом?"
+      },
+      "on": {
+        "submitted": "save"
+      }
+    }
+  },
+  {
+    "id": "save",
+    "type": "set",
+    "metadata": {
+      "assign": [
+        {
+          "var": "state.issue",
+          "op": "set",
+          "value": "steps.intake.result.issue"
+        }
+      ],
+      "next": "transfer"
+    }
+  },
+  {
+    "id": "transfer",
+    "type": "handoff_support",
+    "metadata": {
+      "description": "{{ state.issue }}",
+      "onError": "unavailable"
+    }
+  },
+  {
+    "id": "unavailable",
+    "type": "send_message",
+    "metadata": {
+      "text": "Передача в поддержку пока недоступна."
+    }
+  }
+]

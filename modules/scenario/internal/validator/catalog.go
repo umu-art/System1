@@ -10,6 +10,9 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"s1_workflow_validator_api/models"
+
+	"system1/scenario/internal/components"
+	"system1/scenario/internal/expressions"
 )
 
 type Catalog struct {
@@ -75,7 +78,19 @@ func LoadCatalog(path string) (*Catalog, error) {
 }
 
 func (c *Catalog) validate(block models.WorkflowBlockDto) error {
+	_, err := components.Expand(components.Graph{block.Id: {Type: block.Type, Metadata: json.RawMessage(block.Metadata)}}, c.validateNode)
+	return err
+}
+
+func (c *Catalog) validateNode(id string, node components.Block) error {
+	block := models.WorkflowBlockDto{Id: id, Type: node.Type, Metadata: string(node.Metadata)}
 	schema, ok := c.schemas[block.Type]
+	if ok && node.Type != "component" && components.IsInstance(node.Type, node.Metadata) {
+		return fmt.Errorf("reserved component name %q", node.Type)
+	}
+	if !ok && components.IsInstance(node.Type, node.Metadata) {
+		schema, ok = c.schemas["component"]
+	}
 	switch {
 	case block.Id == "":
 		return fmt.Errorf("block id is required")
@@ -89,24 +104,67 @@ func (c *Catalog) validate(block models.WorkflowBlockDto) error {
 	if err := schema.Validate(metadata); err != nil {
 		return fmt.Errorf("block %q metadata: %w", block.Id, err)
 	}
-	return nil
+	var meta map[string]any
+	if err := json.Unmarshal(node.Metadata, &meta); err != nil {
+		return err
+	}
+	if components.IsInstance(node.Type, node.Metadata) {
+		var i components.Instance
+		if err := json.Unmarshal(node.Metadata, &i); err != nil {
+			return err
+		}
+		if _, reserved := c.schemas[i.Definition.Name]; reserved {
+			return fmt.Errorf("reserved component name %q", i.Definition.Name)
+		}
+		for key, binding := range i.Definition.Settings {
+			for _, inner := range i.Definition.Blocks {
+				if inner.ID != binding.Block {
+					continue
+				}
+				kind := inner.Type
+				if components.IsInstance(kind, components.Encode(inner.Metadata)) {
+					kind = "component"
+				}
+				schema := c.schemas[kind]
+				if schema == nil {
+					return fmt.Errorf("unknown internal type %s", kind)
+				}
+				parts := strings.Split(strings.TrimPrefix(binding.Field, "/"), "/")
+				for _, part := range parts {
+					part = strings.ReplaceAll(strings.ReplaceAll(part, "~1", "/"), "~0", "~")
+					for schema != nil && schema.Ref != nil {
+						schema = schema.Ref
+					}
+					if schema == nil {
+						break
+					}
+					if schema.Items2020 != nil {
+						schema = schema.Items2020
+						continue
+					}
+					child := schema.Properties[part]
+					if child == nil {
+						if dynamic, ok := schema.AdditionalProperties.(*jsonschema.Schema); ok {
+							child = dynamic
+						}
+					}
+					schema = child
+				}
+				if schema == nil || schema.WriteOnly {
+					return fmt.Errorf("setting %s has no public target %s", key, binding.Field)
+				}
+			}
+		}
+	}
+	return expressions.Validate(node.Type, meta)
 }
 
 func transitions(metadata string) ([]string, error) {
-	var fields struct {
-		Next        string
-		OnError     string
-		Default     string
-		OnSucceeded string
-		OnCanceled  string
-		Cases       []struct{ Next string }
-	}
+	var fields map[string]any
 	if err := json.Unmarshal([]byte(metadata), &fields); err != nil {
 		return nil, err
 	}
-	targets := []string{fields.Next, fields.OnError, fields.Default, fields.OnSucceeded, fields.OnCanceled}
-	for _, candidate := range fields.Cases {
-		targets = append(targets, candidate.Next)
-	}
-	return targets, nil
+	var targets []string
+	err := components.VisitTargets(fields, func(v string) (string, error) { targets = append(targets, v); return v, nil })
+	return targets, err
 }

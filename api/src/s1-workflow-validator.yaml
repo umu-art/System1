@@ -357,6 +357,20 @@ paths:
       description: >-
         Каждая запись содержит имя типа, его назначение и JSON Schema Draft 2020-12 для объекта metadata.
         Схема задаёт поля, их ограничения, обязательные параметры и примеры.
+        При передаче serviceId манифест включает опубликованные версии компонентов этого сервиса.
+      parameters:
+        - name: serviceId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: userId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
       responses:
         '200':
           description: Поддерживаемые типы и схемы их параметров.
@@ -393,6 +407,12 @@ components:
       required:
         - blockTypes
       properties:
+        components:
+          type: array
+          description: Определения компонентов в формате JSON. Версия фиксируется при публикации графа.
+          items:
+            type: string
+            contentMediaType: application/json
         blockTypes:
           type: array
           items:

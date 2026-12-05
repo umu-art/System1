@@ -1,6 +1,6 @@
 import { renderMermaidSVG } from 'beautiful-mermaid'
 import { Check, Code2, Copy, Maximize2, ZoomIn, ZoomOut } from 'lucide-react'
-import { useMemo, useState, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
 export type MermaidDirection = 'TD' | 'LR'
@@ -68,6 +68,16 @@ export function MermaidDiagram({
       // ignore clipboard errors
     }
   }
+
+  const viewport = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!onNodeClick) return
+    for (const node of viewport.current?.querySelectorAll('g.node[data-id]') ?? []) {
+      node.setAttribute('tabindex', '0')
+      node.setAttribute('role', 'button')
+      node.setAttribute('aria-label', node.textContent ?? '')
+    }
+  }, [svg, showCode, onNodeClick])
 
   const handleSvgClick = (e: MouseEvent<HTMLDivElement>) => {
     if (!onNodeClick) return
@@ -203,7 +213,13 @@ export function MermaidDiagram({
         </div>
       ) : (
         <div
+          ref={viewport}
           onClick={handleSvgClick}
+          onKeyDown={event => {
+            if (!onNodeClick || (event.key !== 'Enter' && event.key !== ' ')) return
+            const id = (event.target as Element).closest('g.node')?.getAttribute('data-id')
+            if (id) { event.preventDefault(); onNodeClick(id) }
+          }}
           className={cn(
             'bg-dot-grid relative overflow-auto p-3',
             minHeightClass,
