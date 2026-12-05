@@ -12,13 +12,11 @@ import httpx
 from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
-from components import extract, instance
 from workflow_blocks import (
     BEHAVIOR_CATALOG,
     BuildResult,
     CATALOG,
     CONFIGURATION_FIELDS,
-    TYPE_SCHEMAS,
     review_build,
     update_build_settings,
     workflow_behavior_blocks,
@@ -77,22 +75,6 @@ class WorkflowIndexRequest(Record):
     workflow_index: int = Field(ge=0)
 
 
-class PublicSetting(Record):
-    name: Text
-    title: Text
-    block: Text
-    field: Text
-
-
-class ExtractComponent(WorkflowIndexRequest):
-    name: Text
-    description: Text
-    instance_id: Text
-    version: int = Field(ge=1)
-    block_ids: list[Text] = Field(min_length=1)
-    settings: list[PublicSetting]
-
-
 class ValidationRequest(Record):
     pass
 
@@ -123,8 +105,6 @@ TOOLS = {
     "ask_owner": (Question, "Show one question to the owner and wait for their answer."),
     "save_specification": (Specification, "Save the complete PRD and workflow map and return its revision."),
     "validate_specification": (ValidationRequest, "Review the saved PRD requirements and workflow cards against the dialogue before graph construction. Takes no arguments. Return corrections to the saved specification and questions for the owner."),
-    "get_workflow_graph": (WorkflowIndexRequest, "Read the current authored graph with block IDs, behaviour fields and component interfaces."),
-    "extract_component": (ExtractComponent, "Group selected blocks in an existing build and expose selected metadata fields by JSON pointer."),
     "build_workflow_blocks": (WorkflowIndexRequest, "Build or revise one graph from the validated specification by workflow index."),
     "validate_workflow_blocks": (WorkflowIndexRequest, "Review one saved block graph against its linked requirements by workflow index."),
 }
@@ -258,8 +238,7 @@ class Timeweb:
 
 
 class Agent:
-    def __init__(self, respond, published_components=None):
-        self.published_components = published_components
+    def __init__(self, respond):
         self.respond = respond
         self.history = []
         self.dialog = []
@@ -331,13 +310,6 @@ class Agent:
                 result = self.save_specification(arguments)
             elif name == "validate_specification":
                 result = self.validate_specification()
-            elif name == "get_workflow_graph":
-                if not self.specification or arguments.workflow_index >= len(self.specification.workflows):
-                    raise ValueError("Unknown workflow index")
-                build = self.workflow_builds.get(self.workflow_key(self.specification.workflows[arguments.workflow_index]))
-                result = {"blocks": workflow_behavior_blocks(build["blocks"])} if build else {"blocks": []}
-            elif name == "extract_component":
-                result = self.extract_component(arguments)
             elif name == "build_workflow_blocks":
                 result = self.build_workflow_blocks(arguments.workflow_index)
             elif name == "validate_workflow_blocks":
@@ -417,40 +389,6 @@ class Agent:
             ensure_ascii=False, sort_keys=True,
         )
 
-    def component_library(self):
-        published = self.published_components() if self.published_components else []
-        library = {(d["name"], d["version"]): d for d in published}
-
-        def collect(blocks):
-            for block in blocks:
-                if instance(block):
-                    definition = block["metadata"]["definition"]
-                    library[(definition["name"], definition["version"])] = definition
-                    collect(definition["blocks"])
-        for build in self.workflow_builds.values():
-            if not build["summary"]["block_issues"]:
-                collect(build["blocks"])
-        return list(library.values())
-
-    def extract_component(self, request):
-        if not self.specification or request.workflow_index >= len(self.specification.workflows):
-            raise ValueError("Unknown workflow index")
-        key = self.workflow_key(self.specification.workflows[request.workflow_index])
-        build = self.workflow_builds.get(key)
-        if not build or build["summary"]["block_issues"]:
-            raise ValueError("Build a valid graph before extracting a component")
-        if request.name in TYPE_SCHEMAS or any(d["name"] == request.name and d["version"] == request.version
-                                                for d in self.component_library()):
-            raise ValueError("Choose an unused component name/version")
-        if set(request.block_ids) & build["configuration"]:
-            raise ValueError("Resolve integration settings outside the selected group")
-        blocks = extract(build["blocks"], request)
-        candidate = review_build({**build, "id": str(uuid4()), "blocks": blocks, "workflow_issues": None})
-        if issues := candidate["summary"]["block_issues"]:
-            raise ValueError("; ".join(issues))
-        self.workflow_builds = {**self.workflow_builds, key: candidate}
-        return candidate["summary"]
-
     def build_workflow_blocks(self, workflow_index):
         if not self.ready:
             raise ValueError("Validate the current specification and resolve its findings before building blocks.")
@@ -481,7 +419,6 @@ class Agent:
             "workflow": workflow.model_dump(),
             "requirements": self.workflow_requirements(workflow),
             "catalog": CATALOG,
-            "components": self.component_library(),
         }
         candidate = self.generate_workflow_blocks(workflow, context)
         issues = candidate["summary"]["block_issues"]
@@ -534,7 +471,7 @@ class Agent:
             blocks, findings = [], []
             source_issues = ["The builder returned invalid structured output. Return blocks and findings matching the output schema."]
         else:
-            blocks, decode_issues = build.decode_blocks(context.get("components", []))
+            blocks, decode_issues = build.decode_blocks()
             findings, finding_issues = build.check_findings(workflow.requirement_ids)
             source_issues = decode_issues + finding_issues
         requested_types = {

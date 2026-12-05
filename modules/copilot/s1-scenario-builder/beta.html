@@ -283,9 +283,6 @@
       }
       connect(node, meta.onCanceled, "Отменено", "error");
       connect(node, meta.onError, "Ошибка", "error");
-      connect(node, meta.conflict, "Конфликт", "choice");
-      connect(node, meta.invalid, "Некорректное значение", "error");
-      for (const [port, target] of Object.entries(meta.on ?? {})) connect(node, target, port, "flow");
     }
 
     const source = ["flowchart TD", "classDef missing fill:#fff4f0,stroke:#9b4838,stroke-dasharray:4 3"];
@@ -303,7 +300,7 @@
     return {nodes, source: source.join("\n")};
   }
 
-  function renderWorkflowGraph(blocks, label, expanded = false, path = []) {
+  function renderWorkflowGraph(blocks, label, expanded = false) {
     const {nodes, source} = mermaidDiagram(blocks);
     const container = text("div", "", "workflow-graph");
     if (!expanded) {
@@ -364,32 +361,7 @@
               for (const edge of node.edges) list.append(text("li", edge.label + " → " + edge.to.block.id));
               info.append(list);
             }
-            const meta = node.block.metadata;
-            const definition = meta?.definition;
-            if (definition && Array.isArray(definition.blocks)) {
-              info.append(text("p", definition.description));
-              const open = text("button", "Открыть компонент");
-              open.type = "button";
-              open.onclick = () => {
-                const inner = structuredClone(definition.blocks);
-                for (const [name, binding] of Object.entries(definition.settings ?? {})) {
-                  const keys = binding.field.slice(1).split("/").map(k => k.replace(/~1/g, "/").replace(/~0/g, "~"));
-                  if (keys.some(k => ["__proto__", "prototype", "constructor"].includes(k))) continue;
-                  let parent = inner.find(b => b.id === binding.block)?.metadata;
-                  for (const k of keys.slice(0, -1)) parent = parent?.[k];
-                  if (parent && typeof parent === "object") parent[keys.at(-1)] =
-                    Object.hasOwn(meta.settings ?? {}, name) ? meta.settings[name] : binding.default;
-                }
-                for (const port of definition.ports) inner.push({id: "@" + port, type: "return", metadata: {}});
-                const restore = [...container.childNodes];
-                const back = text("button", "← " + (path.at(-1) ?? "Воркфлоу"));
-                back.type = "button";
-                back.onclick = () => { container.replaceChildren(...restore); open.focus(); };
-                container.replaceChildren(back, text("strong", [...path, node.block.id].join(" / ")),
-                  renderWorkflowGraph(inner, definition.title ?? definition.name, true, [...path, node.block.id]));
-              };
-              info.append(open);
-            } else if (!node.missing) info.append(text("pre", JSON.stringify(meta, null, 2)));
+            if (!node.missing) info.append(text("pre", JSON.stringify(node.block.metadata, null, 2)));
           }
           element.addEventListener("click", select);
           element.addEventListener("keydown", event => {
