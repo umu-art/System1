@@ -1,0 +1,564 @@
+openapi: 3.1.0
+
+info:
+  title: Files Api
+  description: Контракт файлового сервиса s1-files. Сервис хранит файлы диалогов и общие файлы сервисов, другие сервисы загружают и получают файлы через этот API.
+  version: 1.0.0
+
+paths:
+  # ---------- Файлы ----------
+  /api/files/file/import:
+    post:
+      tags:
+        - file
+      operationId: importFile
+      summary: Загрузить файл диалога по ссылке
+      description: Скачивает файл по ссылке и сохраняет его как файл диалога.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportFileRequest'
+      responses:
+        '201':
+          description: Файл сохранён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileDto'
+        '400':
+          description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '422':
+          description: Диалога нет в этом сервисе или источник ответил ошибкой 4xx. Повторять не нужно.
+        '502':
+          description: Источник недоступен, не ответил вовремя или ответил ошибкой 5xx. Можно повторить позже.
+
+  /api/files/file/upload:
+    post:
+      tags:
+        - file
+      operationId: uploadFile
+      summary: Загрузить файл диалога
+      description: Принимает содержимое файла в теле запроса и сохраняет его как файл диалога. MIME-тип файла берётся из заголовка Content-Type.
+      parameters:
+        - name: serviceId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+            description: Сервис, которому принадлежит диалог.
+        - name: dialogId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+            description: Диалог, к которому относится файл.
+        - name: kind
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/FileKind'
+        - name: name
+          in: query
+          required: false
+          schema:
+            type: string
+            description: Имя файла.
+            example: photo.jpg
+      requestBody:
+        required: true
+        content:
+          '*/*':
+            schema:
+              type: string
+              format: binary
+      responses:
+        '201':
+          description: Файл сохранён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileDto'
+        '400':
+          description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '422':
+          description: Диалога нет в этом сервисе.
+
+  /api/files/file:
+    get:
+      tags:
+        - file
+      operationId: getFile
+      summary: Получить файл
+      description: Возвращает данные файла диалога или общего файла сервиса без содержимого.
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+            description: Идентификатор файла.
+        - name: serviceId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+            description: Сервис, которому принадлежит файл.
+      responses:
+        '200':
+          description: Файл
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileDto'
+        '400':
+          description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '404':
+          description: Файла нет в этом сервисе
+    delete:
+      tags:
+        - file
+      operationId: deleteFile
+      summary: Удалить файл
+      description: Удаляет файл диалога или общий файл сервиса вместе с содержимым.
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+            description: Идентификатор файла.
+        - name: serviceId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+            description: Сервис, которому принадлежит файл.
+      responses:
+        '204':
+          description: Файл удалён
+        '400':
+          description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '404':
+          description: Файла нет в этом сервисе
+
+  /api/files/file/content:
+    get:
+      tags:
+        - file
+      operationId: getFileContent
+      summary: Получить содержимое файла
+      description: Отдаёт содержимое файла в теле ответа. Заголовок Content-Type равен MIME-типу файла.
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+            description: Идентификатор файла.
+        - name: serviceId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+            description: Сервис, которому принадлежит файл.
+      responses:
+        '200':
+          description: Содержимое файла
+          content:
+            '*/*':
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '404':
+          description: Файла нет в этом сервисе
+
+  /api/files/file/list:
+    get:
+      tags:
+        - file
+      operationId: listFiles
+      summary: Получить файлы
+      description: Возвращает файлы диалогов или общие файлы сервисов постранично, новые первыми.
+      parameters:
+        - name: scope
+          in: query
+          required: true
+          description: Какие файлы вернуть.
+          schema:
+            $ref: '#/components/schemas/FileScope'
+        - name: serviceId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+            description: Показать только файлы этого сервиса.
+        - name: kind
+          in: query
+          required: false
+          description: Показать только файлы этого вида.
+          schema:
+            $ref: '#/components/schemas/FileKind'
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            description: Номер страницы, начиная с 0.
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          required: false
+          schema:
+            type: integer
+            description: Количество записей на странице.
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Страница файлов
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FilePageDto'
+        '400':
+          description: Запрос не прошёл проверку, в сообщении указано, что не так
+
+  # ---------- Файлы диалогов ----------
+  /api/files/dialog-file/list:
+    get:
+      tags:
+        - dialog-file
+      operationId: listDialogFiles
+      summary: Получить файлы диалога
+      description: Возвращает файлы одного диалога постранично, новые первыми.
+      parameters:
+        - name: serviceId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+            description: Сервис, которому принадлежит диалог.
+        - name: dialogId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+            description: Идентификатор диалога.
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            description: Номер страницы, начиная с 0.
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          required: false
+          schema:
+            type: integer
+            description: Количество записей на странице.
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Страница файлов диалога
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FilePageDto'
+        '400':
+          description: Запрос не прошёл проверку, в сообщении указано, что не так
+
+  # ---------- Общие файлы сервиса ----------
+  /api/files/service-file/import:
+    post:
+      tags:
+        - service-file
+      operationId: importServiceFile
+      summary: Загрузить общий файл сервиса по ссылке
+      description: Скачивает файл по ссылке и сохраняет его как общий файл сервиса.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportServiceFileRequest'
+      responses:
+        '201':
+          description: Файл сохранён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileDto'
+        '400':
+          description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '422':
+          description: Сервиса нет или источник ответил ошибкой 4xx. Повторять не нужно.
+        '502':
+          description: Источник недоступен, не ответил вовремя или ответил ошибкой 5xx. Можно повторить позже.
+
+  /api/files/service-file/upload:
+    post:
+      tags:
+        - service-file
+      operationId: uploadServiceFile
+      summary: Загрузить общий файл сервиса
+      description: Принимает содержимое файла в теле запроса и сохраняет его как общий файл сервиса. MIME-тип файла берётся из заголовка Content-Type.
+      parameters:
+        - name: serviceId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+            description: Сервис, которому принадлежит файл.
+        - name: kind
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/FileKind'
+        - name: name
+          in: query
+          required: false
+          schema:
+            type: string
+            description: Имя файла.
+            example: logo.png
+      requestBody:
+        required: true
+        content:
+          '*/*':
+            schema:
+              type: string
+              format: binary
+      responses:
+        '201':
+          description: Файл сохранён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileDto'
+        '400':
+          description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '422':
+          description: Сервиса нет.
+
+  /api/files/service-file/list:
+    get:
+      tags:
+        - service-file
+      operationId: listServiceFiles
+      summary: Получить общие файлы сервиса
+      description: Возвращает общие файлы сервиса постранично, новые первыми.
+      parameters:
+        - name: serviceId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+            description: Сервис, которому принадлежат файлы.
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            description: Номер страницы, начиная с 0.
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          required: false
+          schema:
+            type: integer
+            description: Количество записей на странице.
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Страница общих файлов сервиса
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FilePageDto'
+        '400':
+          description: Запрос не прошёл проверку, в сообщении указано, что не так
+
+components:
+  schemas:
+
+    # ---------- Файлы ----------
+    ImportFileRequest:
+      type: object
+      description: Файл диалога, который нужно скачать по ссылке.
+      required:
+        - serviceId
+        - dialogId
+        - source
+      properties:
+        serviceId:
+          type: string
+          format: uuid
+          description: Сервис, которому принадлежит диалог.
+        dialogId:
+          type: string
+          format: uuid
+          description: Диалог, к которому относится файл.
+        source:
+          $ref: '#/components/schemas/FileSource'
+        kind:
+          $ref: '#/components/schemas/FileKind'
+        mimeType:
+          type: string
+          description: MIME-тип файла.
+          example: image/jpeg
+        name:
+          type: string
+          description: Имя файла.
+          example: photo.jpg
+
+    ImportServiceFileRequest:
+      type: object
+      description: Общий файл сервиса, который нужно скачать по ссылке.
+      required:
+        - serviceId
+        - source
+      properties:
+        serviceId:
+          type: string
+          format: uuid
+          description: Сервис, которому принадлежит файл.
+        source:
+          $ref: '#/components/schemas/FileSource'
+        kind:
+          $ref: '#/components/schemas/FileKind'
+        mimeType:
+          type: string
+          description: MIME-тип файла.
+          example: image/png
+        name:
+          type: string
+          description: Имя файла.
+          example: logo.png
+
+    FileSource:
+      type: object
+      description: Откуда скачать файл.
+      required:
+        - url
+      properties:
+        url:
+          type: string
+          format: uri
+          description: Адрес файла.
+        headers:
+          type: object
+          description: Заголовки запроса на скачивание.
+          additionalProperties:
+            type: string
+
+    FileDto:
+      type: object
+      description: Файл. Файл без dialogId — общий файл сервиса.
+      required:
+        - id
+        - serviceId
+        - kind
+        - mimeType
+        - size
+        - created
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Идентификатор файла.
+        serviceId:
+          type: string
+          format: uuid
+          description: Сервис, которому принадлежит файл.
+        dialogId:
+          type: string
+          format: uuid
+          description: Диалог, к которому относится файл. Нет у общих файлов сервиса.
+        kind:
+          $ref: '#/components/schemas/FileKind'
+        mimeType:
+          type: string
+          description: MIME-тип файла.
+          example: image/jpeg
+        size:
+          type: integer
+          format: int64
+          description: Размер файла в байтах.
+          example: 102400
+        name:
+          type: string
+          description: Имя файла.
+          example: photo.jpg
+        created:
+          type: string
+          format: date-time
+          description: Когда файл сохранён.
+          example: '2026-12-06T10:00:00Z'
+
+    FilePageDto:
+      type: object
+      description: Страница файлов.
+      required:
+        - items
+        - page
+        - size
+        - total
+      properties:
+        items:
+          type: array
+          description: Файлы на странице.
+          items:
+            $ref: '#/components/schemas/FileDto'
+        page:
+          type: integer
+          description: Номер страницы, начиная с 0.
+        size:
+          type: integer
+          description: Размер страницы.
+        total:
+          type: integer
+          description: Сколько всего файлов подходит под условия.
+
+    FileScope:
+      type: string
+      description: Какие файлы. dialog — файлы диалогов, service — общие файлы сервисов.
+      enum:
+        - dialog
+        - service
+      example: dialog
+
+    FileKind:
+      type: string
+      description: Вид файла.
+      enum:
+        - photo
+        - video
+        - audio
+        - document
+      example: photo
