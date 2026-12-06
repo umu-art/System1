@@ -1,0 +1,387 @@
+{
+  "definitions": [
+    {
+      "name": "pick_item",
+      "version": 1,
+      "title": "Выбрать позицию из каталога",
+      "description": "Показывает названия и коды позиций. Проверяет введённый код, позволяет повторить выбор или отменить его.",
+      "inputs": {
+        "items": "list"
+      },
+      "outputs": {
+        "item": {
+          "type": "object",
+          "from": "size(local.matches) == 1 ? local.matches[0] : {}"
+        }
+      },
+      "ports": [
+        "selected",
+        "canceled",
+        "empty"
+      ],
+      "entry": "init",
+      "blocks": [
+        {
+          "id": "init",
+          "type": "set",
+          "metadata": {
+            "assign": [
+              {
+                "var": "local.matches",
+                "op": "set",
+                "value": "[]"
+              }
+            ],
+            "next": "available"
+          }
+        },
+        {
+          "id": "available",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "size(args.items) > 0",
+                "next": "offer"
+              }
+            ],
+            "default": "@empty"
+          }
+        },
+        {
+          "id": "offer",
+          "type": "send_message",
+          "metadata": {
+            "text": "Выберите код позиции: {{ args.items.map(i, i.code + \" — \" + i.title) }}. Для выхода введите «отмена».",
+            "next": "choice"
+          }
+        },
+        {
+          "id": "choice",
+          "type": "wait_message",
+          "metadata": {
+            "next": "cancel"
+          }
+        },
+        {
+          "id": "cancel",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "steps.choice.result.text == \"отмена\"",
+                "next": "@canceled"
+              }
+            ],
+            "default": "find"
+          }
+        },
+        {
+          "id": "find",
+          "type": "set",
+          "metadata": {
+            "assign": [
+              {
+                "var": "local.matches",
+                "op": "set",
+                "value": "args.items.filter(i, i.code == steps.choice.result.text)"
+              }
+            ],
+            "next": "unique"
+          }
+        },
+        {
+          "id": "unique",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "size(local.matches) == 1",
+                "next": "@selected"
+              }
+            ],
+            "default": "retry"
+          }
+        },
+        {
+          "id": "retry",
+          "type": "send_message",
+          "metadata": {
+            "text": "Такой позиции нет или код неоднозначен. Попробуйте ещё раз.",
+            "next": "offer"
+          }
+        }
+      ]
+    },
+    {
+      "name": "volume_quote",
+      "version": 1,
+      "title": "Рассчитать стоимость тиража",
+      "description": "Считает заказ в целых рублях. Скидка действует с заданного тиража, итог округляется до ближайшего рубля.",
+      "inputs": {
+        "quantity": "string",
+        "unit_price": "number",
+        "discount_from": "number",
+        "discount_percent": "number"
+      },
+      "outputs": {
+        "total": {
+          "type": "number",
+          "from": "local.total"
+        },
+        "discount_percent": {
+          "type": "number",
+          "from": "local.discount"
+        }
+      },
+      "ports": [
+        "quoted",
+        "invalid"
+      ],
+      "entry": "init",
+      "blocks": [
+        {
+          "id": "init",
+          "type": "set",
+          "metadata": {
+            "assign": [
+              {
+                "var": "local.total",
+                "op": "set",
+                "value": 0
+              },
+              {
+                "var": "local.discount",
+                "op": "set",
+                "value": 0
+              }
+            ],
+            "next": "valid"
+          }
+        },
+        {
+          "id": "valid",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "args.quantity.matches(\"^[1-9][0-9]{0,5}$\") && args.unit_price >= 0 && args.unit_price <= 100000000 && int(args.unit_price) == args.unit_price && args.discount_from >= 1 && args.discount_percent >= 0 && args.discount_percent <= 100 && int(args.discount_percent) == args.discount_percent",
+                "next": "rate"
+              }
+            ],
+            "default": "@invalid"
+          }
+        },
+        {
+          "id": "rate",
+          "type": "set",
+          "metadata": {
+            "assign": [
+              {
+                "var": "local.discount",
+                "op": "set",
+                "value": "int(args.quantity) >= args.discount_from ? int(args.discount_percent) : 0"
+              }
+            ],
+            "next": "calculate"
+          }
+        },
+        {
+          "id": "calculate",
+          "type": "set",
+          "metadata": {
+            "assign": [
+              {
+                "var": "local.total",
+                "op": "set",
+                "value": "(int(args.quantity) * int(args.unit_price) * (100 - int(local.discount)) + 50) / 100"
+              }
+            ],
+            "next": "@quoted"
+          }
+        }
+      ]
+    },
+    {
+      "name": "review_offer",
+      "version": 1,
+      "title": "Согласовать предложение",
+      "description": "Показывает сводку и ждёт явного решения. По выходу «изменить» сценарий возвращает клиента к нужному полю.",
+      "inputs": {
+        "summary": "string"
+      },
+      "outputs": {
+        "decision": {
+          "type": "string",
+          "from": "steps.decision.result.text"
+        }
+      },
+      "ports": [
+        "approved",
+        "revise",
+        "declined"
+      ],
+      "entry": "show",
+      "blocks": [
+        {
+          "id": "show",
+          "type": "send_message",
+          "metadata": {
+            "text": "{{ args.summary }} Ответьте «да», «изменить» или «отмена».",
+            "next": "decision"
+          }
+        },
+        {
+          "id": "decision",
+          "type": "wait_message",
+          "metadata": {
+            "next": "approve"
+          }
+        },
+        {
+          "id": "approve",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "steps.decision.result.text == \"да\"",
+                "next": "@approved"
+              }
+            ],
+            "default": "change"
+          }
+        },
+        {
+          "id": "change",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "steps.decision.result.text == \"изменить\"",
+                "next": "@revise"
+              }
+            ],
+            "default": "cancel"
+          }
+        },
+        {
+          "id": "cancel",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "steps.decision.result.text == \"отмена\"",
+                "next": "@declined"
+              }
+            ],
+            "default": "show"
+          }
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "print_order",
+      "title": "Заказ полиграфии",
+      "detail": "Выбор изделия, скидка за тираж и согласование суммы",
+      "blocks": [
+        {
+          "id": "start",
+          "type": "command",
+          "metadata": {
+            "scope": "entry",
+            "command": "/preview",
+            "next": "product"
+          }
+        },
+        {
+          "id": "product",
+          "type": "preset",
+          "metadata": {
+            "presetType": "pick_item",
+            "version": 1,
+            "args": {
+              "items": "[{\"code\":\"А\",\"title\":\"Открытка\",\"price\":80},{\"code\":\"Б\",\"title\":\"Плакат\",\"price\":250}]"
+            },
+            "on": {
+              "selected": "qty",
+              "canceled": "stop",
+              "empty": "sold"
+            }
+          }
+        },
+        {
+          "id": "qty",
+          "type": "preset",
+          "metadata": {
+            "presetType": "ask",
+            "version": 1,
+            "args": {},
+            "on": {
+              "answered": "price"
+            },
+            "settings": {
+              "question": "Сколько экземпляров напечатать? Введите целое число."
+            }
+          }
+        },
+        {
+          "id": "price",
+          "type": "preset",
+          "metadata": {
+            "presetType": "volume_quote",
+            "version": 1,
+            "args": {
+              "quantity": "steps.qty.result.answer",
+              "unit_price": "steps.product.result.item.price",
+              "discount_from": 50,
+              "discount_percent": 10
+            },
+            "on": {
+              "quoted": "review",
+              "invalid": "qty"
+            }
+          }
+        },
+        {
+          "id": "review",
+          "type": "preset",
+          "metadata": {
+            "presetType": "review_offer",
+            "version": 1,
+            "args": {
+              "summary": "steps.product.result.item.title + \", тираж \" + steps.qty.result.answer + \", к оплате \" + string(steps.price.result.total) + \" ₽.\""
+            },
+            "on": {
+              "approved": "done",
+              "revise": "qty",
+              "declined": "stop"
+            }
+          }
+        },
+        {
+          "id": "done",
+          "type": "send_message",
+          "metadata": {
+            "text": "Заказ согласован на {{ steps.price.result.total }} ₽."
+          }
+        },
+        {
+          "id": "stop",
+          "type": "send_message",
+          "metadata": {
+            "text": "Оформление отменено."
+          }
+        },
+        {
+          "id": "sold",
+          "type": "send_message",
+          "metadata": {
+            "text": "Каталог пуст."
+          }
+        }
+      ]
+    }
+  ]
+}

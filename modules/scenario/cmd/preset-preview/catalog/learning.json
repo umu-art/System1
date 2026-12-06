@@ -1,0 +1,259 @@
+{
+  "definitions": [
+    {
+      "name": "check_quiz",
+      "version": 1,
+      "title": "Проверить пробник",
+      "description": "Сопоставляет ответы с ключом по номерам заданий. Отдельно возвращает ошибки и пропуски.",
+      "inputs": {
+        "tasks": "list",
+        "answers": "object"
+      },
+      "outputs": {
+        "correct": {
+          "type": "number",
+          "from": "local.correct"
+        },
+        "mistakes": {
+          "type": "list",
+          "from": "local.mistakes"
+        },
+        "skipped": {
+          "type": "list",
+          "from": "local.skipped"
+        }
+      },
+      "ports": [
+        "passed",
+        "practice"
+      ],
+      "entry": "compare",
+      "blocks": [
+        {
+          "id": "compare",
+          "type": "set",
+          "metadata": {
+            "assign": [
+              {
+                "var": "local.skipped",
+                "op": "set",
+                "value": "args.tasks.filter(t, !(t.id in args.answers) || args.answers[t.id] == \"\")"
+              },
+              {
+                "var": "local.mistakes",
+                "op": "set",
+                "value": "args.tasks.filter(t, t.id in args.answers && args.answers[t.id] != \"\" && args.answers[t.id] != t.answer)"
+              }
+            ],
+            "next": "count"
+          }
+        },
+        {
+          "id": "count",
+          "type": "set",
+          "metadata": {
+            "assign": [
+              {
+                "var": "local.correct",
+                "op": "set",
+                "value": "size(args.tasks) - size(local.mistakes) - size(local.skipped)"
+              }
+            ],
+            "next": "route"
+          }
+        },
+        {
+          "id": "route",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "size(local.mistakes) + size(local.skipped) == 0",
+                "next": "@passed"
+              }
+            ],
+            "default": "@practice"
+          }
+        }
+      ]
+    },
+    {
+      "name": "practice_plan",
+      "version": 1,
+      "title": "Подобрать упражнения",
+      "description": "Подбирает упражнения из банка по темам ошибок. Возвращает номера заданий, для которых в банке нет подходящего упражнения.",
+      "inputs": {
+        "tasks": "list",
+        "bank": "list"
+      },
+      "outputs": {
+        "lines": {
+          "type": "list",
+          "from": "local.lines"
+        },
+        "uncovered": {
+          "type": "list",
+          "from": "local.uncovered"
+        }
+      },
+      "ports": [
+        "ready",
+        "partial",
+        "empty"
+      ],
+      "entry": "match",
+      "blocks": [
+        {
+          "id": "match",
+          "type": "set",
+          "metadata": {
+            "assign": [
+              {
+                "var": "local.topics",
+                "op": "set",
+                "value": "args.tasks.map(t,t.topic)"
+              },
+              {
+                "var": "local.practice",
+                "op": "set",
+                "value": "args.bank.filter(e,e.topic in local.topics)"
+              },
+              {
+                "var": "local.lines",
+                "op": "set",
+                "value": "local.practice.map(e,e.topic + \" — \" + e.title)"
+              },
+              {
+                "var": "local.uncovered",
+                "op": "set",
+                "value": "args.tasks.filter(t,!local.practice.exists(e,e.topic == t.topic)).map(t,t.id)"
+              }
+            ],
+            "next": "any"
+          }
+        },
+        {
+          "id": "any",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "size(local.lines) > 0",
+                "next": "covered"
+              }
+            ],
+            "default": "@empty"
+          }
+        },
+        {
+          "id": "covered",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "size(local.uncovered) == 0",
+                "next": "@ready"
+              }
+            ],
+            "default": "@partial"
+          }
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "study",
+      "title": "Разбор пробника",
+      "detail": "Проверка ответов и упражнения по темам ошибок",
+      "blocks": [
+        {
+          "id": "start",
+          "type": "command",
+          "metadata": {
+            "scope": "entry",
+            "command": "/preview",
+            "next": "check"
+          }
+        },
+        {
+          "id": "check",
+          "type": "preset",
+          "metadata": {
+            "presetType": "check_quiz",
+            "version": 1,
+            "args": {
+              "tasks": "[{\"id\":\"1\",\"answer\":\"4\",\"topic\":\"Дроби\"},{\"id\":\"2\",\"answer\":\"6\",\"topic\":\"Площади\"},{\"id\":\"3\",\"answer\":\"2\",\"topic\":\"Дроби\"}]",
+              "answers": "{\"1\":\"4\",\"2\":\"8\"}"
+            },
+            "on": {
+              "passed": "done",
+              "practice": "plan"
+            }
+          }
+        },
+        {
+          "id": "plan",
+          "type": "preset",
+          "metadata": {
+            "presetType": "practice_plan",
+            "version": 1,
+            "args": {
+              "tasks": "steps.check.result.mistakes + steps.check.result.skipped",
+              "bank": "[{\"topic\":\"Дроби\",\"title\":\"Сложение дробей\"},{\"topic\":\"Площади\",\"title\":\"Площадь треугольника\"},{\"topic\":\"Углы\",\"title\":\"Смежные углы\"}]"
+            },
+            "on": {
+              "ready": "digest",
+              "partial": "partial",
+              "empty": "manual"
+            }
+          }
+        },
+        {
+          "id": "digest",
+          "type": "preset",
+          "metadata": {
+            "presetType": "format_digest",
+            "version": 1,
+            "args": {
+              "title": "\"План повторения\"",
+              "lines": "steps.plan.result.lines"
+            },
+            "on": {
+              "ready": "send",
+              "empty": "manual"
+            }
+          }
+        },
+        {
+          "id": "send",
+          "type": "send_message",
+          "metadata": {
+            "text": "{{ steps.digest.result.text }}"
+          }
+        },
+        {
+          "id": "done",
+          "type": "send_message",
+          "metadata": {
+            "text": "Все ответы верны."
+          }
+        },
+        {
+          "id": "partial",
+          "type": "send_message",
+          "metadata": {
+            "text": "Упражнения: {{ steps.plan.result.lines }}. Нужен подбор к заданиям {{ steps.plan.result.uncovered }}."
+          }
+        },
+        {
+          "id": "manual",
+          "type": "send_message",
+          "metadata": {
+            "text": "Нужен подбор упражнений преподавателем."
+          }
+        }
+      ]
+    }
+  ]
+}

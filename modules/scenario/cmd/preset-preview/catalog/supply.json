@@ -1,0 +1,223 @@
+{
+  "definitions": [
+    {
+      "name": "compare_delivery",
+      "version": 1,
+      "title": "Сверить поставку с заказом",
+      "description": "Сравнивает количества по артикулу в двух ведомостях. Находит недопоставку, излишек и незапланированные позиции.",
+      "inputs": {
+        "ordered": "object",
+        "received": "object"
+      },
+      "outputs": {
+        "differences": {
+          "type": "list",
+          "from": "local.differences"
+        }
+      },
+      "ports": [
+        "matched",
+        "discrepancy"
+      ],
+      "entry": "keys",
+      "blocks": [
+        {
+          "id": "keys",
+          "type": "set",
+          "metadata": {
+            "assign": [
+              {
+                "var": "local.keys",
+                "op": "set",
+                "value": "args.ordered.map(k,k) + args.received.filter(k, !(k in args.ordered))"
+              }
+            ],
+            "next": "diff"
+          }
+        },
+        {
+          "id": "diff",
+          "type": "set",
+          "metadata": {
+            "assign": [
+              {
+                "var": "local.differences",
+                "op": "set",
+                "value": "local.keys.filter(k, (k in args.ordered ? args.ordered[k] : 0) != (k in args.received ? args.received[k] : 0)).map(k, k + \": заказ \" + string(k in args.ordered ? args.ordered[k] : 0) + \", факт \" + string(k in args.received ? args.received[k] : 0))"
+              }
+            ],
+            "next": "route"
+          }
+        },
+        {
+          "id": "route",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "size(local.differences) == 0",
+                "next": "@matched"
+              }
+            ],
+            "default": "@discrepancy"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format_digest",
+      "version": 1,
+      "title": "Собрать сводку",
+      "description": "Объединяет строки под одним заголовком. Пустая подборка получает собственный выход.",
+      "inputs": {
+        "title": "string",
+        "lines": "list"
+      },
+      "outputs": {
+        "text": {
+          "type": "string",
+          "from": "local.text"
+        },
+        "count": {
+          "type": "number",
+          "from": "size(args.lines)"
+        }
+      },
+      "ports": [
+        "ready",
+        "empty"
+      ],
+      "entry": "init",
+      "blocks": [
+        {
+          "id": "init",
+          "type": "set",
+          "metadata": {
+            "assign": [
+              {
+                "var": "local.text",
+                "op": "set",
+                "value": "args.title"
+              },
+              {
+                "var": "local.i",
+                "op": "set",
+                "value": 0
+              }
+            ],
+            "next": "empty"
+          }
+        },
+        {
+          "id": "empty",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "size(args.lines) == 0",
+                "next": "@empty"
+              }
+            ],
+            "default": "line"
+          }
+        },
+        {
+          "id": "line",
+          "type": "set",
+          "metadata": {
+            "assign": [
+              {
+                "var": "local.text",
+                "op": "set",
+                "value": "local.text + \"\\n• \" + args.lines[int(local.i)]"
+              },
+              {
+                "var": "local.i",
+                "op": "increment",
+                "value": 1
+              }
+            ],
+            "next": "more"
+          }
+        },
+        {
+          "id": "more",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "local.i < size(args.lines)",
+                "next": "line"
+              }
+            ],
+            "default": "@ready"
+          }
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "delivery",
+      "title": "Приёмка поставки",
+      "detail": "Сверка ведомостей и акт расхождений",
+      "blocks": [
+        {
+          "id": "start",
+          "type": "command",
+          "metadata": {
+            "scope": "entry",
+            "command": "/preview",
+            "next": "compare"
+          }
+        },
+        {
+          "id": "compare",
+          "type": "preset",
+          "metadata": {
+            "presetType": "compare_delivery",
+            "version": 1,
+            "args": {
+              "ordered": "{\"Зерно\":12,\"Стаканы\":50,\"Сироп\":4}",
+              "received": "{\"Зерно\":10,\"Стаканы\":50,\"Крышки\":20}"
+            },
+            "on": {
+              "matched": "clean",
+              "discrepancy": "report"
+            }
+          }
+        },
+        {
+          "id": "report",
+          "type": "preset",
+          "metadata": {
+            "presetType": "format_digest",
+            "version": 1,
+            "args": {
+              "title": "\"Расхождения поставки\"",
+              "lines": "steps.compare.result.differences"
+            },
+            "on": {
+              "ready": "send",
+              "empty": "clean"
+            }
+          }
+        },
+        {
+          "id": "send",
+          "type": "send_message",
+          "metadata": {
+            "text": "{{ steps.report.result.text }}"
+          }
+        },
+        {
+          "id": "clean",
+          "type": "send_message",
+          "metadata": {
+            "text": "Поставка совпадает с заказом."
+          }
+        }
+      ]
+    }
+  ]
+}

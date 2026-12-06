@@ -54,6 +54,26 @@ function definition(block: Block, catalog: Catalog) {
   return catalog.definitions.find(d => d.name === block.metadata.presetType && d.version === block.metadata.version)
 }
 
+function InternalSteps({ nodes, owner, catalog, run }: {
+  nodes: Block[]; owner: string; catalog: Catalog; run?: Run
+}) {
+  return <ul className="mt-2 divide-y divide-border">{nodes.map(n => {
+    const path = owner + '/' + n.id
+    const active = run?.blockId === path
+    const nested = definition(n, catalog) ?? n.metadata.definition as Definition | undefined
+    return <li key={n.id} aria-current={active ? 'step' : undefined} className="py-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <code className={active ? 'font-semibold' : ''}>{active ? path : n.id}</code>
+        <span className="text-secondary">{n.type}{active && ' · ' + (runLabels[run.status] ?? run.status)}</span>
+      </div>
+      {nested?.blocks && <details className="mt-1 pl-2"><summary className="cursor-pointer">{nested.title}</summary>
+        <InternalSteps nodes={nested.blocks} owner={path} catalog={catalog} run={run} /></details>}
+      {extractBlockTransitions(n.metadata).map((edge, i) => <div key={i} className="mt-1 flex items-center gap-1 text-xs text-secondary">
+        <span>{edge.label}</span><ArrowRight size={11}/><code>{edge.targetId}</code></div>)}
+    </li>
+  })}</ul>
+}
+
 export default function PresetPreview() {
   const [catalog, setCatalog] = useState<Catalog>()
   const [session, setSession] = useState<Session>(restore)
@@ -82,9 +102,21 @@ export default function PresetPreview() {
   const presets = scenario?.blocks.filter(b => b.type === 'preset') ?? []
   const block = presets.find(b => b.id === selected) ?? presets[0]
   const d = catalog && block && definition(block, catalog)
+  const activeBlock = presets.find(b => b.id === run?.activePresetId)
+  const activeTitle = activeBlock && catalog && definition(activeBlock, catalog)?.title
   const locked = busy || Boolean(session.runId)
   function changeScenario(id: string) {
     setSession({ scenarioId: id, form: {} }); setRun(undefined); select(''); setError(''); setAnswer('')
+  }
+  function openPreset(index: string) {
+    if (!catalog || index === '') return
+    const target = catalog.definitions[Number(index)]
+    const matches = (b: Block) => definition(b, catalog) === target
+    const example = scenario?.blocks.some(matches) ? scenario : catalog.scenarios.find(s => s.blocks.some(matches))
+    const instance = example?.blocks.find(matches)
+    if (!example || !instance) return
+    if (example.id !== scenario?.id) changeScenario(example.id)
+    select(instance.id)
   }
   async function perform(action: () => Promise<void>) {
     setBusy(true); setError('')
@@ -128,7 +160,14 @@ export default function PresetPreview() {
       </div>
     </header>
     <div className="mx-auto max-w-7xl px-5 py-7 sm:px-9">
-      <h1 className="text-2xl font-semibold tracking-tight">Пресеты сценариев</h1>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight">Пресеты сценариев</h1>
+        {catalog && <label className="grid gap-1 text-xs text-secondary">Каталог пресетов
+          <select className={inputClass} value="" disabled={busy} onChange={e => openPreset(e.target.value)}>
+            <option value="">Открыть пример блока…</option>
+            {catalog.definitions.map((spec, i) => <option key={spec.name + '@' + spec.version} value={i}>{spec.title} · v{spec.version}</option>)}
+          </select></label>}
+      </div>
       <nav aria-label="Сценарии" className="mt-5 flex flex-wrap gap-2">
         {catalog?.scenarios.map(s => <Button key={s.id} size="sm" disabled={busy} aria-pressed={s.id === scenario?.id}
           variant={s.id === scenario?.id ? 'primary' : 'outline'} onClick={() => { if (s.id !== scenario?.id) changeScenario(s.id) }}>{s.title}</Button>)}
@@ -164,10 +203,7 @@ export default function PresetPreview() {
             })}
             <details key={block.id} className="border-t border-border pt-3 text-sm">
               <summary className="cursor-pointer font-medium">Внутренние шаги и выходы</summary>
-              <ul className="mt-2 divide-y divide-border">{d.blocks.map(n => <li key={n.id} className="py-2">
-                <div className="flex flex-wrap justify-between gap-2"><code className={run?.blockId === block.id + '/' + n.id ? 'font-bold' : ''}>{n.id}</code><span className="text-secondary">{n.type}</span></div>
-                {extractBlockTransitions(n.metadata).map((edge, i) => <div key={i} className="mt-1 flex items-center gap-1 text-xs text-secondary"><span>{edge.label}</span><ArrowRight size={11}/><code>{edge.targetId}</code></div>)}
-              </li>)}</ul>
+              <InternalSteps nodes={d.blocks} owner={block.id} catalog={catalog!} run={run} />
               {Object.entries((block.metadata.on ?? {}) as Fields).map(([port, target]) => <p key={port} className="flex items-center gap-2 py-1 text-xs">
                 {port}<ArrowRight size={12}/>{String(target)}</p>)}
             </details>
@@ -181,7 +217,8 @@ export default function PresetPreview() {
             <p className="mb-4 text-sm text-secondary">Измените настройки и пройдите сценарий с тестовыми данными.</p>
             <Button disabled={busy} onClick={() => void perform(start)}><Play size={15}/>Запустить сценарий</Button>
           </div> : <>
-            {run?.blockId && <code className="mt-3 block break-all text-xs text-secondary">{run.blockId}</code>}
+            {activeTitle && <p className="mt-3 text-sm font-medium">{activeTitle}</p>}
+            {run?.blockId && !activeBlock && <code className="mt-3 block break-all text-xs text-secondary">{run.blockId}</code>}
             {run?.prompt && <p className="my-4 rounded-md bg-elevated p-3 text-sm">{run.prompt}</p>}
             {run?.status === 'waiting_message' && <form className="space-y-2" onSubmit={e => { e.preventDefault(); if (answer.trim()) void perform(() => send({text: answer})) }}>
               <label className="block text-sm">Ответ<input className={inputClass + ' mt-1'} value={answer} onChange={e => setAnswer(e.target.value)}/></label>

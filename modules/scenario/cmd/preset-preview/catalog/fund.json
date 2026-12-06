@@ -1,0 +1,226 @@
+{
+  "definitions": [
+    {
+      "name": "reconcile_contributions",
+      "version": 1,
+      "title": "Сверить групповой сбор",
+      "description": "Сопоставляет список уникальных участников и подтверждённые суммы в рублях по имени. Частичные взносы уменьшают остаток участника, переплата одного не закрывает долг другого.",
+      "inputs": {
+        "members": "list",
+        "paid": "object",
+        "target": "number"
+      },
+      "outputs": {
+        "received": {
+          "type": "number",
+          "from": "local.received"
+        },
+        "remaining": {
+          "type": "number",
+          "from": "local.remaining"
+        },
+        "outstanding": {
+          "type": "list",
+          "from": "local.outstanding"
+        }
+      },
+      "ports": [
+        "covered",
+        "outstanding"
+      ],
+      "entry": "init",
+      "blocks": [
+        {
+          "id": "init",
+          "type": "set",
+          "metadata": {
+            "assign": [
+              {
+                "var": "local.received",
+                "op": "set",
+                "value": 0
+              },
+              {
+                "var": "local.remaining",
+                "op": "set",
+                "value": 0
+              },
+              {
+                "var": "local.outstanding",
+                "op": "set",
+                "value": "[]"
+              },
+              {
+                "var": "local.i",
+                "op": "set",
+                "value": 0
+              }
+            ],
+            "next": "more"
+          }
+        },
+        {
+          "id": "more",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "local.i < size(args.members)",
+                "next": "member"
+              }
+            ],
+            "default": "route"
+          }
+        },
+        {
+          "id": "member",
+          "type": "set",
+          "metadata": {
+            "assign": [
+              {
+                "var": "local.member",
+                "op": "set",
+                "value": "args.members[int(local.i)]"
+              },
+              {
+                "var": "local.amount",
+                "op": "set",
+                "value": "local.member in args.paid ? args.paid[local.member] : 0"
+              }
+            ],
+            "next": "tally"
+          }
+        },
+        {
+          "id": "tally",
+          "type": "set",
+          "metadata": {
+            "assign": [
+              {
+                "var": "local.received",
+                "op": "increment",
+                "value": "local.amount"
+              },
+              {
+                "var": "local.i",
+                "op": "increment",
+                "value": 1
+              }
+            ],
+            "next": "due"
+          }
+        },
+        {
+          "id": "due",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "local.amount < args.target",
+                "next": "mark"
+              }
+            ],
+            "default": "more"
+          }
+        },
+        {
+          "id": "mark",
+          "type": "set",
+          "metadata": {
+            "assign": [
+              {
+                "var": "local.remaining",
+                "op": "increment",
+                "value": "args.target - local.amount"
+              },
+              {
+                "var": "local.outstanding",
+                "op": "append",
+                "value": "local.member + \" — \" + string(args.target - local.amount) + \" ₽\""
+              }
+            ],
+            "next": "more"
+          }
+        },
+        {
+          "id": "route",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "size(local.outstanding) > 0",
+                "next": "@outstanding"
+              }
+            ],
+            "default": "@covered"
+          }
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "fund",
+      "title": "Групповой сбор",
+      "detail": "Сверка взносов на подарок и список остатков",
+      "blocks": [
+        {
+          "id": "start",
+          "type": "command",
+          "metadata": {
+            "scope": "entry",
+            "command": "/preview",
+            "next": "ledger"
+          }
+        },
+        {
+          "id": "ledger",
+          "type": "preset",
+          "metadata": {
+            "presetType": "reconcile_contributions",
+            "version": 1,
+            "args": {
+              "members": "[\"Аня\",\"Борис\",\"Вера\"]",
+              "paid": "{\"Аня\":600,\"Борис\":200}",
+              "target": 500
+            },
+            "on": {
+              "covered": "done",
+              "outstanding": "digest"
+            }
+          }
+        },
+        {
+          "id": "digest",
+          "type": "preset",
+          "metadata": {
+            "presetType": "format_digest",
+            "version": 1,
+            "args": {
+              "title": "\"Осталось собрать \" + string(steps.ledger.result.remaining) + \" ₽\"",
+              "lines": "steps.ledger.result.outstanding"
+            },
+            "on": {
+              "ready": "send",
+              "empty": "done"
+            }
+          }
+        },
+        {
+          "id": "send",
+          "type": "send_message",
+          "metadata": {
+            "text": "{{ steps.digest.result.text }}"
+          }
+        },
+        {
+          "id": "done",
+          "type": "send_message",
+          "metadata": {
+            "text": "Все участники внесли нужную сумму."
+          }
+        }
+      ]
+    }
+  ]
+}

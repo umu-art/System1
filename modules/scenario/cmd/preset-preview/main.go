@@ -5,9 +5,10 @@ package main
 
 import (
 	"context"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 	"time"
@@ -18,8 +19,34 @@ import (
 	"system1/scenario/internal/workflowhttp"
 )
 
-//go:embed examples.json
-var examples []byte
+//go:embed examples.json catalog/*.json
+var exampleFiles embed.FS
+
+type examplesCatalog struct {
+	Definitions []json.RawMessage `json:"definitions"`
+	Scenarios   []json.RawMessage `json:"scenarios"`
+}
+
+func loadExamples() (examplesCatalog, error) {
+	var result examplesCatalog
+	files, err := fs.Glob(exampleFiles, "catalog/*.json")
+	if err != nil {
+		return result, err
+	}
+	for _, name := range append([]string{"examples.json"}, files...) {
+		raw, err := exampleFiles.ReadFile(name)
+		if err != nil {
+			return result, err
+		}
+		var pack examplesCatalog
+		if err := json.Unmarshal(raw, &pack); err != nil {
+			return result, fmt.Errorf("%s: %w", name, err)
+		}
+		result.Definitions = append(result.Definitions, pack.Definitions...)
+		result.Scenarios = append(result.Scenarios, pack.Scenarios...)
+	}
+	return result, nil
+}
 
 func main() {
 	if err := serve(); err != nil {
@@ -40,8 +67,12 @@ func serve() error {
 	if name != "system1_preset_preview" {
 		return fmt.Errorf("preview requires database system1_preset_preview")
 	}
-	var data struct{ Definitions []json.RawMessage }
-	if err := json.Unmarshal(examples, &data); err != nil {
+	data, err := loadExamples()
+	if err != nil {
+		return err
+	}
+	examples, err := json.Marshal(data)
+	if err != nil {
 		return err
 	}
 	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {

@@ -1,0 +1,263 @@
+{
+  "definitions": [
+    {
+      "name": "collect_fields",
+      "version": 1,
+      "title": "Заполнить анкету",
+      "description": "Задаёт по одному вопросу для каждого поля с уникальным ключом. «Пропустить» сохраняет пропуск, заполненные поля остаются при дополнении анкеты.",
+      "inputs": {
+        "fields": "list",
+        "initial": "object"
+      },
+      "outputs": {
+        "answers": {
+          "type": "object",
+          "from": "local.answers"
+        }
+      },
+      "ports": [
+        "done"
+      ],
+      "entry": "init",
+      "blocks": [
+        {
+          "id": "init",
+          "type": "set",
+          "metadata": {
+            "assign": [
+              {
+                "var": "local.answers",
+                "op": "set",
+                "value": "args.initial"
+              },
+              {
+                "var": "local.i",
+                "op": "set",
+                "value": 0
+              }
+            ],
+            "next": "more"
+          }
+        },
+        {
+          "id": "more",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "local.i < size(args.fields)",
+                "next": "prompt"
+              }
+            ],
+            "default": "@done"
+          }
+        },
+        {
+          "id": "prompt",
+          "type": "send_message",
+          "metadata": {
+            "text": "{{ args.fields[int(local.i)].label }} Введите ответ или «пропустить».",
+            "next": "answer"
+          }
+        },
+        {
+          "id": "answer",
+          "type": "wait_message",
+          "metadata": {
+            "next": "skip"
+          }
+        },
+        {
+          "id": "skip",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "steps.answer.result.text == \"пропустить\"",
+                "next": "advance"
+              }
+            ],
+            "default": "save"
+          }
+        },
+        {
+          "id": "save",
+          "type": "set",
+          "metadata": {
+            "assign": [
+              {
+                "var": "local.answers",
+                "op": "merge",
+                "value": "{args.fields[int(local.i)].key: steps.answer.result.text}"
+              }
+            ],
+            "next": "advance"
+          }
+        },
+        {
+          "id": "advance",
+          "type": "set",
+          "metadata": {
+            "assign": [
+              {
+                "var": "local.i",
+                "op": "increment",
+                "value": 1
+              }
+            ],
+            "next": "more"
+          }
+        }
+      ]
+    },
+    {
+      "name": "required_fields",
+      "version": 1,
+      "title": "Проверить комплектность",
+      "description": "Сверяет заполненную анкету со списком обязательных полей. Возвращает вопросы, которые осталось задать.",
+      "inputs": {
+        "answers": "object",
+        "required": "list"
+      },
+      "outputs": {
+        "missing": {
+          "type": "list",
+          "from": "local.missing"
+        }
+      },
+      "ports": [
+        "complete",
+        "incomplete"
+      ],
+      "entry": "check",
+      "blocks": [
+        {
+          "id": "check",
+          "type": "set",
+          "metadata": {
+            "assign": [
+              {
+                "var": "local.missing",
+                "op": "set",
+                "value": "args.required.filter(f, !(f.key in args.answers) || !args.answers[f.key].matches(\".*[^[:space:]].*\"))"
+              }
+            ],
+            "next": "route"
+          }
+        },
+        {
+          "id": "route",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "size(local.missing) == 0",
+                "next": "@complete"
+              }
+            ],
+            "default": "@incomplete"
+          }
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "partner_intake",
+      "title": "Анкета партнёра",
+      "detail": "Сбор заявки и повторный запрос только пропущенных полей",
+      "blocks": [
+        {
+          "id": "start",
+          "type": "command",
+          "metadata": {
+            "scope": "entry",
+            "command": "/preview",
+            "next": "form"
+          }
+        },
+        {
+          "id": "form",
+          "type": "preset",
+          "metadata": {
+            "presetType": "collect_fields",
+            "version": 1,
+            "args": {
+              "fields": "[{\"key\":\"city\",\"label\":\"В каком городе хотите открыть точку?\"},{\"key\":\"contact\",\"label\":\"Как с вами связаться?\"}]",
+              "initial": "{}"
+            },
+            "on": {
+              "done": "save"
+            }
+          }
+        },
+        {
+          "id": "save",
+          "type": "set",
+          "metadata": {
+            "assign": [
+              {
+                "var": "state.answers",
+                "op": "set",
+                "value": "steps.form.result.answers"
+              }
+            ],
+            "next": "check"
+          }
+        },
+        {
+          "id": "check",
+          "type": "preset",
+          "metadata": {
+            "presetType": "required_fields",
+            "version": 1,
+            "args": {
+              "answers": "state.answers",
+              "required": "[{\"key\":\"city\",\"label\":\"Укажите город.\"},{\"key\":\"contact\",\"label\":\"Оставьте контакт.\"}]"
+            },
+            "on": {
+              "complete": "done",
+              "incomplete": "complete_form"
+            }
+          }
+        },
+        {
+          "id": "complete_form",
+          "type": "preset",
+          "metadata": {
+            "presetType": "collect_fields",
+            "version": 1,
+            "args": {
+              "fields": "steps.check.result.missing",
+              "initial": "state.answers"
+            },
+            "on": {
+              "done": "update"
+            }
+          }
+        },
+        {
+          "id": "update",
+          "type": "set",
+          "metadata": {
+            "assign": [
+              {
+                "var": "state.answers",
+                "op": "set",
+                "value": "steps.complete_form.result.answers"
+              }
+            ],
+            "next": "check"
+          }
+        },
+        {
+          "id": "done",
+          "type": "send_message",
+          "metadata": {
+            "text": "Заявка из города {{ state.answers.city }} принята. Контакт: {{ state.answers.contact }}."
+          }
+        }
+      ]
+    }
+  ]
+}

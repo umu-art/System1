@@ -1,0 +1,146 @@
+{
+  "definitions": [
+    {
+      "name": "route_request",
+      "version": 1,
+      "title": "Определить очередь обращения",
+      "description": "Ищет заданные фразы с учётом регистра. Различает одно подходящее направление, несколько и отсутствие совпадений.",
+      "inputs": {
+        "text": "string",
+        "queues": "list"
+      },
+      "outputs": {
+        "matches": {
+          "type": "list",
+          "from": "local.matches.map(q,q.name)"
+        }
+      },
+      "ports": [
+        "routed",
+        "ambiguous",
+        "unassigned"
+      ],
+      "entry": "find",
+      "blocks": [
+        {
+          "id": "find",
+          "type": "set",
+          "metadata": {
+            "assign": [
+              {
+                "var": "local.matches",
+                "op": "set",
+                "value": "args.queues.filter(q,q.phrases.exists(p,p != \"\" && args.text.contains(p)))"
+              }
+            ],
+            "next": "single"
+          }
+        },
+        {
+          "id": "single",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "size(local.matches) == 1",
+                "next": "@routed"
+              }
+            ],
+            "default": "multiple"
+          }
+        },
+        {
+          "id": "multiple",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "size(local.matches) > 1",
+                "next": "@ambiguous"
+              }
+            ],
+            "default": "@unassigned"
+          }
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "requests",
+      "title": "Очередь обращений",
+      "detail": "Распределение по теме и ручной разбор спорных случаев",
+      "blocks": [
+        {
+          "id": "start",
+          "type": "command",
+          "metadata": {
+            "scope": "entry",
+            "command": "/preview",
+            "next": "question"
+          }
+        },
+        {
+          "id": "question",
+          "type": "preset",
+          "metadata": {
+            "presetType": "ask",
+            "version": 1,
+            "args": {},
+            "on": {
+              "answered": "route"
+            },
+            "settings": {
+              "question": "Опишите обращение. Например, «нужен возврат» или «где доставка»."
+            }
+          }
+        },
+        {
+          "id": "route",
+          "type": "preset",
+          "metadata": {
+            "presetType": "route_request",
+            "version": 1,
+            "args": {
+              "text": "steps.question.result.answer",
+              "queues": "[{\"name\":\"Платежи\",\"phrases\":[\"возврат\",\"оплата\"]},{\"name\":\"Доставка\",\"phrases\":[\"доставка\",\"курьер\"]}]"
+            },
+            "on": {
+              "routed": "done",
+              "ambiguous": "manual",
+              "unassigned": "manual"
+            }
+          }
+        },
+        {
+          "id": "manual",
+          "type": "preset",
+          "metadata": {
+            "presetType": "handoff",
+            "version": 1,
+            "args": {
+              "question": "steps.question.result.answer"
+            },
+            "on": {
+              "replied": "reply"
+            }
+          }
+        },
+        {
+          "id": "done",
+          "type": "send_message",
+          "metadata": {
+            "text": "Выбрана очередь «{{ steps.route.result.matches[0] }}»."
+          }
+        },
+        {
+          "id": "reply",
+          "type": "send_message",
+          "metadata": {
+            "text": "{{ steps.manual.result.reply }}"
+          }
+        }
+      ]
+    }
+  ]
+}

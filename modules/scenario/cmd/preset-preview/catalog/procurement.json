@@ -1,0 +1,126 @@
+{
+  "definitions": [
+    {
+      "name": "filter_tenders",
+      "version": 1,
+      "title": "Отобрать закупки",
+      "description": "Проверяет регион, предельную цену и срок подачи включительно. Даты задаются в формате ГГГГ-ММ-ДД.",
+      "inputs": {
+        "notices": "list",
+        "region": "string",
+        "budget": "number",
+        "as_of": "string"
+      },
+      "outputs": {
+        "items": {
+          "type": "list",
+          "from": "local.items"
+        },
+        "lines": {
+          "type": "list",
+          "from": "local.items.map(n,n.title + \" — \" + string(n.price) + \" ₽, до \" + n.deadline)"
+        }
+      },
+      "ports": [
+        "found",
+        "empty"
+      ],
+      "entry": "select",
+      "blocks": [
+        {
+          "id": "select",
+          "type": "set",
+          "metadata": {
+            "assign": [
+              {
+                "var": "local.items",
+                "op": "set",
+                "value": "args.notices.filter(n, n.region == args.region && n.price <= args.budget && n.deadline >= args.as_of)"
+              }
+            ],
+            "next": "route"
+          }
+        },
+        {
+          "id": "route",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "size(local.items) > 0",
+                "next": "@found"
+              }
+            ],
+            "default": "@empty"
+          }
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "procurement",
+      "title": "Подборка закупок",
+      "detail": "Фильтр по условиям компании и сводка для специалиста",
+      "blocks": [
+        {
+          "id": "start",
+          "type": "command",
+          "metadata": {
+            "scope": "entry",
+            "command": "/preview",
+            "next": "shortlist"
+          }
+        },
+        {
+          "id": "shortlist",
+          "type": "preset",
+          "metadata": {
+            "presetType": "filter_tenders",
+            "version": 1,
+            "args": {
+              "notices": "[{\"title\":\"Печать буклетов\",\"region\":\"Москва\",\"price\":90000,\"deadline\":\"2027-01-20\"},{\"title\":\"Баннеры\",\"region\":\"Москва\",\"price\":180000,\"deadline\":\"2027-01-20\"},{\"title\":\"Блокноты\",\"region\":\"Тула\",\"price\":50000,\"deadline\":\"2027-01-25\"},{\"title\":\"Каталоги\",\"region\":\"Москва\",\"price\":68000,\"deadline\":\"2027-01-05\"}]",
+              "region": "\"Москва\"",
+              "budget": 100000,
+              "as_of": "\"2027-01-10\""
+            },
+            "on": {
+              "found": "digest",
+              "empty": "none"
+            }
+          }
+        },
+        {
+          "id": "digest",
+          "type": "preset",
+          "metadata": {
+            "presetType": "format_digest",
+            "version": 1,
+            "args": {
+              "title": "\"Подходящие закупки\"",
+              "lines": "steps.shortlist.result.lines"
+            },
+            "on": {
+              "ready": "send",
+              "empty": "none"
+            }
+          }
+        },
+        {
+          "id": "send",
+          "type": "send_message",
+          "metadata": {
+            "text": "{{ steps.digest.result.text }}"
+          }
+        },
+        {
+          "id": "none",
+          "type": "send_message",
+          "metadata": {
+            "text": "Подходящих закупок нет."
+          }
+        }
+      ]
+    }
+  ]
+}
