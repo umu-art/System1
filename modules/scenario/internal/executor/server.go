@@ -330,7 +330,34 @@ func runError(err error) error {
 }
 
 func writeRun(c echo.Context, r *run) error {
+	results := map[string]map[string]any{}
+	ports := map[string]string{}
+	for id, port := range r.Data.PresetPorts {
+		if r.Graph[id].Scope != "" {
+			continue
+		}
+		ports[id] = port
+		if values, ok := r.Data.Results[id].(map[string]any); ok {
+			results[id] = values
+		}
+	}
+	var active, prompt, paymentID string
+	for id := r.BlockID; id != ""; id = r.Graph[id].Scope {
+		if r.Graph[id].Preset != "" {
+			active = id
+		}
+	}
+	if active != "" && (r.Status == waitingMessage || r.Status == waitingPayment) {
+		paymentID = r.Data.PaymentID
+		if len(r.Data.Messages) > 0 {
+			message := r.Data.Messages[len(r.Data.Messages)-1]
+			if r.Graph[message.BlockId].Scope == r.Graph[r.BlockID].Scope {
+				prompt = message.Text
+			}
+		}
+	}
 	return c.JSON(http.StatusOK, models.WorkflowRunDto{
+		PresetResults: results, PresetPorts: ports, Prompt: prompt, ActivePresetId: active, WaitingPaymentId: paymentID,
 		RunId: r.ID, WorkflowId: r.WorkflowID, Status: r.Status, BlockId: r.BlockID, Error: r.Data.Error,
 	})
 }

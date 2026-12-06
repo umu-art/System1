@@ -253,7 +253,8 @@ def _metadata_strings(metadata, path):
     values = [metadata]
     for part in path.split("."):
         if part == "*":
-            values = [item for value in values if isinstance(value, list) for item in value]
+            values = [item for value in values if isinstance(value, (list, dict))
+                      for item in (value.values() if isinstance(value, dict) else value)]
         else:
             values = [value[part] for value in values if isinstance(value, dict) and part in value]
     return (value for value in values if isinstance(value, str))

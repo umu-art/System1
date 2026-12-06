@@ -38,6 +38,7 @@ components:
           - onSucceeded
           - onCanceled
           - cases.*.next
+          - on.*
           - conflict
           - invalid
         commandTargetPaths:
@@ -748,6 +749,24 @@ components:
                 "required": [],
                 "additionalProperties": false,
                 "$schema": "https://json-schema.org/draft/2020-12/schema"
+              }
+
+          - type: preset
+            description: >-
+              Вызов конкретной версии пресета из каталога workflow. Передайте его настройки, аргументы и переходы по именованным выходам.
+              Доступные версии и их публичный интерфейс перечислены в x-s1-presets манифеста.
+            schema: |-
+              {
+                "type": "object",
+                "properties": {
+                  "presetType": {"type":"string","minLength":1},
+                  "version": {"type":"integer","minimum":1},
+                  "settings": {"type":"object","additionalProperties":{}},
+                  "args": {"type":"object"},
+                  "on": {"type":"object","additionalProperties":{"type":"string","minLength":1}}
+                },
+                "required": ["presetType","version","on"],
+                "additionalProperties": false
               }
 
           - type: component

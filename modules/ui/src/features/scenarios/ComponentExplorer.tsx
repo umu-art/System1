@@ -97,6 +97,11 @@ export function ComponentExplorer({ selected, children }: { selected?: Node | nu
       {levels.map((level, i) => <span key={i}> / <button type="button" aria-current={i === levels.length - 1 ? 'page' : undefined}
         onClick={() => setPath(path.slice(0, i + 1))}>{level.id}</button></span>)}
     </nav>}
+    {selected?.type === 'preset' && !levels.length && <section className="rounded-lg border border-border p-3 text-sm">
+      <h4 className="font-medium">Пресет {String(selected.metadata.presetType)} · v{String(selected.metadata.version)}</h4>
+      {['settings','args','on'].map((key, i) => record(selected.metadata[key]) &&
+        <JsonViewer key={key} title={['Настройки','Аргументы','Выходы'][i]} data={selected.metadata[key]} />)}
+    </section>}
     <div hidden={levels.length > 0} className="space-y-3">
       {children}
       {selected && definition(selected) && <Interface node={selected} onOpen={() => setPath([selected.id])} />}

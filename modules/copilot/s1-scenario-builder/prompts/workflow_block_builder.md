@@ -10,6 +10,8 @@ Turn the selected workflow card and its linked requirements into a complete grap
 4. For each requirement, identify what must happen and under which conditions. If no single block covers it, try composing available blocks using their documented inputs, outputs, and transitions. Verify the composition on the ordinary path and the exceptions relevant to the requirement. If no composition works, report the specific operation or guarantee that is missing.
 5. Preserve literal prices, counts, and status conditions. The application handles integration form fields and credentials. Leave those fields to the application and build the rest of the block. Keep business parameters such as price, input references and result routing.
 
+When a published preset in `x-s1-presets` covers a step, emit one `preset` block with its exact `presetType`, `version`, settings, arguments and named exits. Use primitive blocks for requirements outside that public interface. Only select versions present in the supplied catalogue.
+
 ## Use the documented behavior
 
 Trace what happens when the start event arrives while the workflow is already active. Apply the catalogue's distinction between entries and continuations. A user request to restart or cancel during a wait requires an explicit design only if the documented behavior differs from that request. Keep separate scenario entries out of the selected graph.

@@ -55,14 +55,15 @@ type waitRegistration struct {
 }
 
 type runState struct {
-	Frames    map[string]components.Frame               `json:"frames,omitempty"`
-	Waits     map[string]waitRegistration               `json:"waits,omitempty"`
-	Error     string                                    `json:"error,omitempty"`
-	PaymentID string                                    `json:"paymentId,omitempty"`
-	Steps     int                                       `json:"steps"`
-	Results   map[string]any                            `json:"results"`
-	Messages  []storedMessage                           `json:"messages"`
-	Events    map[string]models.WorkflowRunEventRequest `json:"events"`
+	PresetPorts map[string]string                         `json:"presetPorts,omitempty"`
+	Frames      map[string]components.Frame               `json:"frames,omitempty"`
+	Waits       map[string]waitRegistration               `json:"waits,omitempty"`
+	Error       string                                    `json:"error,omitempty"`
+	PaymentID   string                                    `json:"paymentId,omitempty"`
+	Steps       int                                       `json:"steps"`
+	Results     map[string]any                            `json:"results"`
+	Messages    []storedMessage                           `json:"messages"`
+	Events      map[string]models.WorkflowRunEventRequest `json:"events"`
 }
 
 type parameters struct {
@@ -246,7 +247,7 @@ func (r *run) execute(id, kind string, p parameters, eventText string) (string, 
 			return "", err
 		}
 	case "create_invoice", "generate_audio", "generate_video":
-		return "", errors.New("Provider is not connected")
+		return r.provider(id, kind, p)
 	default:
 		return "", fmt.Errorf("Unsupported block type %q", kind)
 	}

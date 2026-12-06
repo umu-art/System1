@@ -1,0 +1,757 @@
+{
+  "definitions": [
+    {
+      "name": "ask",
+      "version": 1,
+      "title": "Задать вопрос",
+      "description": "Задаёт вопрос и возвращает полученный текст.",
+      "ports": [
+        "answered"
+      ],
+      "entry": "prompt",
+      "blocks": [
+        {
+          "id": "prompt",
+          "type": "send_message",
+          "metadata": {
+            "text": "",
+            "next": "reply"
+          }
+        },
+        {
+          "id": "reply",
+          "type": "wait_message",
+          "metadata": {
+            "next": "@answered"
+          }
+        }
+      ],
+      "settings": {
+        "question": {
+          "title": "Вопрос",
+          "block": "prompt",
+          "field": "/text",
+          "default": "Как вас зовут?"
+        }
+      },
+      "outputs": {
+        "answer": {
+          "type": "string",
+          "from": "steps.reply.result.text"
+        }
+      }
+    },
+    {
+      "name": "payment",
+      "version": 1,
+      "title": "Принять оплату",
+      "description": "Выставляет счёт, отправляет ссылку и ждёт исход платежа. На стенде платёж тестовый.",
+      "ports": [
+        "paid",
+        "canceled",
+        "error"
+      ],
+      "entry": "invoice",
+      "blocks": [
+        {
+          "id": "invoice",
+          "type": "create_invoice",
+          "metadata": {
+            "shopId": "preview",
+            "secretKey": "local-fixture",
+            "returnUrl": "https://example.invalid/return",
+            "next": "link",
+            "onError": "@error"
+          }
+        },
+        {
+          "id": "link",
+          "type": "send_message",
+          "metadata": {
+            "text": "Счёт готов. Выберите исход тестового платежа.",
+            "buttons": [
+              {
+                "text": "Оплатить",
+                "url": {
+                  "ref": "invoice.result.paymentUrl"
+                }
+              }
+            ],
+            "next": "receipt"
+          }
+        },
+        {
+          "id": "receipt",
+          "type": "wait_payment",
+          "metadata": {
+            "paymentId": {
+              "ref": "invoice.result.paymentId"
+            },
+            "onSucceeded": "@paid",
+            "onCanceled": "@canceled"
+          }
+        }
+      ],
+      "settings": {
+        "amount": {
+          "title": "Сумма счёта",
+          "block": "invoice",
+          "field": "/amount",
+          "default": {
+            "value": "199.00",
+            "currency": "RUB"
+          }
+        }
+      },
+      "outputs": {
+        "status": {
+          "type": "string",
+          "from": "has(steps.receipt) ? steps.receipt.result.status : \"error\""
+        }
+      }
+    },
+    {
+      "name": "render_video",
+      "version": 1,
+      "title": "Сделать видеопоздравление",
+      "description": "Передаёт текст в озвучку, затем аудио в липсинк. Стенд возвращает идентификатор тестового видео.",
+      "ports": [
+        "ready",
+        "error"
+      ],
+      "entry": "voice",
+      "blocks": [
+        {
+          "id": "voice",
+          "type": "generate_audio",
+          "metadata": {
+            "model": "preview-voice",
+            "input": [
+              {
+                "type": "text",
+                "value": {
+                  "ref": "args.text"
+                }
+              }
+            ],
+            "next": "clip",
+            "onError": "@error"
+          }
+        },
+        {
+          "id": "clip",
+          "type": "generate_video",
+          "metadata": {
+            "model": "preview-lipsync",
+            "input": [
+              {
+                "type": "audio",
+                "value": {
+                  "ref": "voice.result"
+                }
+              }
+            ],
+            "next": "@ready",
+            "onError": "@error"
+          }
+        }
+      ],
+      "inputs": {
+        "text": "string"
+      },
+      "outputs": {
+        "asset": {
+          "type": "any",
+          "from": "has(steps.clip) ? steps.clip.result : null"
+        }
+      }
+    },
+    {
+      "name": "book_slot",
+      "version": 1,
+      "title": "Записать на услугу",
+      "description": "Проверяет выбранное время по тестовому расписанию. Бронь сохраняется в результате этого запуска.",
+      "ports": [
+        "booked",
+        "declined"
+      ],
+      "entry": "offer",
+      "blocks": [
+        {
+          "id": "offer",
+          "type": "send_message",
+          "metadata": {
+            "text": "Доступны 10:00 и 14:00. Введите время или «отмена».",
+            "next": "choice"
+          }
+        },
+        {
+          "id": "choice",
+          "type": "wait_message",
+          "metadata": {
+            "next": "available"
+          }
+        },
+        {
+          "id": "available",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "steps.choice.result.text in [\"10:00\",\"14:00\"]",
+                "next": "@booked"
+              }
+            ],
+            "default": "cancel"
+          }
+        },
+        {
+          "id": "cancel",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "steps.choice.result.text == \"отмена\"",
+                "next": "@declined"
+              }
+            ],
+            "default": "offer"
+          }
+        }
+      ],
+      "outputs": {
+        "slot": {
+          "type": "string",
+          "from": "steps.choice.result.text"
+        }
+      }
+    },
+    {
+      "name": "remind_if",
+      "version": 1,
+      "title": "Напомнить о записи",
+      "description": "На стенде момент напоминания задаётся вручную. При отмене сообщение пропускается.",
+      "ports": [
+        "sent",
+        "skipped"
+      ],
+      "entry": "clock",
+      "blocks": [
+        {
+          "id": "clock",
+          "type": "send_message",
+          "metadata": {
+            "text": "Тест часов: введите «пора» или «отмена».",
+            "next": "tick"
+          }
+        },
+        {
+          "id": "tick",
+          "type": "wait_message",
+          "metadata": {
+            "next": "active"
+          }
+        },
+        {
+          "id": "active",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "steps.tick.result.text == \"пора\"",
+                "next": "notify"
+              }
+            ],
+            "default": "check_cancel"
+          }
+        },
+        {
+          "id": "check_cancel",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "steps.tick.result.text == \"отмена\"",
+                "next": "@skipped"
+              }
+            ],
+            "default": "clock"
+          }
+        },
+        {
+          "id": "notify",
+          "type": "send_message",
+          "metadata": {
+            "text": "Напоминаем о вашей записи.",
+            "next": "@sent"
+          }
+        }
+      ],
+      "settings": {
+        "message": {
+          "title": "Текст напоминания",
+          "block": "notify",
+          "field": "/text",
+          "default": "Напоминаем о вашей записи."
+        }
+      }
+    },
+    {
+      "name": "answer_from_sources",
+      "version": 1,
+      "title": "Ответить по прайсу",
+      "description": "Ищет услугу в локальном примере прайса. Незнакомый запрос уходит на отдельный выход.",
+      "ports": [
+        "found",
+        "missing"
+      ],
+      "entry": "prompt",
+      "blocks": [
+        {
+          "id": "prompt",
+          "type": "send_message",
+          "metadata": {
+            "text": "Уточните услугу: стрижка или борода.",
+            "next": "query"
+          }
+        },
+        {
+          "id": "query",
+          "type": "wait_message",
+          "metadata": {
+            "next": "match"
+          }
+        },
+        {
+          "id": "match",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "steps.query.result.text in [\"стрижка\",\"борода\"]",
+                "next": "answer"
+              }
+            ],
+            "default": "@missing"
+          }
+        },
+        {
+          "id": "answer",
+          "type": "send_message",
+          "metadata": {
+            "text": "{{ steps.query.result.text == \"стрижка\" ? \"Стрижка — 1500 ₽\" : \"Борода — 700 ₽\" }}",
+            "next": "@found"
+          }
+        }
+      ],
+      "outputs": {
+        "query": {
+          "type": "string",
+          "from": "steps.query.result.text"
+        },
+        "source": {
+          "type": "string",
+          "from": "has(steps.query) && steps.query.result.text in [\"стрижка\",\"борода\"] ? \"Демо-прайс\" : \"\""
+        }
+      }
+    },
+    {
+      "name": "handoff",
+      "version": 1,
+      "title": "Передать мастеру",
+      "description": "Передаёт вопрос в тестовую очередь. Ответ мастера вводится вручную в этом запуске.",
+      "ports": [
+        "replied"
+      ],
+      "entry": "notify",
+      "blocks": [
+        {
+          "id": "notify",
+          "type": "send_message",
+          "metadata": {
+            "text": "Вопрос мастеру: {{ args.question }}. Введите ответ от лица мастера.",
+            "next": "operator"
+          }
+        },
+        {
+          "id": "operator",
+          "type": "wait_message",
+          "metadata": {
+            "next": "@replied"
+          }
+        }
+      ],
+      "inputs": {
+        "question": "string"
+      },
+      "outputs": {
+        "reply": {
+          "type": "string",
+          "from": "steps.operator.result.text"
+        }
+      }
+    },
+    {
+      "name": "tender_estimate",
+      "version": 1,
+      "title": "Рассчитать ценовой ориентир",
+      "description": "Берёт цены из переданного списка, исключает суммы выше порога и считает среднее по оставшимся.",
+      "ports": [
+        "ready",
+        "empty"
+      ],
+      "entry": "init",
+      "blocks": [
+        {
+          "id": "init",
+          "type": "set",
+          "metadata": {
+            "assign": [
+              {
+                "var": "local.i",
+                "op": "set",
+                "value": 0
+              },
+              {
+                "var": "local.count",
+                "op": "set",
+                "value": 0
+              },
+              {
+                "var": "local.total",
+                "op": "set",
+                "value": 0
+              }
+            ],
+            "next": "more"
+          }
+        },
+        {
+          "id": "more",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "int(local.i) < size(args.prices)",
+                "next": "include"
+              }
+            ],
+            "default": "enough"
+          }
+        },
+        {
+          "id": "include",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "args.prices[int(local.i)] <= args.ceiling",
+                "next": "sum"
+              }
+            ],
+            "default": "advance"
+          }
+        },
+        {
+          "id": "sum",
+          "type": "set",
+          "metadata": {
+            "assign": [
+              {
+                "var": "local.total",
+                "op": "set",
+                "value": "double(local.total) + double(args.prices[int(local.i)])"
+              },
+              {
+                "var": "local.count",
+                "op": "set",
+                "value": "double(local.count)+1.0"
+              }
+            ],
+            "next": "advance"
+          }
+        },
+        {
+          "id": "advance",
+          "type": "set",
+          "metadata": {
+            "assign": [
+              {
+                "var": "local.i",
+                "op": "set",
+                "value": "double(local.i)+1.0"
+              }
+            ],
+            "next": "more"
+          }
+        },
+        {
+          "id": "enough",
+          "type": "condition",
+          "metadata": {
+            "cases": [
+              {
+                "expr": "local.count > 0",
+                "next": "@ready"
+              }
+            ],
+            "default": "@empty"
+          }
+        }
+      ],
+      "inputs": {
+        "prices": "list",
+        "ceiling": "number"
+      },
+      "outputs": {
+        "used": {
+          "type": "number",
+          "from": "local.count"
+        },
+        "average": {
+          "type": "any",
+          "from": "local.count > 0 ? double(local.total)/double(local.count) : 0.0"
+        }
+      }
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "video",
+      "title": "Поздравление Деда Мороза",
+      "detail": "Текст → тестовая оплата → озвучка и липсинк",
+      "blocks": [
+        {
+          "id": "start",
+          "type": "command",
+          "metadata": {
+            "scope": "entry",
+            "command": "/preview",
+            "next": "greeting"
+          }
+        },
+        {
+          "id": "greeting",
+          "type": "preset",
+          "metadata": {
+            "presetType": "ask",
+            "version": 1,
+            "on": {
+              "answered": "order"
+            },
+            "settings": {
+              "question": "Что должен сказать Дед Мороз?"
+            }
+          }
+        },
+        {
+          "id": "order",
+          "type": "preset",
+          "metadata": {
+            "presetType": "payment",
+            "version": 1,
+            "on": {
+              "paid": "render",
+              "canceled": "canceled",
+              "error": "failed"
+            }
+          }
+        },
+        {
+          "id": "render",
+          "type": "preset",
+          "metadata": {
+            "presetType": "render_video",
+            "version": 1,
+            "on": {
+              "ready": "deliver",
+              "error": "failed"
+            },
+            "args": {
+              "text": "steps.greeting.result.answer"
+            }
+          }
+        },
+        {
+          "id": "deliver",
+          "type": "send_message",
+          "metadata": {
+            "media": {
+              "ref": "render.result.asset"
+            }
+          }
+        },
+        {
+          "id": "canceled",
+          "type": "send_message",
+          "metadata": {
+            "text": "Заказ отменён."
+          }
+        },
+        {
+          "id": "failed",
+          "type": "send_message",
+          "metadata": {
+            "text": "Не удалось выполнить заказ."
+          }
+        }
+      ]
+    },
+    {
+      "id": "barber",
+      "title": "Запись в барбершоп",
+      "detail": "Тестовое расписание и проверка актуальности напоминания",
+      "blocks": [
+        {
+          "id": "start",
+          "type": "command",
+          "metadata": {
+            "scope": "entry",
+            "command": "/preview",
+            "next": "booking"
+          }
+        },
+        {
+          "id": "booking",
+          "type": "preset",
+          "metadata": {
+            "presetType": "book_slot",
+            "version": 1,
+            "on": {
+              "booked": "reminder",
+              "declined": "cancel"
+            }
+          }
+        },
+        {
+          "id": "reminder",
+          "type": "preset",
+          "metadata": {
+            "presetType": "remind_if",
+            "version": 1,
+            "on": {
+              "sent": "done",
+              "skipped": "cancel"
+            }
+          }
+        },
+        {
+          "id": "done",
+          "type": "send_message",
+          "metadata": {
+            "text": "Напоминание отправлено."
+          }
+        },
+        {
+          "id": "cancel",
+          "type": "send_message",
+          "metadata": {
+            "text": "Запись отменена."
+          }
+        }
+      ]
+    },
+    {
+      "id": "help",
+      "title": "Вопрос мастеру",
+      "detail": "Ответ по прайсу или передача разговора сотруднику",
+      "blocks": [
+        {
+          "id": "start",
+          "type": "command",
+          "metadata": {
+            "scope": "entry",
+            "command": "/preview",
+            "next": "price"
+          }
+        },
+        {
+          "id": "price",
+          "type": "preset",
+          "metadata": {
+            "presetType": "answer_from_sources",
+            "version": 1,
+            "on": {
+              "found": "done",
+              "missing": "master"
+            }
+          }
+        },
+        {
+          "id": "master",
+          "type": "preset",
+          "metadata": {
+            "presetType": "handoff",
+            "version": 1,
+            "on": {
+              "replied": "response"
+            },
+            "args": {
+              "question": "steps.price.result.query"
+            }
+          }
+        },
+        {
+          "id": "response",
+          "type": "send_message",
+          "metadata": {
+            "text": "Ответ мастера: {{ steps.master.result.reply }}"
+          }
+        },
+        {
+          "id": "done",
+          "type": "send_message",
+          "metadata": {
+            "text": "Источник: демо-прайс."
+          }
+        }
+      ]
+    },
+    {
+      "id": "tenders",
+      "title": "Расчёт по тендерам",
+      "detail": "Средняя цена по локальной выборке с верхней границей",
+      "blocks": [
+        {
+          "id": "start",
+          "type": "command",
+          "metadata": {
+            "scope": "entry",
+            "command": "/preview",
+            "next": "estimate"
+          }
+        },
+        {
+          "id": "estimate",
+          "type": "preset",
+          "metadata": {
+            "presetType": "tender_estimate",
+            "version": 1,
+            "on": {
+              "ready": "report",
+              "empty": "empty"
+            },
+            "args": {
+              "prices": "[98000, 100000, 102000, 450000]",
+              "ceiling": 150000
+            }
+          }
+        },
+        {
+          "id": "report",
+          "type": "send_message",
+          "metadata": {
+            "text": "Средняя цена: {{ steps.estimate.result.average }} ₽."
+          }
+        },
+        {
+          "id": "empty",
+          "type": "send_message",
+          "metadata": {
+            "text": "Подходящих цен нет."
+          }
+        }
+      ]
+    }
+  ]
+}

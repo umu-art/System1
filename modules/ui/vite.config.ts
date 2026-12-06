@@ -10,7 +10,8 @@ if (localCopilotTarget) {
     throw new Error('VITE_LOCAL_COPILOT must be a local HTTP URL')
   }
 }
-const apiTarget = process.env.VITE_API_TARGET || localCopilotTarget || 'https://stage.system1.pro'
+const previewTarget = process.env.VITE_PRESET_PREVIEW === '1' ? 'http://127.0.0.1:18163' : undefined
+const apiTarget = previewTarget || process.env.VITE_API_TARGET || localCopilotTarget || 'https://stage.system1.pro'
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -43,7 +44,9 @@ export default defineConfig({
     },
   },
   server: {
+    ...(previewTarget && { watch: { usePolling: true, interval: 500 } }),
     proxy: {
+      ...(previewTarget && { '/preview/examples': { target: previewTarget } }),
       ...(localCopilotTarget && {
         '/api/scenario-builder/beta': {
           target: localCopilotTarget,

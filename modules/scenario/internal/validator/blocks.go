@@ -36,6 +36,13 @@ func blockResponse(c echo.Context, err error, status int) error {
 
 func (h *handler) GetWorkflowManifest(c echo.Context) error {
 	manifest := h.catalog.manifest
+	if h.db != nil {
+		types, err := h.presetManifest(c.Request().Context())
+		if err != nil {
+			return err
+		}
+		manifest.BlockTypes = types
+	}
 	if raw := c.QueryParam("serviceId"); raw != "" {
 		service, err := workflowhttp.UUID(raw, "serviceId")
 		if err != nil {
@@ -240,9 +247,18 @@ func (h *handler) compileWorkflow(ctx context.Context, tx pgx.Tx, workflowID str
 	for _, b := range blocks {
 		graph[b.Id] = components.Block{Type: b.Type, Metadata: json.RawMessage(b.Metadata)}
 	}
+	presetIDs, err := h.expandPresets(ctx, tx, graph)
+	if err != nil {
+		return err
+	}
 	plan, err := components.Expand(graph, h.catalog.validateNode)
 	if err != nil {
 		return validationError(err.Error())
+	}
+	for id, preset := range presetIDs {
+		node := plan[id]
+		node.Preset = preset
+		plan[id] = node
 	}
 	_, err = tx.Exec(ctx, "UPDATE workflow_validator.workflows SET compiled_graph=$2 WHERE id=$1", workflowID, plan)
 	return err

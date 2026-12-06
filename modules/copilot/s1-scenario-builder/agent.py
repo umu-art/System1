@@ -34,6 +34,26 @@ BLOCK_BUILDER_INSTRUCTIONS = (PROMPTS_DIR / "workflow_block_builder.md").read_te
 WORKFLOW_VALIDATION_INSTRUCTIONS = (PROMPTS_DIR / "workflow_block_validation.md").read_text(encoding="utf-8")
 
 
+def catalog_with_presets(entries):
+    """Expose only the public interfaces installed on the selected workflow backend."""
+    base = [entry for entry in entries if entry["type"] != "preset"]
+    url = os.getenv("WORKFLOW_PRESET_MANIFEST_URL")
+    if not url or len(base) == len(entries):
+        return base
+    try:
+        response = httpx.get(url, timeout=5)
+        response.raise_for_status()
+        for entry in response.json()["blockTypes"]:
+            if entry["type"] == "preset":
+                schema = json.loads(entry["schema"])
+                if schema.get("x-s1-presets"):
+                    base.append({**entry, "schema": schema})
+                break
+    except (httpx.HTTPError, KeyError, ValueError, TypeError) as error:
+        raise RuntimeError("Could not load the workflow preset manifest.") from error
+    return base
+
+
 class Record(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -418,7 +438,7 @@ class Agent:
             "previous_workflow_issues": reported_issues or [],
             "workflow": workflow.model_dump(),
             "requirements": self.workflow_requirements(workflow),
-            "catalog": CATALOG,
+            "catalog": catalog_with_presets(CATALOG),
         }
         candidate = self.generate_workflow_blocks(workflow, context)
         issues = candidate["summary"]["block_issues"]
@@ -513,7 +533,7 @@ class Agent:
         context = {
             "workflow": workflow.model_dump(),
             "requirements": self.workflow_requirements(workflow),
-            "catalog": [entry for entry in BEHAVIOR_CATALOG if entry["type"] in used_types],
+            "catalog": catalog_with_presets([entry for entry in BEHAVIOR_CATALOG if entry["type"] in used_types]),
             "blocks": blocks,
         }
         output = self.respond(

@@ -55,6 +55,8 @@ function formatBlockHint(block: WorkflowBlockDto, meta: ParsedBlockMeta | null):
     if (typeof d.name === 'string') return String(d.title || d.name) + ' · v' + String(d.version)
   }
 
+  if (block.type === 'preset') return String(meta.presetType) + ' · v' + String(meta.version)
+
   switch (block.type) {
     case 'command': {
       if (typeof meta.command === 'string' && meta.command) {

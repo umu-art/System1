@@ -105,3 +105,76 @@ func TestNestedComponentPublicationAndResume(t *testing.T) {
 		t.Fatalf("%s: %+v", issue, msgs)
 	}
 }
+
+func TestPresetReferenceAndRunSnapshot(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("requires migrated PostgreSQL")
+	}
+	ctx := context.Background()
+	db, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	owner, service, _, _ := seedOwner(t, ctx, db)
+	catalog, err := validator.LoadCatalog(repoPath("api", "src", "workflow-blocks.schema.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(validator.NewServer(db, catalog))
+	t.Cleanup(server.Close)
+	name := "question_" + uuid.NewString()
+	def := map[string]any{"name": name, "version": 1, "title": "Вопрос", "entry": "reply", "description": "Ответ клиента", "ports": []string{"answered"},
+		"blocks":  []any{map[string]any{"id": "reply", "type": "wait_message", "metadata": map[string]any{"next": "@answered"}}},
+		"outputs": map[string]any{"answer": map[string]string{"type": "string", "from": "steps.reply.result.text"}}}
+	if _, err = db.Exec(ctx, "INSERT INTO workflow_validator.preset_versions VALUES($1,1,$2)", name, def); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, err := db.Exec(ctx, "DELETE FROM workflow_validator.preset_versions WHERE preset_type=$1", name)
+		if err != nil {
+			t.Error(err)
+		}
+	})
+	wf, run := uuid.NewString(), uuid.NewString()
+	t.Cleanup(func() {
+		_, err := db.Exec(ctx, "DELETE FROM workflow.runs WHERE id=$1", run)
+		if err != nil {
+			t.Error(err)
+		}
+	})
+	ref := map[string]any{"presetType": name, "version": 1, "on": map[string]string{"answered": "done"}}
+	raw, _ := json.Marshal(ref)
+	blocks := []validatorapi.WorkflowBlockDto{block("start", "command", `{"command":"/preset","scope":"entry","next":"question"}`), block("question", "preset", string(raw)), block("done", "send_message", `{"text":"{{ steps.question.result.answer }}"}`)}
+	publish := func(status int) {
+		request(t, server.URL, "PUT", "/api/workflow-validator/workflow/"+wf+"/graph", owner, map[string]any{"serviceId": service, "blocks": blocks}, nil, status)
+	}
+	publish(200)
+	var stored map[string]any
+	if err := db.QueryRow(ctx, "SELECT metadata FROM workflow_validator.blocks WHERE workflow_id=$1 AND id='question'", wf).Scan(&stored); err != nil || stored["definition"] != nil || stored["presetType"] != name {
+		t.Fatalf("stored preset: %v, %v", stored, err)
+	}
+	engine := startExecutor(t, dsn)
+	var state runapi.WorkflowRunDto
+	request(t, engine.URL, "POST", "/api/workflow-engine/run", owner, runapi.StartWorkflowRunRequest{RunId: run, WorkflowId: wf, EntryBlockId: "start"}, &state, 200)
+	if state.ActivePresetId != "question" || state.BlockId != "question/reply" {
+		t.Fatalf("wait: %+v", state)
+	}
+	engine.Close()
+	ref["version"] = 2
+	raw, _ = json.Marshal(ref)
+	blocks[1].Metadata = string(raw)
+	publish(422)
+	blocks = []validatorapi.WorkflowBlockDto{block("start", "command", `{"command":"/other","scope":"entry","next":"done"}`), block("done", "send_message", `{"text":"Новый граф"}`)}
+	publish(200)
+	next := startExecutor(t, dsn)
+	event := runapi.WorkflowRunEventRequest{EventId: uuid.NewString(), Text: "Привет"}
+	for i := 0; i < 2; i++ {
+		state = runapi.WorkflowRunDto{}
+		request(t, next.URL, "POST", "/api/workflow-engine/run/"+run+"/events", owner, event, &state, 200)
+		if state.ActivePresetId != "" || state.Status != "completed" || state.PresetResults["question"]["answer"] != event.Text || state.PresetPorts["question"] != "answered" {
+			t.Fatalf("resume: %+v", state)
+		}
+	}
+}

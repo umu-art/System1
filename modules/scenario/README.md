@@ -139,3 +139,36 @@ curl -fsS -X DELETE "$V/api/workflow-validator/workflow?workflowId=$WF&userId=$O
 При первой публикации экземпляр компонента содержит `definition`. Имя и версия определяют неизменяемую запись в каталоге сервиса. Следующий граф может передать имя в `type` и только `version`, `settings`, `args` и `on` в метаданных. Каталог доступен через `GET /api/workflow-validator/workflow/block/manifest?serviceId=…&userId=…`. Публичная настройка указывает на внутренний блок и поле его метаданных через JSON Pointer. Внутри доступны `args`, `config`, `local` и результаты соседних шагов в `steps`. Переход `@имя` завершает компонент через объявленный порт.
 
 [Пример обращения в поддержку](../../docs/workflow/support.component.json) включает два вложенных компонента, сохранение ответа и заглушку `handoff_support`. Заглушка возвращает ошибку с кодом `handoff_unavailable`. Клиент получает текст из ветки `onError`.
+
+## Локальный стенд пресетов
+
+Стенд использует обычные HTTP-обработчики валидатора и движка, отдельный PostgreSQL и четыре примера сценариев. В карточке можно изменить настройки, раскрыть внутренние шаги и пройти ожидание. После перезагрузки вкладки UI запрашивает сохранённый запуск по его ID.
+
+Определение находится в `workflow_validator.preset_versions`. Сценарий хранит `type: "preset"` и `metadata` с `presetType`, `version`, `settings`, `args` и `on`. Публикация раскрывает ссылку для исполняемого графа. Запущенный экземпляр продолжает работать по своему снимку. Манифест отдаёт публичные интерфейсы в поле `x-s1-presets` схемы блока `preset`. Для локального копилота задайте `WORKFLOW_PRESET_MANIFEST_URL=http://127.0.0.1:18163/api/workflow-validator/workflow/block/manifest`.
+
+В корне репозитория соберите API через `python3 api/build.py --langs go ts`. Для первого запуска создайте отдельную пустую БД на локальном PostgreSQL и примените миграции:
+
+```bash
+createdb system1_preset_preview
+export DATABASE_URL=postgresql:///system1_preset_preview
+for migration in db/postgres/migrations/*.sql; do
+  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration" || exit 1
+done
+```
+
+В первом терминале с этим же `DATABASE_URL`:
+
+```bash
+cd modules/scenario
+go run -tags presetpreview ./cmd/preset-preview
+```
+
+Во втором терминале из корня репозитория:
+
+```bash
+cd modules/ui
+npm ci
+VITE_PRESET_PREVIEW=1 npm run dev -- --host 127.0.0.1 --port 5178 --strictPort
+```
+
+Откройте [локальный стенд](http://localhost:5178/preset-preview). Платёж и генерация медиа возвращают тестовые результаты. Расписание и прайс взяты из примера, часы и ответ мастера управляются вручную. Определения для демонстрации устанавливаются только в БД стенда.

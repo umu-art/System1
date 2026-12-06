@@ -14,6 +14,7 @@ type Block struct {
 	Metadata json.RawMessage `json:"metadata"`
 	Scope    string          `json:"scope,omitempty"`
 	Name     string          `json:"name,omitempty"`
+	Preset   string          `json:"preset,omitempty"`
 }
 type Graph map[string]Block
 type Node struct {
@@ -213,7 +214,7 @@ func expand(out Graph, id string, b Block, depth int, validate func(string, Bloc
 					return fmt.Errorf("%s: connect nested port %s to a block or return port", n.ID, port)
 				}
 			}
-		case n.Type != "condition" && n.Type != "wait_payment" && n.Type != "handoff_support":
+		case n.Type != "preset" && n.Type != "condition" && n.Type != "wait_payment" && n.Type != "handoff_support":
 			if next, _ := n.Metadata["next"].(string); next == "" {
 				return fmt.Errorf("%s: connect next to a block or return port", n.ID)
 			}
