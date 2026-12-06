@@ -109,7 +109,9 @@ func serve() error {
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/api/workflow-validator/", validator.NewServer(db, catalog))
-	mux.Handle("/api/workflow-engine/", executor.NewServer(db, nil))
+	engine := executor.NewServer(db, nil)
+	mux.Handle("/api/workflow-engine/", engine)
+	registerPreviewDialog(mux, db, engine)
 	mux.HandleFunc("GET /preview/examples", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(examples)

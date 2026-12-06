@@ -32,62 +32,52 @@ def exercise(scenario, answers=(), changes=None):
     engine = "/api/workflow-engine/run"
     state = request(engine, "POST", {"workflowId": workflow, "runId": run, "entryBlockId": "start"})
     for step, text in answers:
-        assert (state.get("activePresetId"), state["status"]) == (step, "waiting_message"), state
+        assert state["status"] == "waiting_message" and state["blockId"].startswith(step + "/"), state
         state = request(f"{engine}/{run}/events", "POST", {"eventId": str(uuid4()), "text": text})
     assert state["status"] == "completed", state
-    return state["presetPorts"], state["presetResults"]
+    assert set(state) == {"runId", "workflowId", "status"}, state
+    messages = request(f"/preview/runs/{run}/messages")
+    return messages[-1]["blockId"], messages[-1]["text"]
 
 
 def verify(scenarios):
     def run(scenario, *args, **kwargs):
         return exercise(scenarios[scenario], *args, **kwargs)
 
-    ports, data = run("print_order", [
+    assert run("print_order", [
         ("product", "X"), ("product", "А"), ("qty", "ноль"), ("qty", "49"),
         ("review", "изменить"), ("qty", "50"), ("review", "да"),
-    ])
-    assert data["price"] == {"total": 3600, "discount_percent": 10} and ports["review"] == "approved"
-    ports, _ = run("print_order", [("product", "отмена")])
-    assert ports == {"product": "canceled"}
-    ports, _ = run("print_order", changes={"product": {"items": "[]"}})
-    assert ports == {"product": "empty"}
+    ]) == ("done", "Заказ согласован на 3600 ₽.")
+    assert run("print_order", [("product", "отмена")])[0] == "stop"
+    assert run("print_order", changes={"product": {"items": "[]"}})[0] == "sold"
 
-    ports, data = run("partner_intake", [("form", "Тула"), ("form", "пропустить"), ("complete_form", "@test")])
-    assert data["complete_form"]["answers"] == {"city": "Тула", "contact": "@test"}
-    assert ports["check"] == "complete"
+    assert run("partner_intake", [("form", "Тула"), ("form", "пропустить"), ("complete_form", "@test")]) == (
+        "done", "Заявка из города Тула принята. Контакт: @test.")
+    last, text = run("delivery")
+    assert last == "send"
+    assert set(text.splitlines()[1:]) == {
+        "• Зерно: заказ 12, факт 10", "• Крышки: заказ 0, факт 20", "• Сироп: заказ 4, факт 0"}
+    assert run("delivery", changes={"compare": {"ordered": '{"x":3}', "received": '{"x":3}'}})[0] == "clean"
 
-    ports, data = run("delivery")
-    assert sorted(data["compare"]["differences"]) == sorted([
-        "Зерно: заказ 12, факт 10", "Крышки: заказ 0, факт 20", "Сироп: заказ 4, факт 0"])
-    assert data["report"]["count"] == 3
-    ports, _ = run("delivery", changes={"compare": {"ordered": '{"x":3}', "received": '{"x":3}'}})
-    assert ports == {"compare": "matched"}
+    last, text = run("fund")
+    assert last == "send" and text.splitlines() == ["Осталось собрать 800 ₽", "• Борис — 300 ₽", "• Вера — 500 ₽"]
+    assert run("fund", changes={"ledger": {"paid": '{"Аня":500,"Борис":500,"Вера":500}'}})[0] == "done"
 
-    ports, data = run("fund")
-    assert data["ledger"] == {"received": 800, "remaining": 800, "outstanding": ["Борис — 300 ₽", "Вера — 500 ₽"]}
-    ports, _ = run("fund", changes={"ledger": {"paid": '{"Аня":500,"Борис":500,"Вера":500}'}})
-    assert ports == {"ledger": "covered"}
+    last, text = run("procurement")
+    assert last == "send" and text.splitlines()[1:] == ["• Печать буклетов — 90000 ₽, до 2027-01-20"]
+    assert run("procurement", changes={"shortlist": {"budget": 0}})[0] == "none"
 
-    ports, data = run("procurement")
-    assert [row["title"] for row in data["shortlist"]["items"]] == ["Печать буклетов"]
-    ports, _ = run("procurement", changes={"shortlist": {"budget": 0}})
-    assert ports == {"shortlist": "empty"}
+    last, text = run("study")
+    assert last == "send" and set(text.splitlines()[1:]) == {
+        "• Дроби — Сложение дробей", "• Площади — Площадь треугольника"}
+    assert run("study", changes={"plan": {"bank": '[]'}})[0] == "manual"
+    last, text = run("study", changes={"plan": {"bank": '[{"topic":"Дроби","title":"Деление"}]'}})
+    assert last == "partial" and '["2"]' in text
+    assert run("study", changes={"check": {"answers": '{"1":"4","2":"6","3":"2"}'}})[0] == "done"
 
-    ports, data = run("study")
-    assert data["check"]["correct"] == 1 and [r["id"] for r in data["check"]["skipped"]] == ["3"]
-    assert [r["id"] for r in data["check"]["mistakes"]] == ["2"] and data["digest"]["count"] == 2
-    ports, _ = run("study", changes={"plan": {"bank": '[]'}})
-    assert ports["plan"] == "empty"
-    ports, data = run("study", changes={"plan": {"bank": '[{"topic":"Дроби","title":"Деление"}]'}})
-    assert ports["plan"] == "partial" and data["plan"]["uncovered"] == ["2"]
-    ports, _ = run("study", changes={"check": {"answers": '{"1":"4","2":"6","3":"2"}'}})
-    assert ports == {"check": "passed"}
-
-    ports, data = run("requests", [("question", "нужен возврат")])
-    assert ports["route"] == "routed" and data["route"]["matches"] == ["Платежи"]
-    for text, port in [("возврат и доставка", "ambiguous"), ("вопрос", "unassigned")]:
-        ports, _ = run("requests", [("question", text), ("manual", "Разберёмся")])
-        assert ports["route"] == port and ports["manual"] == "replied"
+    assert run("requests", [("question", "нужен возврат")]) == ("done", "Выбрана очередь «Платежи».")
+    for text in ["возврат и доставка", "вопрос"]:
+        assert run("requests", [("question", text), ("manual", "Разберёмся")]) == ("reply", "Разберёмся")
 
 
 if __name__ == "__main__":

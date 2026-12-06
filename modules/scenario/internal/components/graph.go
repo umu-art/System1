@@ -14,7 +14,6 @@ type Block struct {
 	Metadata json.RawMessage `json:"metadata"`
 	Scope    string          `json:"scope,omitempty"`
 	Name     string          `json:"name,omitempty"`
-	Preset   string          `json:"preset,omitempty"`
 }
 type Graph map[string]Block
 type Node struct {

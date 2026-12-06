@@ -219,22 +219,3 @@ components:
         error:
           type: string
           description: Причина остановки при статусе failed.
-        presetResults:
-          type: object
-          description: Публичные выходные значения завершённых экземпляров пресетов по ID блока.
-          additionalProperties:
-            type: object
-        presetPorts:
-          type: object
-          description: Последний выбранный выход завершённого пресета.
-          additionalProperties:
-            type: string
-        prompt:
-          type: string
-          description: Последнее текстовое сообщение запуска при ожидании внутри пресета.
-        activePresetId:
-          type: string
-          description: ID внешней карточки пресета, содержащей текущий шаг запуска.
-        waitingPaymentId:
-          type: string
-          description: Идентификатор ожидаемого платежа при остановке внутри пресета.

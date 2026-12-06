@@ -13,12 +13,11 @@ import (
 )
 
 // Only the compiled copy contains the definition. Authoring blocks keep the pinned reference.
-func (h *handler) expandPresets(ctx context.Context, tx pgx.Tx, graph components.Graph) (map[string]string, error) {
-	ids := map[string]string{}
+func (h *handler) expandPresets(ctx context.Context, tx pgx.Tx, graph components.Graph) error {
 	cache := map[versionKey]json.RawMessage{}
 	budget := 10000
-	var resolve func(string, string, json.RawMessage, int) (string, json.RawMessage, error)
-	resolve = func(id, kind string, raw json.RawMessage, depth int) (string, json.RawMessage, error) {
+	var resolve func(string, json.RawMessage, int) (string, json.RawMessage, error)
+	resolve = func(kind string, raw json.RawMessage, depth int) (string, json.RawMessage, error) {
 		budget--
 		if depth > 16 || budget < 0 {
 			return "", nil, validationError("Preset graph limit exceeded")
@@ -53,7 +52,6 @@ func (h *handler) expandPresets(ctx context.Context, tx pgx.Tx, graph components
 			meta["definition"] = definition
 			delete(meta, "presetType")
 			delete(meta, "version")
-			ids[id] = fmt.Sprintf("%s@%d", key.Name, key.Version)
 			kind = "component"
 		}
 		var def map[string]json.RawMessage
@@ -70,7 +68,7 @@ func (h *handler) expandPresets(ctx context.Context, tx pgx.Tx, graph components
 		}
 		for i := range children {
 			n := &children[i]
-			t, m, err := resolve(id+"/"+n.ID, n.Type, n.Metadata, depth+1)
+			t, m, err := resolve(n.Type, n.Metadata, depth+1)
 			if err != nil {
 				return "", nil, err
 			}
@@ -81,14 +79,14 @@ func (h *handler) expandPresets(ctx context.Context, tx pgx.Tx, graph components
 		return kind, components.Encode(meta), nil
 	}
 	for id, b := range graph {
-		t, m, err := resolve(id, b.Type, b.Metadata, 0)
+		t, m, err := resolve(b.Type, b.Metadata, 0)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		b.Type, b.Metadata = t, m
 		graph[id] = b
 	}
-	return ids, nil
+	return nil
 }
 
 func (h *handler) presetManifest(ctx context.Context) ([]models.WorkflowManifestTypeDto, error) {

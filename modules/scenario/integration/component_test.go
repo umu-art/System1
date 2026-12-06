@@ -158,7 +158,7 @@ func TestPresetReferenceAndRunSnapshot(t *testing.T) {
 	engine := startExecutor(t, dsn)
 	var state runapi.WorkflowRunDto
 	request(t, engine.URL, "POST", "/api/workflow-engine/run", owner, runapi.StartWorkflowRunRequest{RunId: run, WorkflowId: wf, EntryBlockId: "start"}, &state, 200)
-	if state.ActivePresetId != "question" || state.BlockId != "question/reply" {
+	if state.Status != "waiting_message" || state.BlockId != "question/reply" {
 		t.Fatalf("wait: %+v", state)
 	}
 	engine.Close()
@@ -173,8 +173,13 @@ func TestPresetReferenceAndRunSnapshot(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		state = runapi.WorkflowRunDto{}
 		request(t, next.URL, "POST", "/api/workflow-engine/run/"+run+"/events", owner, event, &state, 200)
-		if state.ActivePresetId != "" || state.Status != "completed" || state.PresetResults["question"]["answer"] != event.Text || state.PresetPorts["question"] != "answered" {
+		if state.Status != "completed" {
 			t.Fatalf("resume: %+v", state)
 		}
 	}
+	var answer string
+	if err := db.QueryRow(ctx, "SELECT state->'results'->'question'->>'answer' FROM workflow.runs WHERE id=$1", run).Scan(&answer); err != nil || answer != event.Text {
+		t.Fatalf("stored answer: %q, %v", answer, err)
+	}
+
 }

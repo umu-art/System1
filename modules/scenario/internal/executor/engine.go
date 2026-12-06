@@ -55,15 +55,14 @@ type waitRegistration struct {
 }
 
 type runState struct {
-	PresetPorts map[string]string                         `json:"presetPorts,omitempty"`
-	Frames      map[string]components.Frame               `json:"frames,omitempty"`
-	Waits       map[string]waitRegistration               `json:"waits,omitempty"`
-	Error       string                                    `json:"error,omitempty"`
-	PaymentID   string                                    `json:"paymentId,omitempty"`
-	Steps       int                                       `json:"steps"`
-	Results     map[string]any                            `json:"results"`
-	Messages    []storedMessage                           `json:"messages"`
-	Events      map[string]models.WorkflowRunEventRequest `json:"events"`
+	Frames    map[string]components.Frame               `json:"frames,omitempty"`
+	Waits     map[string]waitRegistration               `json:"waits,omitempty"`
+	Error     string                                    `json:"error,omitempty"`
+	PaymentID string                                    `json:"paymentId,omitempty"`
+	Steps     int                                       `json:"steps"`
+	Results   map[string]any                            `json:"results"`
+	Messages  []storedMessage                           `json:"messages"`
+	Events    map[string]models.WorkflowRunEventRequest `json:"events"`
 }
 
 type parameters struct {

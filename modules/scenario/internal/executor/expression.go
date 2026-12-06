@@ -3,7 +3,6 @@ package executor
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	"system1/scenario/internal/components"
 	"system1/scenario/internal/expressions"
@@ -73,7 +72,6 @@ func (r *run) component(id, kind, text string) (string, error) {
 			}
 		}
 		delete(r.Data.Results, id)
-		delete(r.Data.PresetPorts, id)
 		r.Data.Frames[id] = components.Frame{Args: values, Config: c.Config, Local: map[string]any{}}
 	} else {
 		for k, v := range c.Outputs {
@@ -87,12 +85,6 @@ func (r *run) component(id, kind, text string) (string, error) {
 			values[k] = x
 		}
 		r.Data.Results[c.Owner] = values
-		if r.Graph[c.Owner].Preset != "" {
-			if r.Data.PresetPorts == nil {
-				r.Data.PresetPorts = map[string]string{}
-			}
-			r.Data.PresetPorts[c.Owner] = strings.TrimPrefix(id, c.Owner+"/@")
-		}
 		delete(r.Data.Frames, c.Owner)
 	}
 	return c.Next, nil

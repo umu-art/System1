@@ -46,7 +46,7 @@ export default defineConfig({
   server: {
     ...(previewTarget && { watch: { usePolling: true, interval: 500 } }),
     proxy: {
-      ...(previewTarget && { '/preview/examples': { target: previewTarget } }),
+      ...(previewTarget && { '/preview/': { target: previewTarget } }),
       ...(localCopilotTarget && {
         '/api/scenario-builder/beta': {
           target: localCopilotTarget,

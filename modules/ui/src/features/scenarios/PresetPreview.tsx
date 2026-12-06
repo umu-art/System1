@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, Check, ChevronRight, Layers3, Play } from 'lucide-react'
+import { ArrowRight, ChevronRight, Layers3, Play } from 'lucide-react'
 import { Button } from '@/components/ui'
 import { extractBlockTransitions } from './demo-workflows'
 
@@ -11,10 +11,8 @@ type Definition = {
   settings?: Record<string, { title: string; default: unknown; block: string; field: string }>
 }
 type Catalog = { definitions: Definition[]; scenarios: Scenario[] }
-type Run = {
-  runId: string; status: string; blockId?: string; activePresetId?: string; waitingPaymentId?: string
-  error?: string; prompt?: string; presetResults?: Record<string, Fields>; presetPorts?: Record<string, string>
-}
+type Run = { runId: string; status: string; blockId?: string; error?: string }
+type Message = { blockId: string; text?: string; media?: { kind: string; assetId: string } }
 type Form = Record<string, string>
 type Session = { scenarioId: string; runId?: string; form: Form }
 const sessionKey = 'system1.preset-preview.v1'
@@ -35,9 +33,11 @@ async function request<T>(path: string, method = 'GET', body?: unknown): Promise
   const response = await fetch(path, {
     method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body),
   })
-  const data = await response.json()
-  if (!response.ok) throw new Error(data.message || data.error || response.statusText)
-  return data
+  if (!response.ok) {
+    const message = await response.text()
+    throw new Error(message || response.statusText)
+  }
+  return response.json()
 }
 function display(value: unknown) { return typeof value === 'string' ? value : JSON.stringify(value) }
 function fields(block: Block, d: Definition) {
@@ -78,6 +78,7 @@ export default function PresetPreview() {
   const [catalog, setCatalog] = useState<Catalog>()
   const [session, setSession] = useState<Session>(restore)
   const [run, setRun] = useState<Run>()
+  const [messages, setMessages] = useState<Message[]>([])
   const [selected, select] = useState('')
   const [answer, setAnswer] = useState('')
   const [busy, setBusy] = useState(false)
@@ -95,14 +96,25 @@ export default function PresetPreview() {
     if (!session.runId || run?.runId === session.runId) return
     let current = true
     request<Run>('/api/workflow-engine/run/' + session.runId)
-      .then(value => { if (current) { setRun(value); if (value.activePresetId) select(value.activePresetId) } }).catch(e => { if (current) setError(String(e)) })
+      .then(value => { if (current) setRun(value) }).catch(e => { if (current) setError(String(e)) })
     return () => { current = false }
   }, [session.runId, run?.runId, reload])
 
   const presets = scenario?.blocks.filter(b => b.type === 'preset') ?? []
   const block = presets.find(b => b.id === selected) ?? presets[0]
   const d = catalog && block && definition(block, catalog)
-  const activeBlock = presets.find(b => b.id === run?.activePresetId)
+  const activeBlock = presets.find(b => b.id === run?.blockId || run?.blockId?.startsWith(b.id + '/'))
+  useEffect(() => {
+    if (activeBlock) select(activeBlock.id)
+  }, [activeBlock, run])
+  useEffect(() => {
+    let current = true
+    if (run) request<Message[]>('/preview/runs/' + run.runId + '/messages')
+      .then(value => { if (current) setMessages(value) })
+      .catch(e => { if (current) setError(String(e)) })
+    else setMessages([])
+    return () => { current = false }
+  }, [run, reload])
   const activeTitle = activeBlock && catalog && definition(activeBlock, catalog)?.title
   const locked = busy || Boolean(session.runId)
   function changeScenario(id: string) {
@@ -143,14 +155,14 @@ export default function PresetPreview() {
       serviceId, blocks: blocks.map(b => ({ ...b, metadata: JSON.stringify(b.metadata) })),
     })
     const next = await request<Run>('/api/workflow-engine/run', 'POST', { runId, workflowId, entryBlockId: 'start' })
-    setRun(next); setSession(s => ({ ...s, runId })); select(next.activePresetId ?? block?.id)
+    setRun(next); setSession(s => ({ ...s, runId }))
   }
   async function send(event: Fields) {
     if (!run) return
     const next = await request<Run>('/api/workflow-engine/run/' + run.runId + '/events', 'POST', {
       eventId: crypto.randomUUID(), ...event,
     })
-    setRun(next); setAnswer(''); if (next.activePresetId) select(next.activePresetId)
+    setRun(next); setAnswer('')
   }
   return <main className="min-h-screen bg-background text-foreground">
     <header className="border-b border-border px-5 py-4 sm:px-9">
@@ -185,9 +197,9 @@ export default function PresetPreview() {
               const spec = definition(b, catalog!)
               return <button type="button" key={b.id} aria-pressed={block?.id === b.id} onClick={() => select(b.id)}
                 className={'flex w-full items-center gap-3 px-2 py-3 text-left hover:bg-elevated ' + (block?.id === b.id ? 'bg-elevated' : '')}>
-                {run?.presetPorts?.[b.id] ? <Check size={17} aria-label="Завершён" /> : <Layers3 size={17} />}
+                <Layers3 size={17} />
                 <span className="min-w-0 flex-1 text-sm font-medium">{spec?.title ?? b.id}</span>
-                <span className="text-xs text-secondary">{run?.activePresetId === b.id ? runLabels[run.status] : run?.presetPorts?.[b.id]}</span>
+                <span className="text-xs text-secondary">{activeBlock?.id === b.id && run ? runLabels[run.status] : ''}</span>
                 <ChevronRight size={15} />
               </button>
             })}
@@ -219,20 +231,18 @@ export default function PresetPreview() {
           </div> : <>
             {activeTitle && <p className="mt-3 text-sm font-medium">{activeTitle}</p>}
             {run?.blockId && !activeBlock && <code className="mt-3 block break-all text-xs text-secondary">{run.blockId}</code>}
-            {run?.prompt && <p className="my-4 rounded-md bg-elevated p-3 text-sm">{run.prompt}</p>}
+            {messages.length > 0 && <section className="my-4 space-y-2" aria-label="Сообщения сценария">
+              {messages.map((m,i) => <p key={i} className="whitespace-pre-wrap break-words rounded-md bg-elevated p-3 text-sm">
+                {m.text || m.media?.assetId}</p>)}
+            </section>}
             {run?.status === 'waiting_message' && <form className="space-y-2" onSubmit={e => { e.preventDefault(); if (answer.trim()) void perform(() => send({text: answer})) }}>
               <label className="block text-sm">Ответ<input className={inputClass + ' mt-1'} value={answer} onChange={e => setAnswer(e.target.value)}/></label>
               <Button disabled={busy || !answer.trim()} type="submit">Отправить</Button>
             </form>}
             {run?.status === 'waiting_payment' && <div className="flex flex-wrap gap-2">{['succeeded','canceled'].map((status,i) =>
-              <Button key={status} disabled={busy} variant={i ? 'outline' : 'primary'} onClick={() => void perform(() => send({paymentId:run.waitingPaymentId,paymentStatus:status}))}>
+              <Button key={status} disabled={busy} variant={i ? 'outline' : 'primary'} onClick={() => void perform(() => request<Run>('/preview/runs/' + run.runId + '/payments/' + status, 'POST').then(setRun))}>
                 {i ? 'Отменить платёж' : 'Подтвердить оплату'}</Button>)}</div>}
             {run?.error && <p role="alert" className="mt-3 text-sm">{run.error}</p>}
-            {run?.presetResults && <div className="mt-5"><h3 className="text-sm font-medium">Сохранённые результаты</h3>
-              {presets.filter(b => run.presetResults?.[b.id]).map(b => <div key={b.id} className="mt-2 border-t border-border pt-2">
-                <div className="flex justify-between gap-2 text-sm"><span>{definition(b,catalog!)?.title}</span><code>{run.presetPorts?.[b.id]}</code></div>
-                {Object.entries(run.presetResults![b.id]).map(([key,value]) => <p key={key} className="break-words py-1 text-xs text-secondary">{key} · {display(value)}</p>)}
-              </div>)}</div>}
             <button type="button" disabled={busy} className="mt-5 text-sm underline" onClick={() => {
               setSession(s => ({ ...s, runId: undefined })); setRun(undefined); setAnswer(''); setError('')
             }}>К настройкам нового запуска</button>
