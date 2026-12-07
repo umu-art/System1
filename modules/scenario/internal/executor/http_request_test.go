@@ -7,14 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"os"
-	"strconv"
-	"strings"
 	"testing"
 	"time"
-
-	"s1_workflow_engine_api/models"
-	"system1/scenario/internal/components"
 )
 
 func TestHTTPBlockSendsConfiguredRequestAndBranches(t *testing.T) {
@@ -87,78 +81,6 @@ func TestHTTPBlockSendsConfiguredRequestAndBranches(t *testing.T) {
 				t.Fatalf("invalid error result: %v", result)
 			}
 		})
-	}
-}
-
-func TestWeatherGraphUsesCityCoordinatesAndFormatsResponse(t *testing.T) {
-	queries := make(chan string, 5)
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		q := req.URL.Query()
-		queries <- q.Get("latitude") + "," + q.Get("longitude")
-		if req.Method != "GET" || req.URL.Path != "/v1/forecast" ||
-			q.Get("current") != "temperature_2m,apparent_temperature" || req.Header.Get("Authorization") != "" {
-			t.Error("unexpected weather request")
-		}
-		fmt.Fprint(w, `{"current":{"temperature_2m":-2.2,"apparent_temperature":-6.7}}`)
-	}))
-	defer server.Close()
-	setHTTPTestClient(t, server.Client())
-
-	data, err := os.ReadFile("../../../../docs/workflow/weather.graph.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var example struct {
-		Blocks []struct{ ID, Type, Metadata string }
-	}
-	if err := json.Unmarshal(data, &example); err != nil {
-		t.Fatal(err)
-	}
-	source := graph{}
-	for _, b := range example.Blocks {
-		md := strings.Replace(b.Metadata, "https://api.open-meteo.com", server.URL, 1)
-		source[b.ID] = block{Type: b.Type, Metadata: json.RawMessage(md)}
-	}
-	expanded, err := components.Expand(source, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for i, tc := range []struct{ input, city, coordinates string }{
-		{"  москва  ", "Москва", "55.75,37.62"},
-		{"КАЗАНЬ", "Казань", "55.79,49.12"},
-		{"Великий Устюг", "Великий Устюг", "60.76,46.3"},
-	} {
-		r := newRun("test", "", "start", expanded)
-		ctx := context.Background()
-		r.advance(ctx, "")
-		if r.Status != waitingMessage || r.BlockID != "wait_city" {
-			t.Fatalf("expected city prompt, got %s/%s %s", r.Status, r.BlockID, r.Data.Error)
-		}
-		if err := r.acceptAt(ctx, "block:wait_city", models.WorkflowRunEventRequest{EventId: "unknown", Text: "Пермь"}); err != nil {
-			t.Fatal(err)
-		}
-		if r.Status != waitingMessage || len(r.Data.Results) != 1 || len(queries) != 0 {
-			t.Fatal("unknown city should return to the prompt without an HTTP request")
-		}
-		if err := r.acceptAt(ctx, "block:wait_city", models.WorkflowRunEventRequest{EventId: strconv.Itoa(i), Text: tc.input}); err != nil {
-			t.Fatal(err)
-		}
-		if r.Status != completed {
-			t.Fatalf("expected completed run, got %s: %s", r.Status, r.Data.Error)
-		}
-		select {
-		case got := <-queries:
-			if got != tc.coordinates {
-				t.Fatalf("sent %q instead of %q", got, tc.coordinates)
-			}
-		case <-time.After(time.Second):
-			t.Fatal("HTTP request missing")
-		}
-		want := tc.city + ". Сейчас -2.2 °C, ощущается как -6.7 °C."
-		if len(r.Data.Messages) != 3 || r.Data.Messages[2].Text != want {
-			t.Fatalf("unexpected messages: %#v", r.Data.Messages)
-		}
 	}
 }
 

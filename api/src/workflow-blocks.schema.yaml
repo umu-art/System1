@@ -897,11 +897,9 @@ components:
                 "examples": [
                   {
                     "method": "GET",
-                    "url": "https://api.open-meteo.com/v1/forecast",
+                    "url": "https://example.org/api/items",
                     "query": {
-                      "latitude": 55.75,
-                      "longitude": 37.62,
-                      "current": "temperature_2m"
+                      "limit": 10
                     },
                     "response": {
                       "type": "json"
