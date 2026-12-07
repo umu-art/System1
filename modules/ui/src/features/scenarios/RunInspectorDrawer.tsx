@@ -42,6 +42,7 @@ import { buildWorkflowMermaid } from './mermaid-builders'
 export type WorkflowRunStatus =
   | 'waiting_message'
   | 'waiting_payment'
+  | 'waiting_http'
   | 'completed'
   | 'failed'
 
@@ -62,6 +63,12 @@ export const RUN_STATUS_META: Record<
   },
   waiting_payment: {
     label: 'Ждёт оплату',
+    variant: 'scenario',
+    dotTone: 'scenario',
+    pulse: true,
+  },
+  waiting_http: {
+    label: 'Ждёт внешний сервис',
     variant: 'scenario',
     dotTone: 'scenario',
     pulse: true,
@@ -126,6 +133,7 @@ export function RunInspectorDrawer({
     queryKey: queryKeys.workflowRun(runId ?? '', userId),
     enabled: open && Boolean(runId),
     initialData: initialRun,
+    refetchInterval: (query) => (query.state.data?.status === 'waiting_http' ? 2000 : false),
     queryFn: async () => {
       const fetched = await workflowRunsApi.getWorkflowRun({
         runId: runId!,

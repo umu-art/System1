@@ -48,12 +48,17 @@ func Validate(kind string, m map[string]any) error {
 			}
 		}
 	case "http":
-		for _, field := range []string{"query", "headers", "body"} {
-			_, err := BindJSON(m[field], func(source string) (any, error) {
-				return nil, Check(source, false)
-			})
-			if err != nil {
-				return fmt.Errorf("%s: %w", field, err)
+		return validateHTTPRequest(m)
+	case "poll_http":
+		request, _ := m["request"].(map[string]any)
+		if err := validateHTTPRequest(request); err != nil {
+			return fmt.Errorf("request: %w", err)
+		}
+		for _, field := range []string{"success_when", "failure_when"} {
+			if v, ok := m[field]; ok {
+				if err := check(field, v, true); err != nil {
+					return err
+				}
 			}
 		}
 	case "send_message":
@@ -62,6 +67,18 @@ func Validate(kind string, m map[string]any) error {
 				_, err := Template(s, func(src string) (any, error) { return nil, Check(src, false) })
 				return err
 			}
+		}
+	}
+	return nil
+}
+
+func validateHTTPRequest(m map[string]any) error {
+	for _, field := range []string{"path_params", "query", "headers", "body"} {
+		_, err := BindJSON(m[field], func(source string) (any, error) {
+			return nil, Check(source, false)
+		})
+		if err != nil {
+			return fmt.Errorf("%s: %w", field, err)
 		}
 	}
 	return nil

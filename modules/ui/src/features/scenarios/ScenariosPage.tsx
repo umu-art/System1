@@ -54,6 +54,7 @@ const STATUS_FILTER_OPTIONS: Array<{ value: '' | WorkflowRunStatus; label: strin
   { value: '', label: 'Все' },
   { value: 'waiting_message', label: 'waiting_message' },
   { value: 'waiting_payment', label: 'waiting_payment' },
+  { value: 'waiting_http', label: 'waiting_http' },
   { value: 'completed', label: 'completed' },
   { value: 'failed', label: 'failed' },
 ]
@@ -217,7 +218,9 @@ export function ScenariosPage() {
     () =>
       serviceSessionRuns.filter(
         (entry) =>
-          entry.run.status === 'waiting_message' || entry.run.status === 'waiting_payment',
+          entry.run.status === 'waiting_message' ||
+          entry.run.status === 'waiting_payment' ||
+          entry.run.status === 'waiting_http',
       ).length,
     [serviceSessionRuns],
   )

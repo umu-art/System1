@@ -18,6 +18,7 @@ import (
 const (
 	waitingMessage = "waiting_message"
 	waitingPayment = "waiting_payment"
+	waitingHTTP    = "waiting_http"
 	completed      = "completed"
 	failed         = "failed"
 )
@@ -31,15 +32,16 @@ type participant struct {
 }
 
 type run struct {
-	ID         string
-	WorkflowID string
-	EntryBlock string
-	BlockID    string
-	Status     string
-	Variables  runVariables
-	Graph      graph
-	Recipient  participant
-	Data       runState
+	ID             string
+	WorkflowID     string
+	EntryBlock     string
+	BlockID        string
+	Status         string
+	Variables      runVariables
+	Graph          graph
+	Recipient      participant
+	Data           runState
+	NextHTTPPollAt *time.Time
 }
 
 type runVariables struct {
@@ -56,6 +58,7 @@ type waitRegistration struct {
 }
 
 type runState struct {
+	HTTPPoll  *httpPollState                            `json:"httpPoll,omitempty"`
 	Frames    map[string]components.Frame               `json:"frames,omitempty"`
 	Waits     map[string]waitRegistration               `json:"waits,omitempty"`
 	Error     string                                    `json:"error,omitempty"`
@@ -150,6 +153,9 @@ func (r *run) advance(ctx context.Context, eventText string) {
 			}
 			next = params.OnError
 		}
+		if r.Status == waitingHTTP {
+			return
+		}
 		if r.Status != "" {
 			r.registerWait(id, params, time.Now().UTC())
 			return
@@ -238,6 +244,8 @@ func (r *run) execute(ctx context.Context, id, kind string, p parameters, eventT
 		err := errors.New("Передача в поддержку ещё не подключена")
 		r.Data.Results[id] = map[string]any{"error": err.Error(), "code": "handoff_unavailable"}
 		return "", err
+	case "poll_http":
+		return "", r.beginHTTPPoll(id, eventText)
 	case "http":
 		return r.executeHTTP(ctx, id, eventText)
 	case "condition":
@@ -310,6 +318,7 @@ func (r *run) acceptAt(ctx context.Context, key string, event models.WorkflowRun
 
 func (r *run) fail(err error) {
 	r.Status = failed
+	r.NextHTTPPollAt, r.Data.HTTPPoll = nil, nil
 	r.Data.PaymentID = ""
 	r.Data.Waits = nil
 	r.Data.Error = err.Error()

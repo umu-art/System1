@@ -19,7 +19,7 @@ ApplicationSet берёт окружения из [iac/envs](../../iac/envs), б
 
 До синхронизации подготовьте в источнике External Secrets ключ `<namespace>/s1-workflow-engine` с непустыми `DATABASE_URL` и `RABBITMQ_URL`. Имя Kubernetes Secret совпадает с именем сервиса. В обеих средах исполнитель обращается к `DIALOGS_URL=http://s1-dialogs`. Валидатор берёт `DATABASE_URL` из своего секрета, каталог включён в образ.
 
-- Примените [миграции PostgreSQL](../../db/postgres/migrations) до `V0_0_6__workflow_dialog_messages.sql` включительно. Убедитесь в успешном завершении Flyway Job. DSN исполнителя и валидатора должны указывать на одну базу.
+- Примените [миграции PostgreSQL](../../db/postgres/migrations) до `V0_0_9__workflow_http_poll.sql` включительно. Убедитесь в успешном завершении Flyway Job. DSN исполнителя и валидатора должны указывать на одну базу.
 - Валидатору нужны `USAGE` на схемы `owners` и `workflow_validator`, `SELECT` на `owners.services`, `SELECT, INSERT, UPDATE, DELETE` на `workflow_validator.workflows` и `workflow_validator.blocks`.
 - Исполнителю нужны `USAGE` на `owners`, `workflow_validator` и `workflow`, `SELECT` на `owners.services` и обе таблицы определений. В `workflow.runs` и `workflow.inbound_messages` нужны `SELECT, INSERT, UPDATE`, в `workflow.outbound_messages` — также `DELETE`.
 - При переходе на маршрутизацию по сервисам сначала обновите `s1-dialogs`: движку нужен `serviceId` в ответе `message/take`. Сообщения в очереди по-прежнему содержат ID.
@@ -145,3 +145,27 @@ curl -fsS -X DELETE "$V/api/workflow-validator/workflow?workflowId=$WF&userId=$O
 Блок `http` выполняет запрос к публичному HTTPS API. В `metadata` задаются метод, полный `url`, параметры `query`, заголовки `headers`, тело `body` и формат `response.type` (`json` или `text`). В параметрах, заголовках и теле объект `{"$cel":"input.city"}` подставляет значение из контекста. Ответ 2xx доступен в `steps.<id>.result.status` и `steps.<id>.result.body`. Граф задаёт переходы в `on.success`, `on.error` и `on.timeout`. Таймаут по умолчанию и верхний предел для запроса — 10 секунд. Максимальный размер тела — 1 МиБ. Движок соединяется с публичным IP по проверенному HTTPS и обрабатывает 3xx как ошибку.
 
 Для проверки передачи тестового токена можно указать `"headers": {"Authorization":"Bearer demo-token"}` в метаданных запроса к своему тестовому API. Метаданные сохраняются в графе, поэтому реальные ключи требуют отдельного хранения. Для операций с внешними побочными эффектами используйте идемпотентность API провайдера. При повторной обработке после отката транзакции внешний запрос может выполниться снова.
+
+
+### Ретраи и ожидание внешнего задания
+
+Для повтора запроса задайте `"retry": {"max_attempts": 3, "delay_ms": 500}`. Счёт включает первую попытку, `timeout_ms` применяется к каждой попытке. По умолчанию блок выполняет один запрос. При разрешённых повторах он повторяет временную сетевую ошибку, таймаут или HTTP 408, 429, 500, 502, 503, 504. Блок учитывает `Retry-After` в пределах бюджета исполнения шага. Для POST и PATCH с ретраями передайте стабильный `Idempotency-Key` и используйте API, который поддерживает этот ключ. В результате `attempts` показывает число выполненных попыток.
+
+Для асинхронного задания направьте `on.success` блока, создавшего задание, в `poll_http`. Первый GET запланирован сразу после сохранения запуска. Между проверками запуск находится в `waiting_http`. Движок хранит время следующей проверки и дедлайн в PostgreSQL и продолжает опрос после перезапуска. Временная ошибка переносит проверку на следующий интервал. При ответе 2xx блок проверяет `failure_when`, затем `success_when`. Следующий шаг читает последний HTTP-ответ из `steps.<id>.result.body` и число проверок из `steps.<id>.result.checks`.
+
+Пример метаданных для запроса статуса задания, созданного блоком `submit`.
+
+```json
+{
+  "request": {
+    "url": "https://example.org/api/jobs/{id}",
+    "path_params": { "id": { "$cel": "steps.submit.result.body.id" } },
+    "response": { "type": "json" }
+  },
+  "interval_ms": 2000,
+  "deadline_ms": 120000,
+  "success_when": "response.body.status == 'completed'",
+  "failure_when": "response.body.status == 'failed'",
+  "on": { "success": "deliver", "error": "unavailable", "timeout": "unavailable" }
+}
+```

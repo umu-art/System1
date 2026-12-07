@@ -780,10 +780,9 @@ components:
                   },
                   "url": {
                     "type": "string",
-                    "format": "uri",
                     "pattern": "^https://[^/?#]+",
                     "maxLength": 8192,
-                    "description": "Полный HTTPS-адрес публичного API."
+                    "description": "Полный HTTPS-адрес. Для подстановки в отдельный сегмент пути используйте {имя} и path_params."
                   },
                   "query": {
                     "type": "object",
@@ -877,6 +876,48 @@ components:
                         "minLength": 1
                       }
                     }
+                  },
+                  "path_params": {
+                    "type": "object",
+                    "maxProperties": 32,
+                    "propertyNames": {
+                      "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                    },
+                    "additionalProperties": {
+                      "oneOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "$ref": "#/$defs/binding"
+                        }
+                      ]
+                    },
+                    "description": "Значения сегментов URL в фигурных скобках."
+                  },
+                  "retry": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "max_attempts"
+                    ],
+                    "properties": {
+                      "max_attempts": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 5,
+                        "description": "Общее число попыток, включая первую. По умолчанию одна."
+                      },
+                      "delay_ms": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 5000,
+                        "default": 250,
+                        "description": "Задержка между попытками. Указанный сервисом Retry-After может её увеличить."
+                      }
+                    },
+                    "description": "Повторяет временные сетевые ошибки, таймауты и HTTP 408, 429, 500, 502, 503, 504. Для POST и PATCH нужен Idempotency-Key."
                   }
                 },
                 "$defs": {
@@ -906,6 +947,203 @@ components:
                     },
                     "on": {
                       "success": "reply",
+                      "error": "unavailable",
+                      "timeout": "unavailable"
+                    }
+                  }
+                ]
+              }
+
+          - type: poll_http
+            description: >-
+              Ожидает результата внешнего задания. Выполняет GET после входа и повторяет его
+              с заданным интервалом до выполнения условия CEL, ошибки задания или дедлайна.
+              Сохраняет результат последней проверки и число проверок в result.checks.
+            schema: |-
+              {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "request",
+                  "success_when"
+                ],
+                "properties": {
+                  "request": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "url",
+                      "response"
+                    ],
+                    "properties": {
+                      "method": {
+                        "const": "GET",
+                        "default": "GET"
+                      },
+                      "url": {
+                        "type": "string",
+                        "pattern": "^https://[^/?#]+",
+                        "maxLength": 8192,
+                        "description": "Полный HTTPS-адрес. Для подстановки в отдельный сегмент пути используйте {имя} и path_params."
+                      },
+                      "query": {
+                        "type": "object",
+                        "maxProperties": 64,
+                        "additionalProperties": {
+                          "oneOf": [
+                            {
+                              "type": [
+                                "string",
+                                "number",
+                                "boolean"
+                              ]
+                            },
+                            {
+                              "$ref": "#/$defs/binding"
+                            }
+                          ]
+                        },
+                        "description": "Параметры URL. Поддерживает вычисляемые значения."
+                      },
+                      "headers": {
+                        "type": "object",
+                        "maxProperties": 64,
+                        "propertyNames": {
+                          "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
+                        },
+                        "additionalProperties": {
+                          "oneOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "$ref": "#/$defs/binding"
+                            }
+                          ]
+                        },
+                        "description": "Заголовки запроса. Значения литералов сохраняются в графе. Используйте в примерах только демонстрационные ключи."
+                      },
+                      "response": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "type"
+                        ],
+                        "properties": {
+                          "type": {
+                            "enum": [
+                              "json",
+                              "text"
+                            ]
+                          }
+                        }
+                      },
+                      "timeout_ms": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 10000,
+                        "default": 10000,
+                        "description": "Таймаут всего запроса в миллисекундах."
+                      },
+                      "path_params": {
+                        "type": "object",
+                        "maxProperties": 32,
+                        "propertyNames": {
+                          "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                        },
+                        "additionalProperties": {
+                          "oneOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "$ref": "#/$defs/binding"
+                            }
+                          ]
+                        },
+                        "description": "Значения сегментов URL в фигурных скобках."
+                      }
+                    }
+                  },
+                  "interval_ms": {
+                    "type": "integer",
+                    "minimum": 250,
+                    "maximum": 60000,
+                    "default": 2000,
+                    "description": "Пауза между проверками, мс. Первая проверка выполняется сразу."
+                  },
+                  "deadline_ms": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 3600000,
+                    "default": 120000,
+                    "description": "Общий срок ожидания, мс."
+                  },
+                  "success_when": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Условие CEL готовности. В response доступны body и status ответа."
+                  },
+                  "failure_when": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Условие CEL сбоя внешнего задания. Проверяется до success_when."
+                  },
+                  "on": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "success": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "error": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "timeout": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                },
+                "$defs": {
+                  "binding": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "$cel"
+                    ],
+                    "properties": {
+                      "$cel": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                },
+                "examples": [
+                  {
+                    "request": {
+                      "url": "https://example.org/api/jobs/{id}",
+                      "path_params": {
+                        "id": {
+                          "$cel": "steps.submit.result.body.id"
+                        }
+                      },
+                      "response": {
+                        "type": "json"
+                      }
+                    },
+                    "interval_ms": 2000,
+                    "deadline_ms": 120000,
+                    "success_when": "response.body.status == 'completed'",
+                    "failure_when": "response.body.status == 'failed'",
+                    "on": {
+                      "success": "done",
                       "error": "unavailable",
                       "timeout": "unavailable"
                     }

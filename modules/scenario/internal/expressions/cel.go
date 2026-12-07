@@ -14,7 +14,7 @@ import (
 
 var environment = sync.OnceValues(func() (*cel.Env, error) {
 	options := []cel.EnvOption{cel.OptionalTypes(), cel.ParserExpressionSizeLimit(8192), cel.ParserRecursionLimit(64)}
-	for _, name := range []string{"input", "state", "event", "steps", "args", "config", "local"} {
+	for _, name := range []string{"input", "state", "event", "steps", "args", "config", "local", "response"} {
 		options = append(options, cel.Variable(name, cel.MapType(cel.StringType, cel.DynType)))
 	}
 	for _, name := range []string{"it", "value"} {

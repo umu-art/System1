@@ -11,26 +11,32 @@ import (
 	"net/netip"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 
 	"system1/scenario/internal/expressions"
 )
 
-const maxHTTPBody = 1 << 20
+const (
+	maxHTTPBody          = 1 << 20
+	defaultHTTPTimeoutMS = 10000
+)
 
 type httpParameters struct {
-	Method  string
-	URL     string
-	Query   map[string]any
-	Headers map[string]any
-	Body    *struct {
+	Method     string
+	URL        string
+	Query      map[string]any
+	PathParams map[string]any `json:"path_params"`
+	Headers    map[string]any
+	Body       *struct {
 		Type  string
 		Value any
 	}
 	Response  struct{ Type string }
 	TimeoutMS int `json:"timeout_ms"`
 	On        map[string]string
+	Retry     httpRetry
 }
 
 var workflowHTTPClient = &http.Client{
@@ -50,78 +56,80 @@ func (r *run) executeHTTP(ctx context.Context, id, eventText string) (string, er
 	if err := json.Unmarshal(r.Graph[id].Metadata, &params); err != nil {
 		return "", errors.New("Invalid HTTP block metadata")
 	}
-	timeout := params.TimeoutMS
-	if timeout <= 0 || timeout > 10000 {
-		timeout = 10000
-	}
-	ctx, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Millisecond)
-	defer cancel()
+	result, outcome := r.requestHTTP(ctx, params, eventText)
+	return r.finishHTTP(id, params.On, result, outcome.port, outcome.err)
+}
 
-	result, err := performHTTP(ctx, workflowHTTPClient, params, func(source string) (any, error) {
-		return r.evaluate(source, eventText, nil)
-	})
-	port := "success"
+type httpOutcome struct {
+	port       string
+	err        error
+	retryable  bool
+	retryAfter time.Duration
+}
+
+func (r *run) finishHTTP(id string, targets map[string]string, result map[string]any, port string, err error) (string, error) {
 	if err != nil {
-		port = "error"
-		var timeoutError net.Error
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) || (errors.As(err, &timeoutError) && timeoutError.Timeout()) {
-			port = "timeout"
-		}
 		result["error"] = err.Error()
 	}
 	r.Data.Results[id] = result
-	target := params.On[port]
+	target := targets[port]
 	if target == "" && err != nil {
 		return "", err
 	}
 	return target, nil
 }
 
-func performHTTP(ctx context.Context, client *http.Client, p httpParameters, eval func(string) (any, error)) (map[string]any, error) {
-	result := map[string]any{"status": nil, "body": nil}
-	req, err := makeHTTPRequest(ctx, p, eval)
+func (r *run) requestHTTP(ctx context.Context, params httpParameters, eventText string) (map[string]any, httpOutcome) {
+	req, err := makeHTTPRequest(ctx, params, func(source string) (any, error) {
+		return r.evaluate(source, eventText, nil)
+	})
 	if err != nil {
-		return result, err
+		return emptyHTTPResult(), httpOutcome{port: "error", err: err}
 	}
+	return performHTTP(ctx, workflowHTTPClient, req, params)
+}
+
+func emptyHTTPResult() map[string]any {
+	return map[string]any{"status": nil, "body": nil}
+}
+
+func readHTTP(ctx context.Context, client *http.Client, req *http.Request, p httpParameters, result map[string]any) httpOutcome {
 	res, err := client.Do(req)
 	if err != nil {
-		// url.Error can contain query parameters from the request.
-		if ctx.Err() != nil {
-			return result, ctx.Err()
-		}
-		return result, errors.New("HTTP request failed")
+		// The client error can include the full URL, including private query values.
+		return httpIOError(ctx, err, "HTTP request failed")
 	}
 	defer res.Body.Close()
 
 	result["status"] = res.StatusCode
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return result, errors.New("HTTP response status " + strconv.Itoa(res.StatusCode))
+		return httpOutcome{port: "error", err: errors.New("HTTP response status " + strconv.Itoa(res.StatusCode)), retryable: transientHTTPStatus(res.StatusCode), retryAfter: retryAfter(res.Header.Get("Retry-After"), time.Now())}
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, maxHTTPBody+1))
 	if err != nil {
-		return result, errors.New("Could not read HTTP response")
+		return httpIOError(ctx, err, "Could not read HTTP response")
 	}
 	if len(data) > maxHTTPBody {
-		return result, errors.New("HTTP response exceeds 1 MiB")
+		return httpOutcome{port: "error", err: errors.New("HTTP response exceeds 1 MiB")}
 	}
 	if p.Response.Type == "text" {
 		if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
-			return result, errors.New("HTTP response is not valid UTF-8 text")
+			return httpOutcome{port: "error", err: errors.New("HTTP response is not valid UTF-8 text")}
 		}
 		result["body"] = string(data)
 	} else if len(data) > 0 {
 		var body any
 		if err := json.Unmarshal(data, &body); err != nil {
-			return result, errors.New("HTTP response is not valid JSON")
+			return httpOutcome{port: "error", err: errors.New("HTTP response is not valid JSON")}
 		}
 		// PostgreSQL JSONB cannot store U+0000 in a string.
 		normalized, err := json.Marshal(body)
 		if err != nil || !jsonbText(normalized) {
-			return result, errors.New("HTTP response contains an unsupported JSON value")
+			return httpOutcome{port: "error", err: errors.New("HTTP response contains an unsupported JSON value")}
 		}
 		result["body"] = body
 	}
-	return result, nil
+	return httpOutcome{port: "success"}
 }
 
 func jsonbText(data []byte) bool {
@@ -140,6 +148,9 @@ func makeHTTPRequest(ctx context.Context, p httpParameters, eval func(string) (a
 	u, err := url.Parse(p.URL)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
 		return nil, errors.New("HTTP URL must be an absolute HTTPS URL")
+	}
+	if err := bindHTTPPath(u, p.PathParams, eval); err != nil {
+		return nil, err
 	}
 	query, err := url.ParseQuery(u.RawQuery)
 	if err != nil {
@@ -204,6 +215,40 @@ func makeHTTPRequest(ctx context.Context, p httpParameters, eval func(string) (a
 		req.Header.Set("Content-Type", "application/json")
 	}
 	return req, nil
+}
+
+// Path parameters replace whole segments. Their values never change the origin or query.
+func bindHTTPPath(u *url.URL, params map[string]any, eval func(string) (any, error)) error {
+	segments := strings.Split(u.EscapedPath(), "/")
+	used := make(map[string]bool, len(params))
+	for i, segment := range segments {
+		if !strings.HasPrefix(segment, "%7B") || !strings.HasSuffix(segment, "%7D") {
+			continue
+		}
+		key := segment[3 : len(segment)-3]
+		binding, exists := params[key]
+		if !exists {
+			return errors.New("Missing HTTP path parameter")
+		}
+		value, err := expressions.BindJSON(binding, eval)
+		if err != nil {
+			return errors.New("Could not evaluate an HTTP path parameter")
+		}
+		text, ok := value.(string)
+		if !ok || text == "" || text == "." || text == ".." {
+			return errors.New("HTTP path parameter must be a nonempty string other than dot segments")
+		}
+		segments[i] = url.PathEscape(text)
+		used[key] = true
+	}
+	if len(used) != len(params) {
+		return errors.New("HTTP path parameter must match a URL segment in braces")
+	}
+	if len(used) != 0 {
+		u.RawPath = strings.Join(segments, "/")
+		u.Path, _ = url.PathUnescape(u.RawPath)
+	}
+	return nil
 }
 
 func dialPublicHTTP(ctx context.Context, network, address string) (net.Conn, error) {
