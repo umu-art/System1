@@ -31,6 +31,32 @@ services:
       timeout: 10s
       retries: 20
 
+  rustfs:
+    image: rustfs/rustfs:1.0.7
+    environment:
+      RUSTFS_ACCESS_KEY: system1
+      RUSTFS_SECRET_KEY: system1-local
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_BOOTSTRAP_ENDPOINT: http://127.0.0.1:9000
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - rustfs:/data
+    configs:
+      - source: rustfs-buckets
+        target: /etc/rustfs/bootstrap/buckets.json
+    healthcheck:
+      test: curl -fsS http://127.0.0.1:9000/health/ready
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
 volumes:
   postgres:
   rabbitmq:
+  rustfs:
+
+configs:
+  rustfs-buckets:
+    content: '["s1-files"]'

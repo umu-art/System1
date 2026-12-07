@@ -3,6 +3,10 @@ module system1/platform
 go 1.25.0
 
 require (
+	github.com/aws/aws-sdk-go-v2 v1.49.0
+	github.com/aws/aws-sdk-go-v2/credentials v1.21.8
+	github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager v0.6.3
+	github.com/aws/aws-sdk-go-v2/service/s3 v1.117.1
 	github.com/caarlos0/env/v11 v11.4.1
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/google/uuid v1.6.0
@@ -12,10 +16,20 @@ require (
 	github.com/stretchr/testify v1.12.1
 	s1_channels_gateway_api v0.0.0-00010101000000-000000000000
 	s1_dialogs_api v0.0.0-00010101000000-000000000000
+	s1_files_api v0.0.0-00010101000000-000000000000
 	s1_owners_api v0.0.0-00010101000000-000000000000
 )
 
 require (
+	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.29 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.15 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.15 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.15 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.27 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.16 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.15 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.20.15 // indirect
+	github.com/aws/smithy-go v1.28.11 // indirect
 	github.com/kr/pretty v0.3.1 // indirect
 	github.com/rogpeppe/go-internal v1.14.1 // indirect
 	go.opentelemetry.io/otel/sdk/metric v1.44.0 // indirect
@@ -87,3 +101,5 @@ tool github.com/sqlc-dev/sqlc/cmd/sqlc
 replace s1_channels_gateway_api => ../../api/build/s1-channels-gateway-api
 
 replace s1_owners_api => ../../api/build/s1-owners-api
+
+replace s1_files_api => ../../api/build/s1-files-api

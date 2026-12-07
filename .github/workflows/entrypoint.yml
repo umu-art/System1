@@ -30,6 +30,10 @@ jobs:
             name: s1-channels-gateway
             script: go
 
+          - module: modules/platform
+            name: s1-files
+            script: go
+
           - module: modules/scenario
             name: s1-workflow-engine
             script: go

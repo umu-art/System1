@@ -29,3 +29,4 @@ formatters:
         - s1_dialogs_api
         - s1_channels_gateway_api
         - s1_owners_api
+        - s1_files_api
