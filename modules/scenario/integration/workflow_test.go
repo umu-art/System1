@@ -25,6 +25,7 @@ import (
 )
 
 func TestWorkflowServices(t *testing.T) {
+	t.Setenv("ENGINE_PAYMENT_EVENT_TOKEN", strings.Repeat("e", 32))
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("TEST_DATABASE_URL must point to a migrated PostgreSQL test database")
@@ -229,11 +230,12 @@ func TestWorkflowServices(t *testing.T) {
 		t.Fatalf("did not wait for payment: %+v", state)
 	}
 
-	paymentEvents := "/api/workflow-engine/run/" + paymentRunID + "/events"
-	request(t, engine.URL, "POST", paymentEvents, ownerID, runapi.WorkflowRunEventRequest{
+	request(t, engine.URL, "POST", "/api/workflow-engine/run/"+paymentRunID+"/events", ownerID, runapi.WorkflowRunEventRequest{EventId: uuid.NewString(), PaymentId: "test-payment", PaymentStatus: "succeeded"}, nil, 403)
+	paymentEvents := "/internal/workflow-engine/run/" + paymentRunID + "/payment"
+	request(t, engine.URL, "POST", paymentEvents, "", runapi.SalesWorkflowEvent{ServiceId: serviceID,
 		EventId: uuid.NewString(), PaymentId: "incorrect", PaymentStatus: "succeeded",
 	}, nil, 409)
-	request(t, engine.URL, "POST", paymentEvents, ownerID, runapi.WorkflowRunEventRequest{
+	request(t, engine.URL, "POST", paymentEvents, "", runapi.SalesWorkflowEvent{ServiceId: serviceID,
 		EventId: uuid.NewString(), PaymentId: "test-payment", PaymentStatus: "succeeded",
 	}, &state, 200)
 	state = runapi.WorkflowRunDto{}
@@ -247,7 +249,7 @@ func TestWorkflowServices(t *testing.T) {
 	request(t, engine.URL, "POST", "/api/workflow-engine/run", ownerID, runapi.StartWorkflowRunRequest{
 		RunId: canceledRunID, WorkflowId: payment.WorkflowId, EntryBlockId: "start",
 	}, &canceled, 200)
-	request(t, engine.URL, "POST", "/api/workflow-engine/run/"+canceledRunID+"/events", ownerID, runapi.WorkflowRunEventRequest{
+	request(t, engine.URL, "POST", "/internal/workflow-engine/run/"+canceledRunID+"/payment", "", runapi.SalesWorkflowEvent{ServiceId: serviceID,
 		EventId: uuid.NewString(), PaymentId: "test-payment", PaymentStatus: "canceled",
 	}, &canceled, 200)
 	saved = savedRun(canceledRunID)
@@ -388,6 +390,9 @@ func request(t *testing.T, base, method, path, userID string, body, result any, 
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if strings.HasPrefix(path, "/internal/workflow-engine/") {
+		req.Header.Set("Authorization", "Bearer "+os.Getenv("ENGINE_PAYMENT_EVENT_TOKEN"))
+	}
 	if userID != "" {
 		query := req.URL.Query()
 		query.Set("userId", userID)

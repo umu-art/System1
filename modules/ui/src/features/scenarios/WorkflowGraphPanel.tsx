@@ -34,6 +34,7 @@ import { cn } from '@/lib/utils'
 import {
   extractBlockTransitions,
   isEntryBlock,
+  hasPaymentBlocks,
   isRunnableFallbackBlock,
   orderWorkflowBlocks,
   parseBlockMetadata,
@@ -257,7 +258,7 @@ export function WorkflowGraphPanel({
   const blockIds = useMemo(() => new Set(blocks.map((b) => b.id)), [blocks])
   const runnableBlocks = useMemo(() => {
     const strict = orderedBlocks.filter(isEntryBlock)
-    return strict.length > 0 ? strict : orderedBlocks.filter(isRunnableFallbackBlock)
+    return strict.length > 0 || hasPaymentBlocks(orderedBlocks) ? strict : orderedBlocks.filter(isRunnableFallbackBlock)
   }, [orderedBlocks])
 
   const defaultSelectedId = useMemo(() => {

@@ -32,6 +32,7 @@ type participant struct {
 }
 
 type run struct {
+	ServiceID string
 	ID             string
 	WorkflowID     string
 	EntryBlock     string
@@ -269,7 +270,9 @@ func (r *run) execute(ctx context.Context, id, kind string, p parameters, eventT
 		if err := r.writeVariable(kind, p.Ref, value); err != nil {
 			return "", err
 		}
-	case "create_invoice", "generate_audio", "generate_video":
+	case "create_invoice":
+		return r.createInvoice(ctx, id, p)
+	case "generate_audio", "generate_video":
 		return "", errors.New("Provider is not connected")
 	default:
 		return "", fmt.Errorf("Unsupported block type %q", kind)

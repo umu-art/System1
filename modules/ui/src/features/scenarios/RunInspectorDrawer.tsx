@@ -2,18 +2,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
   ArrowRight,
-  CheckCircle2,
-  CreditCard,
   MessageSquare,
   RefreshCw,
   Send,
   X,
-  XCircle,
 } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import type {
   ServiceClientDto,
-  WorkflowPaymentStatus,
   WorkflowRunDto,
 } from 's1-ui-api'
 import { toast } from 'sonner'
@@ -124,7 +120,6 @@ export function RunInspectorDrawer({
 
   const [tab, setTab] = useState<'state' | 'json'>('state')
   const [messageText, setMessageText] = useState('')
-  const [paymentIdInput, setPaymentIdInput] = useState('')
   const [eventError, setEventError] = useState<string | null>(null)
   const [diagramDirection, setDiagramDirection] = useState<MermaidDirection>('TD')
   const [inspectedBlockId, setInspectedBlockId] = useState<string | null>(null)
@@ -199,25 +194,17 @@ export function RunInspectorDrawer({
     setTab('state')
     setEventError(null)
     setMessageText('')
-    setPaymentIdInput('')
     setInspectedBlockId(null)
   }, [open, runId])
 
   const sendEventMutation = useMutation({
-    mutationFn: async (
-      payload:
-        | { kind: 'text'; text: string }
-        | { kind: 'payment'; paymentId: string; paymentStatus: WorkflowPaymentStatus },
-    ) => {
+    mutationFn: async (text: string) => {
       if (!run) throw new Error('Запуск не загружен')
       const eventId = crypto.randomUUID()
       return workflowRunsApi.acceptWorkflowRunEvent({
         runId: run.runId,
         userId,
-        workflowRunEventRequest:
-          payload.kind === 'text'
-            ? { eventId, text: payload.text }
-            : { eventId, paymentId: payload.paymentId, paymentStatus: payload.paymentStatus },
+        workflowTextEvent: { eventId, text },
       })
     },
     onSuccess: (updated) => {
@@ -240,17 +227,7 @@ export function RunInspectorDrawer({
     const trimmed = messageText.trim()
     if (!trimmed) return
     setEventError(null)
-    sendEventMutation.mutate({ kind: 'text', text: trimmed })
-  }
-
-  const handleSendPayment = (paymentStatus: WorkflowPaymentStatus) => {
-    const pid = paymentIdInput.trim()
-    if (!pid) {
-      setEventError('Укажите paymentId для подтверждения или отмены платежа.')
-      return
-    }
-    setEventError(null)
-    sendEventMutation.mutate({ kind: 'payment', paymentId: pid, paymentStatus })
+    sendEventMutation.mutate(trimmed)
   }
 
   const linkedClient = clientId ? clientMap.get(clientId) : undefined
@@ -464,7 +441,7 @@ export function RunInspectorDrawer({
           {(run.status === 'waiting_message' || run.status === 'waiting_payment') && (
             <div className="space-y-2">
               <div className="font-mono text-[10px] uppercase tracking-wider text-muted">
-                Симулятор событий
+                {run.status === 'waiting_payment' ? 'Оплата' : 'Симулятор событий'}
               </div>
 
               {run.status === 'waiting_message' && !dialogId && (
@@ -518,45 +495,7 @@ export function RunInspectorDrawer({
               )}
 
               {run.status === 'waiting_payment' && (
-                <div className="space-y-3 rounded-xl border border-domain-scenario/35 bg-domain-scenario/8 p-3.5">
-                  <div className="flex items-center gap-2 text-xs font-medium text-foreground">
-                    <CreditCard className="h-4 w-4 text-domain-scenario" />
-                    <span>Ожидание результата платежа</span>
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="sim-payment-id">paymentId</Label>
-                    <Input
-                      id="sim-payment-id"
-                      value={paymentIdInput}
-                      onChange={(e) => setPaymentIdInput(e.target.value)}
-                      placeholder="Идентификатор платежа"
-                      className="font-mono text-xs"
-                      disabled={sendEventMutation.isPending}
-                    />
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="primary"
-                      disabled={!paymentIdInput.trim() || sendEventMutation.isPending}
-                      onClick={() => handleSendPayment('succeeded')}
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      Подтвердить оплату (succeeded)
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="danger"
-                      disabled={!paymentIdInput.trim() || sendEventMutation.isPending}
-                      onClick={() => handleSendPayment('canceled')}
-                    >
-                      <XCircle className="h-3.5 w-3.5" />
-                      Отменить оплату (canceled)
-                    </Button>
-                  </div>
-                </div>
+                <p className="text-sm text-secondary">Ожидаем подтверждения платежа от ЮKassa.</p>
               )}
 
               {eventError && (

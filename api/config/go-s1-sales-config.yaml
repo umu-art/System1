@@ -1,0 +1,20 @@
+sources: "s1-sales.yaml"
+target: s1-sales-api
+generatorName: go-echo-server
+templateDir: config/go-echo-server-templates
+
+additionalProperties:
+  serverPort: '80'
+  packageName: 's1_sales_api'
+
+globalProperties:
+  apis: ''
+  models: ''
+  supportingFiles:
+    - go.mod
+    - main.go
+
+  modelTests: false
+  apiTests: false
+  modelDocs: false
+  apiDocs: false

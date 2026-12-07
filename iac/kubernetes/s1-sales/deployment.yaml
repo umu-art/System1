@@ -1,0 +1,92 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: s1-sales
+  labels:
+    app: s1-sales
+spec:
+  replicas: 2
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels:
+      app: s1-sales
+  template:
+    metadata:
+      labels:
+        app: s1-sales
+    spec:
+      containers:
+        - name: s1-sales
+          image: ghcr.io/umu-art/s1-sales
+          imagePullPolicy: Always
+
+          ports:
+            - name: http
+              containerPort: 8080
+
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: s1-sales
+                  key: DATABASE_URL
+            - name: SALES_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: s1-sales
+                  key: SALES_ENCRYPTION_KEY
+            - name: SALES_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: s1-sales
+                  key: SALES_API_TOKEN
+            - name: ENGINE_PAYMENT_EVENT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: s1-sales
+                  key: ENGINE_PAYMENT_EVENT_TOKEN
+            - name: SALES_MODE
+              valueFrom:
+                secretKeyRef:
+                  name: s1-sales
+                  key: SALES_MODE
+                  optional: true
+
+          envFrom:
+            - configMapRef:
+                name: s1-env
+
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "50M"
+            limits:
+              memory: "100M"
+
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+
+      imagePullSecrets:
+        - name: github-container-registry
+
+      restartPolicy: Always

@@ -102,7 +102,8 @@ func enterWorkflow(ctx context.Context, tx pgx.Tx, serviceID string, recipient p
 			return current, true, err
 		}
 	}
-	current := newRun(uuid.NewString(), workflowID, entryID, snapshot)
+	current := newRun(uuid.NewSHA1(uuid.NameSpaceOID, []byte(serviceID+"/"+workflowID+"/"+event.EventId)).String(), workflowID, entryID, snapshot)
+	current.ServiceID = serviceID
 	current.Recipient = recipient
 	current.advance(ctx, event.Text)
 	if entryType == "wait_message" {

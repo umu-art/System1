@@ -99,13 +99,10 @@ const KNOWN_EXAMPLES: Record<
   create_invoice: {
     id: 'billing.invoice',
     metadata: {
-      shopId: '123456',
-      secretKey: '<YUKASSA_SECRET_KEY>',
       amount: {
         value: '490.00',
         currency: 'RUB',
       },
-      returnUrl: 'https://example.com/payments/return',
       description: 'Доступ к сценарию на 1 месяц',
       next: 'billing.wait_payment',
       onError: 'billing.invoice_failed',

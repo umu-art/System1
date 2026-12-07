@@ -11,7 +11,7 @@
 3. Исполнитель записывает новое состояние, связь `workflow.inbound_messages.run_id` и исходящие тексты в `workflow.outbound_messages` одной транзакцией. Затем подтверждает вход через `POST /api/dialogs/message/processed`. При повторной доставке уже обработанного ID исполнитель может повторить подтверждение. Если процесс остановился или потерял ответ `take` до сохранения состояния, повторный `take` возвращает 409. Для такого зависшего входа потребуется разбор на стороне диалогов.
 4. Исполнитель отправляет текст через `POST /api/dialogs/message` с `direction=outbound`. `s1-dialogs` публикует ответ для `s1-channels-gateway` в `s1.dialogs.outbound`. После временного сбоя исполнитель повторяет отправку. Если ответ HTTP потерян после сохранения сообщения, повтор может создать дубликат. В БД запуска `messages[].dialogsStatus` принимает значения `pending`, `accepted` или `rejected`. `accepted` означает, что `s1-dialogs` вернул HTTP 201 при сохранении текста. Публикация в RabbitMQ проверяется отдельно. Фактическое получение проверяется в канале клиента.
 
-В личном диалоге поддерживается текст. Кнопки сохраняются во внутреннем состоянии запуска. Отправка сообщения без текста завершает диалоговый запуск ошибкой. Для запуска через API используйте `POST /api/workflow-engine/run` с `runId`, `workflowId` и `entryBlockId`, затем `POST /api/workflow-engine/run/{runId}/events` с новым `eventId`. Блоки `create_invoice`, `generate_audio` и `generate_video` пока возвращают ошибку `Provider is not connected`. При заданном `onError` исполнитель переходит к указанному блоку, иначе завершает запуск со статусом `failed`. Входные данные, переменные, результаты блоков и исходящие реплики хранятся в БД исполнителя для каждого запуска. API возвращает `runId`, `workflowId`, `status` и, когда применимо, `blockId` и `error`. Проверить статус можно через `GET /api/workflow-engine/run/{runId}?userId=…`. Пример графа находится в [workflow.example.json](../../docs/workflow/workflow.example.json).
+В личном диалоге поддерживается текст. Кнопки сохраняются во внутреннем состоянии запуска. Отправка сообщения без текста завершает диалоговый запуск ошибкой. Для запуска через API используйте `POST /api/workflow-engine/run` с `runId`, `workflowId` и `entryBlockId`, затем `POST /api/workflow-engine/run/{runId}/events` с новым `eventId`. Блоки `generate_audio` и `generate_video` пока возвращают ошибку `Provider is not connected`. При заданном `onError` исполнитель переходит к указанному блоку, иначе завершает запуск со статусом `failed`. Входные данные, переменные, результаты блоков и исходящие реплики хранятся в БД исполнителя для каждого запуска. API возвращает `runId`, `workflowId`, `status` и, когда применимо, `blockId` и `error`. Проверить статус можно через `GET /api/workflow-engine/run/{runId}?userId=…`. Пример графа находится в [workflow.example.json](../../docs/workflow/workflow.example.json).
 
 ## Выкладка на стенд и в production
 
@@ -19,7 +19,7 @@ ApplicationSet берёт окружения из [iac/envs](../../iac/envs), б
 
 До синхронизации подготовьте в источнике External Secrets ключ `<namespace>/s1-workflow-engine` с непустыми `DATABASE_URL` и `RABBITMQ_URL`. Имя Kubernetes Secret совпадает с именем сервиса. В обеих средах исполнитель обращается к `DIALOGS_URL=http://s1-dialogs`. Валидатор берёт `DATABASE_URL` из своего секрета, каталог включён в образ.
 
-- Примените [миграции PostgreSQL](../../db/postgres/migrations) до `V0_0_9__workflow_http_poll.sql` включительно. Убедитесь в успешном завершении Flyway Job. DSN исполнителя и валидатора должны указывать на одну базу.
+- Примените [миграции PostgreSQL](../../db/postgres/migrations) до `V0_0_9__sales.sql` включительно. Убедитесь в успешном завершении Flyway Job. DSN исполнителя и валидатора должны указывать на одну базу.
 - Валидатору нужны `USAGE` на схемы `owners` и `workflow_validator`, `SELECT` на `owners.services`, `SELECT, INSERT, UPDATE, DELETE` на `workflow_validator.workflows` и `workflow_validator.blocks`.
 - Исполнителю нужны `USAGE` на `owners`, `workflow_validator` и `workflow`, `SELECT` на `owners.services` и обе таблицы определений. В `workflow.runs` и `workflow.inbound_messages` нужны `SELECT, INSERT, UPDATE`, в `workflow.outbound_messages` — также `DELETE`.
 - При переходе на маршрутизацию по сервисам сначала обновите `s1-dialogs`: движку нужен `serviceId` в ответе `message/take`. Сообщения в очереди по-прежнему содержат ID.
@@ -169,3 +169,24 @@ curl -fsS -X DELETE "$V/api/workflow-validator/workflow?workflowId=$WF&userId=$O
   "on": { "success": "deliver", "error": "unavailable", "timeout": "unavailable" }
 }
 ```
+
+## Оплата через ЮKassa
+
+В карточке сервиса откройте **Оплата**. Введите `shopId`, секретный ключ магазина и HTTPS-адрес, куда вернётся покупатель. `s1-sales` подтверждает магазин через `GET /v3/me` и сохраняет подключение для текущих `serviceId`, владельца и режима. Для ручной проверки через ЮKassa нужны реквизиты её тестового магазина. При возврате покупателя на сайт сценарий всё ещё ждёт подтверждения.
+
+В UI есть готовый сценарий заказа. Блок `create_invoice` передаёт в `s1-sales` сумму в RUB, идентификаторы сервиса, запуска и клиента диалога. Сервис создаёт платёж через `POST /v3/payments`. В `send_message.text` передайте `{"ref":"order.invoice.result.paymentUrl"}`, а в `wait_payment.paymentId` — `{"ref":"order.invoice.result.paymentId"}`. Подставьте ID вашего блока вместо `order.invoice`. Для старого графа подключите магазин в карточке сервиса и удалите старые поля подключения перед повторной публикацией.
+
+| Вызов | Доступ |
+| --- | --- |
+| `PUT /api/sales/services/{serviceId}/connection`, `GET` по тому же адресу | Владелец с сессией `s1_token` |
+| `GET /api/sales/payments?serviceId=…&clientId=…`, `GET /api/sales/payments/{paymentId}` | Владелец. Фильтр по клиенту необязателен |
+| `POST /api/sales/payments/{paymentId}/refunds` | Владелец. Полный возврат, заголовок `Idempotency-Key` с UUID |
+| `POST /api/sales/payments` | Движок через ClusterIP с сервисным токеном. HTTPRoute исключает этот метод создания |
+| `POST /webhooks/yookassa/{connectionId}` | Внешние уведомления. Поставьте этот адрес в кабинете ЮKassa для `payment.succeeded` и `payment.canceled` |
+| `POST /internal/workflow-engine/run/{runId}/payment` | `s1-sales` через ClusterIP с отдельным сервисным токеном |
+
+После вебхука или по таймеру сервис сверяет платёж с ЮKassa через `GET /v3/payments/{id}`. PostgreSQL хранит связь с запуском и клиентом, сумму, ссылку, статус, возврат и очередь доставки результата. Повторы используют сохранённые ключи идемпотентности. При неоднозначном создании сервис повторяет тот же запрос в пределах 23 часов. По истечении этого окна платёж или возврат в состоянии `creating` требует ручной сверки.
+
+**Настройки запуска.** Примените миграции, затем укажите в Vault для `s1-sales` переменные `DATABASE_URL`, `SALES_ENCRYPTION_KEY` (32 случайных байта в Base64 для AES-GCM), `SALES_API_TOKEN` и `ENGINE_PAYMENT_EVENT_TOKEN` (два разных случайных секрета минимум по 32 символа). Kubernetes передаёт оба сервисных токена движку. При локальном запуске укажите `OWNERS_URL` и `ENGINE_URL` для сервиса оплаты и `SALES_URL` для движка. `SALES_MODE` по умолчанию равен `test`. Для продакшена также требуется аутентификация маршрутов редактирования графа и запуска сценария, которые сейчас используют временный параметр `userId`.
+
+**Проверка в WSL.** Сгенерируйте API командой `python3 api/build.py --langs go ts`. В отдельной тестовой PostgreSQL примените все миграции и задайте её DSN в `TEST_DATABASE_URL`. Из каталога `modules/scenario` выполните `go test -count=1 -v ./internal/sales -run TestPaymentFlow`. Тест запускает валидатор, движок и сервис оплаты по HTTP, использует локальные имитаторы ЮKassa и проверки сессии. Для ручного прогона с тестовым магазином запустите `go run ./s1-sales` вместе с движком и сервисом владельцев, откройте полученную ссылку и оплатите тестовой картой. Фоновая сверка работает и без публичного адреса для вебхуков.

@@ -6,7 +6,8 @@ import (
 	"testing"
 )
 
-func TestProviderStubs(t *testing.T) {
+func TestDisconnectedProviders(t *testing.T) {
+	t.Setenv("SALES_URL", "")
 	for _, kind := range []string{"create_invoice", "generate_audio", "generate_video"} {
 		t.Run(kind, func(t *testing.T) {
 			blocks := graph{"operation": {Type: kind, Metadata: json.RawMessage(`{}`)}}

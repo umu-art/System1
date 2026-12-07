@@ -10,6 +10,7 @@ import { upsertSessionRun } from '@/lib/session-runs'
 import { cn, shortUuid } from '@/lib/utils'
 import {
   isEntryBlock,
+  hasPaymentBlocks,
   isRunnableFallbackBlock,
   parseBlockMetadata,
 } from './demo-workflows'
@@ -39,7 +40,7 @@ export function StartRunModal({
 
   const entryCandidates = useMemo(() => {
     const strict = blocks.filter(isEntryBlock)
-    if (strict.length > 0) return strict
+    if (strict.length > 0 || hasPaymentBlocks(blocks)) return strict
     return blocks.filter(isRunnableFallbackBlock)
   }, [blocks])
 

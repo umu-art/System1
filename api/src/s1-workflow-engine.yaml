@@ -88,7 +88,7 @@ paths:
       operationId: acceptWorkflowRunEvent
       summary: Продолжить ожидающий запуск
       description: >-
-        Передайте текст для запуска без диалога или статус платежа, который ожидает текущий блок.
+        Передайте текст для запуска без диалога. Платёжные события принимает внутренний маршрут.
         Текст для запуска с диалогом поступает из s1-dialogs.
         Повтор уже принятого события с тем же содержимым возвращает текущее состояние.
       requestBody:
@@ -96,7 +96,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/WorkflowRunEventRequest'
+              $ref: '#/components/schemas/WorkflowTextEvent'
       responses:
         '200':
           $ref: '#/components/responses/WorkflowRun'
@@ -107,7 +107,40 @@ paths:
         '409':
           description: Запуск ожидает другое событие или eventId уже использован для другого содержимого.
 
+  /internal/workflow-engine/run/{runId}/payment:
+    post:
+      tags:
+      - workflow
+      operationId: acceptSalesEvent
+      summary: Принять проверенный результат от сервиса продаж
+      security:
+      - salesToken: []
+      parameters:
+      - name: runId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SalesWorkflowEvent'
+      responses:
+        '200':
+          description: Успешная операция.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkflowRunDto'
+
 components:
+  securitySchemes:
+    salesToken:
+      type: http
+      scheme: bearer
   responses:
     WorkflowRun:
       description: Текущее сохранённое состояние запуска.
@@ -127,6 +160,25 @@ components:
         format: uuid
 
   schemas:
+    SalesWorkflowEvent:
+      type: object
+      required:
+      - eventId
+      - serviceId
+      - paymentId
+      - paymentStatus
+      properties:
+        eventId:
+          type: string
+          format: uuid
+        serviceId:
+          type: string
+          format: uuid
+        paymentId:
+          type: string
+          format: uuid
+        paymentStatus:
+          $ref: '#/components/schemas/WorkflowPaymentStatus'
     StartWorkflowRunRequest:
       type: object
       required:
@@ -154,6 +206,22 @@ components:
           type: string
           format: uuid
           description: Участник диалога. Передаётся вместе с dialogId.
+
+    WorkflowTextEvent:
+      allOf:
+        - $ref: "#/components/schemas/WorkflowRunEventRequest"
+      type: object
+      additionalProperties: false
+      required:
+        - eventId
+        - text
+      properties:
+        eventId:
+          type: string
+          format: uuid
+        text:
+          type: string
+          minLength: 1
 
     WorkflowRunEventRequest:
       type: object
