@@ -125,7 +125,7 @@ func (h *handler) start(ctx context.Context, runID, workflowID, entry string, re
 
 	current := newRun(runID, workflowID, entry, snapshot)
 	current.Recipient = recipient
-	current.advance("")
+	current.advance(ctx, "")
 	err = pgx.BeginFunc(ctx, h.db, func(tx pgx.Tx) error {
 		ownerID := workflowhttp.TemporaryUserID(ctx)
 		inserted, err := insertRun(ctx, tx, current, serviceID, &ownerID)
@@ -252,7 +252,7 @@ func (h *handler) AcceptWorkflowRunEvent(c echo.Context) error {
 			return err
 		}
 		sent := len(current.Data.Messages)
-		if err := current.acceptAt(waitKey, body); err != nil {
+		if err := current.acceptAt(ctx, waitKey, body); err != nil {
 			return echo.NewHTTPError(http.StatusConflict, err.Error())
 		}
 		ownerID := workflowhttp.TemporaryUserID(ctx)

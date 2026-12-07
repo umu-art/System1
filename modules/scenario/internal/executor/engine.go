@@ -1,6 +1,7 @@
 package executor
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -116,7 +117,9 @@ type storedMessage struct {
 	DialogsStatus string          `json:"dialogsStatus,omitempty"`
 }
 
-func (r *run) advance(eventText string) {
+func (r *run) advance(ctx context.Context, eventText string) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
 	if r.Status == failed {
 		return
 	}
@@ -139,7 +142,7 @@ func (r *run) advance(eventText string) {
 
 		r.Data.Steps++
 		r.Status = ""
-		next, err := r.execute(id, current.Type, params, eventText)
+		next, err := r.execute(ctx, id, current.Type, params, eventText)
 		if err != nil {
 			if params.OnError == "" {
 				r.fail(err)
@@ -199,7 +202,7 @@ func (r *run) finishBranch() {
 	r.Data.Waits = nil
 }
 
-func (r *run) execute(id, kind string, p parameters, eventText string) (string, error) {
+func (r *run) execute(ctx context.Context, id, kind string, p parameters, eventText string) (string, error) {
 	next := p.Next
 	switch kind {
 	case "command":
@@ -235,6 +238,8 @@ func (r *run) execute(id, kind string, p parameters, eventText string) (string, 
 		err := errors.New("Передача в поддержку ещё не подключена")
 		r.Data.Results[id] = map[string]any{"error": err.Error(), "code": "handoff_unavailable"}
 		return "", err
+	case "http":
+		return r.executeHTTP(ctx, id, eventText)
 	case "condition":
 		return r.choose(p, eventText)
 	case "set_value", "add_value":
@@ -260,7 +265,7 @@ func (r *run) addMessage(message storedMessage) {
 	r.Data.Messages = append(r.Data.Messages, message)
 }
 
-func (r *run) acceptAt(key string, event models.WorkflowRunEventRequest) error {
+func (r *run) acceptAt(ctx context.Context, key string, event models.WorkflowRunEventRequest) error {
 	wait, exists := r.Data.Waits[key]
 	if !exists {
 		return errors.New("Run is not waiting for this event")
@@ -299,7 +304,7 @@ func (r *run) acceptAt(key string, event models.WorkflowRunEventRequest) error {
 	}
 	r.Data.PaymentID = ""
 	r.Data.Events[event.EventId] = event
-	r.advance(event.Text)
+	r.advance(ctx, event.Text)
 	return nil
 }
 

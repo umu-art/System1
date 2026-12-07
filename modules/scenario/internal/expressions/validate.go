@@ -47,6 +47,15 @@ func Validate(kind string, m map[string]any) error {
 				}
 			}
 		}
+	case "http":
+		for _, field := range []string{"query", "headers", "body"} {
+			_, err := BindJSON(m[field], func(source string) (any, error) {
+				return nil, Check(source, false)
+			})
+			if err != nil {
+				return fmt.Errorf("%s: %w", field, err)
+			}
+		}
 	case "send_message":
 		if m["syntaxVersion"] != float64(1) {
 			if s, ok := m["text"].(string); ok {

@@ -37,6 +37,7 @@ components:
           - onError
           - onSucceeded
           - onCanceled
+          - on.*
           - cases.*.next
           - conflict
           - invalid
@@ -748,6 +749,170 @@ components:
                 "required": [],
                 "additionalProperties": false,
                 "$schema": "https://json-schema.org/draft/2020-12/schema"
+              }
+
+          - type: http
+            description: >-
+              Выполняет один запрос к публичному HTTPS API. При ответе 2xx сохраняет result.status
+              и result.body. Пустой ответ JSON записывается как null. При ошибке сохраняет
+              result.error и HTTP-статус, если он получен. Выбирает переход on.success, on.error или on.timeout.
+            schema: |-
+              {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "method",
+                  "url",
+                  "response"
+                ],
+                "properties": {
+                  "method": {
+                    "enum": [
+                      "GET",
+                      "HEAD",
+                      "POST",
+                      "PUT",
+                      "PATCH",
+                      "DELETE",
+                      "OPTIONS"
+                    ]
+                  },
+                  "url": {
+                    "type": "string",
+                    "format": "uri",
+                    "pattern": "^https://[^/?#]+",
+                    "maxLength": 8192,
+                    "description": "Полный HTTPS-адрес публичного API."
+                  },
+                  "query": {
+                    "type": "object",
+                    "maxProperties": 64,
+                    "additionalProperties": {
+                      "oneOf": [
+                        {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        {
+                          "$ref": "#/$defs/binding"
+                        }
+                      ]
+                    },
+                    "description": "Параметры URL. Поддерживает вычисляемые значения."
+                  },
+                  "headers": {
+                    "type": "object",
+                    "maxProperties": 64,
+                    "propertyNames": {
+                      "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
+                    },
+                    "additionalProperties": {
+                      "oneOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "$ref": "#/$defs/binding"
+                        }
+                      ]
+                    },
+                    "description": "Заголовки запроса. Значения литералов сохраняются в графе. Используйте в примерах только демонстрационные ключи."
+                  },
+                  "body": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "type",
+                      "value"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "json"
+                      },
+                      "value": {
+                        "description": "Значение JSON. Свойства вида {\"$cel\":\"input.message\"} подставляются из контекста."
+                      }
+                    }
+                  },
+                  "response": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "type"
+                    ],
+                    "properties": {
+                      "type": {
+                        "enum": [
+                          "json",
+                          "text"
+                        ]
+                      }
+                    }
+                  },
+                  "timeout_ms": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000,
+                    "default": 10000,
+                    "description": "Таймаут всего запроса в миллисекундах."
+                  },
+                  "on": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "success": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "error": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "timeout": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                },
+                "$defs": {
+                  "binding": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "$cel"
+                    ],
+                    "properties": {
+                      "$cel": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                },
+                "examples": [
+                  {
+                    "method": "GET",
+                    "url": "https://api.open-meteo.com/v1/forecast",
+                    "query": {
+                      "latitude": 55.75,
+                      "longitude": 37.62,
+                      "current": "temperature_2m"
+                    },
+                    "response": {
+                      "type": "json"
+                    },
+                    "on": {
+                      "success": "reply",
+                      "error": "unavailable",
+                      "timeout": "unavailable"
+                    }
+                  }
+                ]
               }
 
           - type: component

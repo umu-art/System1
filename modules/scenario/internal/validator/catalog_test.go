@@ -25,10 +25,11 @@ func TestCatalogExamples(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&manifest); err != nil {
 		t.Fatal(err)
 	}
-	if len(manifest.BlockTypes) != 13 {
+	if len(manifest.BlockTypes) != 14 {
 		t.Fatalf("got %d block types", len(manifest.BlockTypes))
 	}
 	examples := map[string][]string{
+		"http":            {`{"method":"GET","url":"https://example.org","query":{"search":{"$cel":"input.text"}},"response":{"type":"json"},"on":{"success":"done"}}`},
 		"set":             {`{"assign":[{"var":"state.count","op":"increment","value":1}]}`},
 		"handoff_support": {`{"onError":"fallback"}`},
 		"component":       {`{"definition":{"name":"ask","version":1,"description":"Ask","entry":"reply","ports":["done"],"blocks":[{"id":"reply","type":"wait_message","metadata":{"next":"@done"}}]},"on":{}}`},

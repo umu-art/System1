@@ -1,0 +1,60 @@
+{
+  "serviceId": "00000000-0000-4000-8000-000000000001",
+  "blocks": [
+    {
+      "id": "start",
+      "type": "command",
+      "metadata": "{\"scope\":\"entry\",\"command\":\"/weather\",\"next\":\"ask_city\"}"
+    },
+    {
+      "id": "ask_city",
+      "type": "send_message",
+      "metadata": "{\"text\":\"Для какого города узнать погоду? Напишите Москва, Казань или Великий Устюг.\",\"next\":\"wait_city\"}"
+    },
+    {
+      "id": "wait_city",
+      "type": "wait_message",
+      "metadata": "{\"saveAs\":\"city\",\"next\":\"choose_city\"}"
+    },
+    {
+      "id": "choose_city",
+      "type": "condition",
+      "metadata": "{\"cases\":[{\"expr\":\"input.city.matches(\\\"(?i)^\\\\\\\\s*Москва\\\\\\\\s*$\\\")\",\"next\":\"moscow\"},{\"expr\":\"input.city.matches(\\\"(?i)^\\\\\\\\s*Казань\\\\\\\\s*$\\\")\",\"next\":\"kazan\"},{\"expr\":\"input.city.matches(\\\"(?i)^\\\\\\\\s*Великий Устюг\\\\\\\\s*$\\\")\",\"next\":\"ustyug\"}],\"default\":\"unknown_city\"}"
+    },
+    {
+      "id": "moscow",
+      "type": "set",
+      "metadata": "{\"assign\":[{\"var\":\"state.city\",\"op\":\"set\",\"value\":\"\\\"Москва\\\"\"},{\"var\":\"state.latitude\",\"op\":\"set\",\"value\":55.75},{\"var\":\"state.longitude\",\"op\":\"set\",\"value\":37.62}],\"next\":\"weather\"}"
+    },
+    {
+      "id": "kazan",
+      "type": "set",
+      "metadata": "{\"assign\":[{\"var\":\"state.city\",\"op\":\"set\",\"value\":\"\\\"Казань\\\"\"},{\"var\":\"state.latitude\",\"op\":\"set\",\"value\":55.79},{\"var\":\"state.longitude\",\"op\":\"set\",\"value\":49.12}],\"next\":\"weather\"}"
+    },
+    {
+      "id": "ustyug",
+      "type": "set",
+      "metadata": "{\"assign\":[{\"var\":\"state.city\",\"op\":\"set\",\"value\":\"\\\"Великий Устюг\\\"\"},{\"var\":\"state.latitude\",\"op\":\"set\",\"value\":60.76},{\"var\":\"state.longitude\",\"op\":\"set\",\"value\":46.3}],\"next\":\"weather\"}"
+    },
+    {
+      "id": "weather",
+      "type": "http",
+      "metadata": "{\"method\":\"GET\",\"url\":\"https://api.open-meteo.com/v1/forecast\",\"query\":{\"latitude\":{\"$cel\":\"state.latitude\"},\"longitude\":{\"$cel\":\"state.longitude\"},\"current\":\"temperature_2m,apparent_temperature\",\"timezone\":\"Europe/Moscow\"},\"response\":{\"type\":\"json\"},\"timeout_ms\":7000,\"on\":{\"success\":\"reply\",\"error\":\"unavailable\",\"timeout\":\"unavailable\"}}"
+    },
+    {
+      "id": "reply",
+      "type": "send_message",
+      "metadata": "{\"text\":\"{{ state.city }}. Сейчас {{ steps.weather.result.body.current.temperature_2m }} °C, ощущается как {{ steps.weather.result.body.current.apparent_temperature }} °C.\"}"
+    },
+    {
+      "id": "unknown_city",
+      "type": "send_message",
+      "metadata": "{\"text\":\"Выберите один из трёх городов. Напишите Москва, Казань или Великий Устюг.\",\"next\":\"wait_city\"}"
+    },
+    {
+      "id": "unavailable",
+      "type": "send_message",
+      "metadata": "{\"text\":\"Не удалось получить прогноз. Попробуйте снова командой /weather.\"}"
+    }
+  ]
+}

@@ -41,7 +41,7 @@ func routeMessage(ctx context.Context, tx pgx.Tx, message dialogsapi.MessageDto,
 		return next, err
 	}
 	sent := len(current.Data.Messages)
-	if err := current.acceptAt(key, event); err != nil {
+	if err := current.acceptAt(ctx, key, event); err != nil {
 		return nil, err
 	}
 	return current, saveProgress(ctx, tx, current, sent, nil)
@@ -104,9 +104,9 @@ func enterWorkflow(ctx context.Context, tx pgx.Tx, serviceID string, recipient p
 	}
 	current := newRun(uuid.NewString(), workflowID, entryID, snapshot)
 	current.Recipient = recipient
-	current.advance(event.Text)
+	current.advance(ctx, event.Text)
 	if entryType == "wait_message" {
-		if err := current.acceptAt("block:"+entryID, event); err != nil {
+		if err := current.acceptAt(ctx, "block:"+entryID, event); err != nil {
 			return nil, false, err
 		}
 	} else {
