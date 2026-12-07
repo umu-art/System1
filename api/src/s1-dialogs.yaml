@@ -815,11 +815,10 @@ components:
     # ---------- Сообщения ----------
     CreateMessageRequest:
       type: object
-      description: Сообщение, которое нужно сохранить в диалоге.
+      description: Сообщение, которое нужно сохранить в диалоге. Нужен text, fileId или оба.
       required:
         - dialogId
         - direction
-        - text
       properties:
         dialogId:
           type: string
@@ -835,6 +834,10 @@ components:
           type: string
           description: Текст сообщения.
           example: Здравствуйте! Сколько стоит доставка?
+        fileId:
+          type: string
+          format: uuid
+          description: Файл сообщения в файловом сервисе.
         externalId:
           type: string
           description: Идентификатор сообщения на платформе, если он уже известен (для входящих сообщений).
@@ -876,12 +879,11 @@ components:
 
     MessageDto:
       type: object
-      description: Сообщение диалога.
+      description: Сообщение диалога. Есть text, fileId или оба.
       required:
         - id
         - dialogId
         - direction
-        - text
         - created
       properties:
         id:
@@ -906,6 +908,10 @@ components:
           type: string
           description: Текст сообщения.
           example: Здравствуйте! Сколько стоит доставка?
+        fileId:
+          type: string
+          format: uuid
+          description: Файл сообщения в файловом сервисе.
         externalId:
           type: string
           description: Идентификатор сообщения на платформе. У ответа появляется после успешной отправки.
