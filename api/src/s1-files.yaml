@@ -40,7 +40,7 @@ paths:
         - file
       operationId: uploadFile
       summary: Загрузить файл диалога
-      description: Принимает содержимое файла в теле запроса и сохраняет его как файл диалога. MIME-тип файла берётся из заголовка Content-Type.
+      description: Принимает содержимое файла в теле запроса и сохраняет его как файл диалога.
       parameters:
         - name: serviceId
           in: query
@@ -56,6 +56,13 @@ paths:
             type: string
             format: uuid
             description: Диалог, к которому относится файл.
+        - name: mimeType
+          in: query
+          required: true
+          schema:
+            type: string
+            description: MIME-тип файла.
+            example: image/jpeg
         - name: kind
           in: query
           required: false
@@ -71,7 +78,7 @@ paths:
       requestBody:
         required: true
         content:
-          '*/*':
+          application/octet-stream:
             schema:
               type: string
               format: binary
@@ -322,7 +329,7 @@ paths:
         - service-file
       operationId: uploadServiceFile
       summary: Загрузить общий файл сервиса
-      description: Принимает содержимое файла в теле запроса и сохраняет его как общий файл сервиса. MIME-тип файла берётся из заголовка Content-Type.
+      description: Принимает содержимое файла в теле запроса и сохраняет его как общий файл сервиса.
       parameters:
         - name: serviceId
           in: query
@@ -331,6 +338,13 @@ paths:
             type: string
             format: uuid
             description: Сервис, которому принадлежит файл.
+        - name: mimeType
+          in: query
+          required: true
+          schema:
+            type: string
+            description: MIME-тип файла.
+            example: image/png
         - name: kind
           in: query
           required: false
@@ -346,7 +360,7 @@ paths:
       requestBody:
         required: true
         content:
-          '*/*':
+          application/octet-stream:
             schema:
               type: string
               format: binary
