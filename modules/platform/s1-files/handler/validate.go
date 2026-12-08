@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"mime"
 	"net/url"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -53,7 +54,8 @@ func checkSource(src filesapi.FileSource) error {
 // checkMeta проверяет необязательные mimeType и name, пустые значения пропускаются.
 func checkMeta(mimeType, name string) error {
 	if mimeType != "" {
-		if _, _, err := mime.ParseMediaType(mimeType); err != nil {
+		t, _, err := mime.ParseMediaType(mimeType)
+		if typ, sub, ok := strings.Cut(t, "/"); err != nil || !ok || typ == "" || sub == "" {
 			return apperr.Invalid("mimeType must be a MIME type")
 		}
 	}

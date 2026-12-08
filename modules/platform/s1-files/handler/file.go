@@ -48,8 +48,24 @@ func (h *File) ImportFile(c echo.Context) error {
 	return c.JSON(http.StatusCreated, dto)
 }
 
-func (h *File) UploadFile(echo.Context) error {
-	return apperr.NotImplemented()
+func (h *File) UploadFile(c echo.Context) error {
+	serviceID, err := httpx.QueryUUID(c, "serviceId")
+	if err != nil {
+		return err
+	}
+	dialogID, err := httpx.QueryUUID(c, "dialogId")
+	if err != nil {
+		return err
+	}
+	up, err := uploadParams(c)
+	if err != nil {
+		return err
+	}
+	dto, err := h.svc.Upload(c.Request().Context(), serviceID, dialogID, up)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusCreated, dto)
 }
 
 func (h *File) GetFile(echo.Context) error {

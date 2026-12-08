@@ -24,6 +24,9 @@ import (
 
 var created = time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
 
+// streamTimeout — STREAM_TIMEOUT в тестах.
+const streamTimeout = 300 * time.Millisecond
+
 // fakeQueries подменяет базу: запоминает новые файлы, err возвращает каждый запрос.
 type fakeQueries struct {
 	sqlc.Querier
@@ -92,7 +95,7 @@ func newDeps() *deps {
 		q:       &fakeQueries{},
 		storage: &fakeStorage{objects: map[string][]byte{}, types: map[string]string{}},
 		dialogs: &fakeDialogs{dialogs: map[uuid.UUID]uuid.UUID{}},
-		limiter: service.NewLimiter(1, 50*time.Millisecond, time.Minute),
+		limiter: service.NewLimiter(1, 50*time.Millisecond, streamTimeout),
 	}
 }
 

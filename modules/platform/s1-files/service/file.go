@@ -65,6 +65,25 @@ func (s *File) Import(ctx context.Context, serviceID, dialogID uuid.UUID, req fi
 	return s.importFrom(ctx, m, req.Source)
 }
 
+// Upload — файл из тела запроса.
+type Upload struct {
+	Kind     filesapi.FileKind
+	MimeType string
+	Name     string
+	Body     io.Reader
+	// SetReadDeadline ограничивает чтение Body, иначе зависший клиент держит место загрузки дольше STREAM_TIMEOUT.
+	SetReadDeadline func(time.Time)
+}
+
+// Upload сохраняет файл диалога из тела запроса.
+func (s *File) Upload(ctx context.Context, serviceID, dialogID uuid.UUID, up Upload) (filesapi.FileDto, error) {
+	if err := s.checkDialog(ctx, dialogID, serviceID); err != nil {
+		return filesapi.FileDto{}, err
+	}
+	m := fileMeta{serviceID: serviceID, dialogID: &dialogID, kind: up.Kind, mimeType: up.MimeType, name: up.Name}
+	return s.upload(ctx, m, up)
+}
+
 func (s *File) checkDialog(ctx context.Context, dialogID, serviceID uuid.UUID) error {
 	_, err := s.dialogs.GetDialog(ctx, dialogID, serviceID)
 	if ae, ok := apperr.As(err); ok && ae.Kind == apperr.KindNotFound {
@@ -99,6 +118,19 @@ func (s *File) importFrom(ctx context.Context, m fileMeta, src filesapi.FileSour
 		return filesapi.FileDto{}, apperr.BadGateway("read source", errors.Join(err, tracked.err))
 	}
 	return dto, err
+}
+
+// upload пишет тело запроса в S3 и сохраняет запись о файле.
+func (s *File) upload(ctx context.Context, m fileMeta, up Upload) (filesapi.FileDto, error) {
+	streamCtx, release, err := s.limiter.Acquire(ctx)
+	if err != nil {
+		return filesapi.FileDto{}, err
+	}
+	defer release()
+	if deadline, ok := streamCtx.Deadline(); ok {
+		up.SetReadDeadline(deadline)
+	}
+	return s.save(ctx, streamCtx, m, up.Body)
 }
 
 // save потоково пишет body в S3 и сохраняет запись о файле, если запись не сохранилась, объект удаляется.
