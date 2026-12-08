@@ -38,8 +38,6 @@ func kindStatus(k apperr.Kind) int {
 		return http.StatusNotImplemented
 	case apperr.KindBadGateway:
 		return http.StatusBadGateway
-	case apperr.KindUnavailable:
-		return http.StatusServiceUnavailable
 	default:
 		return http.StatusInternalServerError
 	}

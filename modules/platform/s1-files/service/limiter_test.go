@@ -15,9 +15,9 @@ func TestLimiterQueueTimeout(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = l.Acquire(t.Context())
-	ae, ok := apperr.As(err)
-	require.True(t, ok)
-	require.Equal(t, apperr.KindUnavailable, ae.Kind)
+	require.Error(t, err)
+	_, ok := apperr.As(err)
+	require.False(t, ok)
 
 	release()
 	release, err = l.Acquire(t.Context())

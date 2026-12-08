@@ -113,7 +113,7 @@ func TestImportFileErrors(t *testing.T) {
 			t.Cleanup(srv.Close)
 			body["source"].(map[string]any)["url"] = srv.URL
 		}},
-		{"queue full", http.StatusServiceUnavailable, func(t *testing.T, d *deps, _ map[string]any) {
+		{"queue full", http.StatusInternalServerError, func(t *testing.T, d *deps, _ map[string]any) {
 			release, err := d.limiter.Acquire(t.Context())
 			require.NoError(t, err)
 			t.Cleanup(release)

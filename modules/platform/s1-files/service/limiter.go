@@ -2,10 +2,9 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
-
-	"system1/platform/internal/apperr"
 )
 
 // Limiter ограничивает число файлов, которые одновременно загружаются в S3.
@@ -26,7 +25,7 @@ func (l *Limiter) Acquire(ctx context.Context) (func(), error) {
 	case l.slots <- struct{}{}:
 		return func() { <-l.slots }, nil
 	case <-wait.C:
-		return nil, apperr.Unavailable("too many uploads")
+		return nil, errors.New("wait upload slot: too many uploads")
 	case <-ctx.Done():
 		return nil, fmt.Errorf("wait upload slot: %w", ctx.Err())
 	}

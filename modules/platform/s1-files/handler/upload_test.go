@@ -61,7 +61,7 @@ func TestUploadFileErrors(t *testing.T) {
 		{"bad mime type", http.StatusBadRequest, func(_ *testing.T, _ *deps, q url.Values) { q.Set("mimeType", "pdf") }},
 		{"no kind", http.StatusBadRequest, func(_ *testing.T, _ *deps, q url.Values) { q.Del("kind") }},
 		{"bad service id", http.StatusBadRequest, func(_ *testing.T, _ *deps, q url.Values) { q.Set("serviceId", "x") }},
-		{"queue full", http.StatusServiceUnavailable, func(t *testing.T, d *deps, _ url.Values) {
+		{"queue full", http.StatusInternalServerError, func(t *testing.T, d *deps, _ url.Values) {
 			release, err := d.limiter.Acquire(t.Context())
 			require.NoError(t, err)
 			t.Cleanup(release)

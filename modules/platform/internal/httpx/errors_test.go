@@ -32,7 +32,6 @@ func TestErrorResponses(t *testing.T) {
 		{"too many requests", apperr.TooManyRequests("code sent recently"), http.StatusTooManyRequests, "code sent recently"},
 		{"not implemented", apperr.NotImplemented(), http.StatusNotImplemented, internalError},
 		{"bad gateway", apperr.BadGateway("source failed", errors.New("eof")), http.StatusBadGateway, internalError},
-		{"unavailable", apperr.Unavailable("too many uploads"), http.StatusServiceUnavailable, internalError},
 		{"wrapped apperr", errorsJoin(apperr.NotFound("gone")), http.StatusNotFound, "gone"},
 		{"echo error", echo.NewHTTPError(http.StatusMethodNotAllowed, "nope"), http.StatusMethodNotAllowed, "nope"},
 		{"plain error", errors.New("connection refused to 10.0.0.1"), http.StatusInternalServerError, internalError},
