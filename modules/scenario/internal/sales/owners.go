@@ -37,8 +37,15 @@ func (s *Server) readOwners(ctx context.Context, path string, cookie *http.Cooki
 	return echo.NewHTTPError(503, "Не удалось получить данные владельца")
 }
 
+func (s *Server) authCookieName() string {
+	if s.authCookie != "" {
+		return s.authCookie
+	}
+	return "s1_token"
+}
+
 func (s *Server) owner(c echo.Context) (string, error) {
-	cookie, err := c.Cookie("s1_token")
+	cookie, err := c.Cookie(s.authCookieName())
 	if err != nil {
 		return "", echo.NewHTTPError(401)
 	}
@@ -73,7 +80,7 @@ func (s *Server) serviceOwner(ctx context.Context, id string, cookie *http.Cooki
 }
 
 func (s *Server) checkServiceOwner(c echo.Context, id, owner string) error {
-	cookie, err := c.Cookie("s1_token")
+	cookie, err := c.Cookie(s.authCookieName())
 	if err != nil {
 		return echo.NewHTTPError(401)
 	}

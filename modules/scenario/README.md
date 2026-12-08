@@ -191,12 +191,20 @@ Kubernetes раз в минуту запускает `s1-sales reconcile`. Ко�
 
 Успешный ответ `pending` сбрасывает счётчик ошибок. Через семь суток с создания очередная сверка при ответе `pending` отключает дальнейший опрос этой записи. Позднее уведомление ЮKassa может назначить новую проверку. Периодический опрос охватывает как платежи, так и возвраты.
 
-**Настройки запуска.** Примените миграции, затем укажите в Vault для `s1-sales` переменные `DATABASE_URL`, `SALES_ENCRYPTION_KEY` (32 случайных байта в Base64 для AES-GCM), `SALES_API_TOKEN` и `ENGINE_PAYMENT_EVENT_TOKEN` (два разных случайных секрета минимум по 32 символа). Kubernetes передаёт оба сервисных токена движку. При локальном запуске укажите `OWNERS_URL` и `ENGINE_URL` для сервиса оплаты и `SALES_URL` для движка. `SALES_MODE` по умолчанию равен `test`. Для продакшена также требуется аутентификация маршрутов редактирования графа и запуска сценария, которые сейчас используют временный параметр `userId`.
+**Настройки запуска.** Примените миграции, затем задайте переменные в Vault:
 
-Параметры оплаты задаются переменными окружения. В Kubernetes они находятся в ConfigMap `s1-env`.
+- `uno/<namespace>/s1-sales`: `DATABASE_URL`, `SALES_ENCRYPTION_KEY` (32 случайных байта в Base64 для AES-GCM), `SALES_API_TOKEN`, `ENGINE_PAYMENT_EVENT_TOKEN` (два разных случайных секрета минимум по 32 символа), `SALES_MODE` (`test` или `live`), `OWNERS_URL`, `ENGINE_URL`, `YOOKASSA_API_URL`, `AUTH_COOKIE_NAME`, `SALES_INVOICE_TIMEOUT`, `SALES_WORKER_MAX_ATTEMPTS`.
+- `uno/<namespace>/s1-workflow-engine`: `DATABASE_URL`, `RABBITMQ_URL`, `RABBITMQ_INBOUND_QUEUE`, `DIALOGS_URL`, `SALES_URL`, `SALES_API_TOKEN`, `ENGINE_PAYMENT_EVENT_TOKEN`, `SALES_INVOICE_TIMEOUT`, `SALES_INVOICE_MAX_ATTEMPTS`, `SALES_INVOICE_RETRY_DELAY`.
+
+Для продакшена также требуется аутентификация маршрутов редактирования графа и запуска сценария, которые сейчас используют временный параметр `userId`.
+
+Параметры оплаты и интеграций (в Kubernetes задаются через Vault):
 
 | Параметр | По умолчанию | Назначение |
 | --- | --- | --- |
+| `YOOKASSA_API_URL` | `https://api.yookassa.ru/v3` | Базовый URL API ЮKassa. |
+| `AUTH_COOKIE_NAME` | `s1_token` | Имя cookie сессии владельца при проверке через `s1-owners`. |
+| `RABBITMQ_INBOUND_QUEUE` | `s1.dialogs.inbound` | Очередь входящих сообщений для `s1-workflow-engine`. |
 | `SALES_INVOICE_TIMEOUT` | `10m` | Общий бюджет создания счёта в движке, включая повторы и паузы. Запрос создания платежа в ЮKassa также ограничен этим временем. Более ранняя отмена родительского запроса прерывает операцию. |
 | `SALES_INVOICE_MAX_ATTEMPTS` | `2` | Число попыток движка, включая первую. Значение `1` отключает повторы. Все попытки используют один ключ идемпотентности. |
 | `SALES_INVOICE_RETRY_DELAY` | `250ms` | Пауза после временного сбоя. Больший интервал из `Retry-After` учитывается в пределах общего бюджета. |

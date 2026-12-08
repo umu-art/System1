@@ -24,37 +24,11 @@ spec:
             - name: http
               containerPort: 8080
 
-          env:
-            - name: DATABASE_URL
-              valueFrom:
-                secretKeyRef:
-                  name: s1-workflow-engine
-                  key: DATABASE_URL
-            - name: RABBITMQ_URL
-              valueFrom:
-                secretKeyRef:
-                  name: s1-workflow-engine
-                  key: RABBITMQ_URL
-            - name: SALES_URL
-              value: http://s1-sales
-            - name: SALES_API_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: s1-sales
-                  key: SALES_API_TOKEN
-                  optional: true
-            - name: ENGINE_PAYMENT_EVENT_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: s1-sales
-                  key: ENGINE_PAYMENT_EVENT_TOKEN
-                  optional: true
-            - name: DIALOGS_URL
-              value: http://s1-dialogs
-
           envFrom:
             - configMapRef:
                 name: s1-env
+            - secretRef:
+                name: s1-workflow-engine
 
           livenessProbe:
             httpGet:

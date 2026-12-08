@@ -26,13 +26,13 @@ import (
 )
 
 type Server struct {
-	maxWorkerAttempts                             int
-	db                                            *pgxpool.Pool
-	box                                           cipher.AEAD
-	provider                                      provider
-	http                                          *http.Client
-	ownersURL, engineURL, createToken, eventToken string
-	test                                          bool
+	maxWorkerAttempts                                         int
+	db                                                        *pgxpool.Pool
+	box                                                       cipher.AEAD
+	provider                                                  provider
+	http                                                      *http.Client
+	ownersURL, engineURL, createToken, eventToken, authCookie string
+	test                                                      bool
 }
 
 func New(db *pgxpool.Pool) (*Server, error) {
@@ -60,11 +60,12 @@ func New(db *pgxpool.Pool) (*Server, error) {
 	s := &Server{
 		db: db, box: box, http: client,
 		maxWorkerAttempts: limit,
-		provider:          provider{base: "https://api.yookassa.ru/v3", http: client, invoiceHTTP: newHTTPClient(invoiceTimeout)},
+		provider:          provider{base: workflowhttp.Env("YOOKASSA_API_URL", "https://api.yookassa.ru/v3"), http: client, invoiceHTTP: newHTTPClient(invoiceTimeout)},
 		ownersURL:         workflowhttp.Env("OWNERS_URL", "http://s1-owners"),
 		engineURL:         workflowhttp.Env("ENGINE_URL", "http://s1-workflow-engine"),
 		createToken:       os.Getenv("SALES_API_TOKEN"),
 		eventToken:        os.Getenv("ENGINE_PAYMENT_EVENT_TOKEN"),
+		authCookie:        workflowhttp.Env("AUTH_COOKIE_NAME", "s1_token"),
 	}
 	if len(s.createToken) < 32 || len(s.eventToken) < 32 || s.createToken == s.eventToken {
 		return nil, errors.New("two distinct service tokens of at least 32 characters are required")

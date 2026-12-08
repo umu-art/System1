@@ -16,19 +16,21 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	dialogsapi "s1_dialogs_api/models"
+	"system1/scenario/internal/workflowhttp"
 )
 
 const (
-	inboundQueue  = "s1.dialogs.inbound"
-	retryDelay    = time.Second
-	sendRetry     = 5 * time.Second
-	rabbitTimeout = 5 * time.Second
+	defaultInboundQueue = "s1.dialogs.inbound"
+	retryDelay          = time.Second
+	sendRetry           = 5 * time.Second
+	rabbitTimeout       = 5 * time.Second
 )
 
 type Messaging struct {
-	db        *pgxpool.Pool
-	dialogs   dialogsClient
-	rabbitURL string
+	db           *pgxpool.Pool
+	dialogs      dialogsClient
+	rabbitURL    string
+	inboundQueue string
 }
 
 func NewMessaging(db *pgxpool.Pool, dialogsURL, rabbitURL string) (*Messaging, error) {
@@ -39,7 +41,12 @@ func NewMessaging(db *pgxpool.Pool, dialogsURL, rabbitURL string) (*Messaging, e
 	if _, err := amqp.ParseURI(rabbitURL); err != nil || rabbitURL == "" {
 		return nil, errors.New("RABBITMQ_URL must be an AMQP(S) URL")
 	}
-	return &Messaging{db: db, dialogs: dialogs, rabbitURL: rabbitURL}, nil
+	return &Messaging{
+		db:           db,
+		dialogs:      dialogs,
+		rabbitURL:    rabbitURL,
+		inboundQueue: workflowhttp.Env("RABBITMQ_INBOUND_QUEUE", defaultInboundQueue),
+	}, nil
 }
 
 func (m *Messaging) Run(ctx context.Context) error {
@@ -90,7 +97,7 @@ func (m *Messaging) consume(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err := channel.QueueDeclare(inboundQueue, true, false, false, false, nil); err != nil {
+	if _, err := channel.QueueDeclare(m.inboundQueue, true, false, false, false, nil); err != nil {
 		return err
 	}
 	if err := channel.Qos(1, 0, false); err != nil {
@@ -99,7 +106,7 @@ func (m *Messaging) consume(ctx context.Context) error {
 	if err := channel.Confirm(false); err != nil {
 		return err
 	}
-	deliveries, err := channel.Consume(inboundQueue, "", false, false, false, false, nil)
+	deliveries, err := channel.Consume(m.inboundQueue, "", false, false, false, false, nil)
 	if err != nil {
 		return err
 	}
@@ -122,7 +129,7 @@ func (m *Messaging) consume(ctx context.Context) error {
 				if ctx.Err() != nil {
 					return nil
 				}
-				if err := retryInbound(ctx, channel, delivery.Body); err != nil {
+				if err := retryInbound(ctx, channel, m.inboundQueue, delivery.Body); err != nil {
 					return err
 				}
 			}
@@ -134,8 +141,8 @@ func (m *Messaging) consume(ctx context.Context) error {
 }
 
 // RabbitMQ может вернуть nack в начало очереди: при HTTP 423 сначала должна пройти более ранняя реплика.
-func retryInbound(ctx context.Context, channel *amqp.Channel, body []byte) error {
-	confirm, err := channel.PublishWithDeferredConfirmWithContext(ctx, "", inboundQueue, false, false, amqp.Publishing{
+func retryInbound(ctx context.Context, channel *amqp.Channel, queue string, body []byte) error {
+	confirm, err := channel.PublishWithDeferredConfirmWithContext(ctx, "", queue, false, false, amqp.Publishing{
 		ContentType: "application/json", DeliveryMode: amqp.Persistent, Body: body,
 	})
 	if err != nil {
