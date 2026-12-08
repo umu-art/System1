@@ -21,10 +21,10 @@ where dialog_id = @dialog_id
   and direction = 'inbound';
 
 -- name: CreateMessage :one
-insert into dialogs.messages (dialog_id, client_id, direction, text, external_id, sent_at, delivery_status,
+insert into dialogs.messages (dialog_id, client_id, direction, text, file_ids, external_id, sent_at, delivery_status,
                               processing_status)
-values (@dialog_id, sqlc.narg(client_id), @direction, @text, sqlc.narg(external_id), sqlc.narg(sent_at),
-        sqlc.narg(delivery_status), sqlc.narg(processing_status))
+values (@dialog_id, sqlc.narg(client_id), @direction, sqlc.narg(text), @file_ids, sqlc.narg(external_id),
+        sqlc.narg(sent_at), sqlc.narg(delivery_status), sqlc.narg(processing_status))
 returning *;
 
 -- name: TouchDialogLastMessage :exec

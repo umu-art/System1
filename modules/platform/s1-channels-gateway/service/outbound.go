@@ -34,9 +34,12 @@ type Consumer interface {
 
 // reply — ответ из очереди, который отправит бот канала.
 type reply struct {
-	id        uuid.UUID
-	chatID    int64
-	text      string
+	id     uuid.UUID
+	chatID int64
+	text   string
+	// fileIDs — файлы ответа, serviceID нужен, чтобы получить их из файлового сервиса.
+	fileIDs   []uuid.UUID
+	serviceID uuid.UUID
 	requestID string
 	delivery  mq.Delivery
 }
@@ -49,13 +52,14 @@ type Outbound struct {
 	q        sqlc.Querier
 	tg       Telegram
 	dialogs  Dialogs
+	files    Files
 	consumer Consumer
 	log      *slog.Logger
 	retry    time.Duration
 }
 
-func NewOutbound(q sqlc.Querier, tg Telegram, dialogs Dialogs, consumer Consumer, log *slog.Logger, retry time.Duration) *Outbound {
-	return &Outbound{q: q, tg: tg, dialogs: dialogs, consumer: consumer, log: log, retry: retry}
+func NewOutbound(q sqlc.Querier, tg Telegram, dialogs Dialogs, files Files, consumer Consumer, log *slog.Logger, retry time.Duration) *Outbound {
+	return &Outbound{q: q, tg: tg, dialogs: dialogs, files: files, consumer: consumer, log: log, retry: retry}
 }
 
 // consume читает очередь ответов и раздаёт их каналам, пока не отменён ctx, после разрыва подписывается заново.
@@ -123,6 +127,25 @@ func (o *Outbound) dispatch(ctx context.Context, d mq.Delivery, to route) {
 		return
 	}
 	r := reply{id: id, chatID: chatID, text: msg.Text, requestID: requestID, delivery: d}
+	if len(msg.FileIDs) > 0 {
+		r.fileIDs, err = parseFileIDs(msg.FileIDs)
+		if err != nil {
+			o.fail(ctx, log, id, d, "invalid fileIds")
+			return
+		}
+		channel, err := o.q.GetChannel(ctx, chat.ChannelID)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			o.fail(ctx, log, id, d, "channel not found")
+			return
+		case err != nil:
+			log.Warn("get channel failed", slog.String("exception.message", err.Error()))
+			sleep(ctx, o.retry)
+			requeue(log, d)
+			return
+		}
+		r.serviceID = channel.ServiceID
+	}
 	if !to(chat.ChannelID, r) {
 		o.fail(ctx, log.With(slog.String("channel.id", chat.ChannelID.String())), id, d, "channel is not polled")
 	}
@@ -149,7 +172,7 @@ func (o *Outbound) deliver(ctx context.Context, log *slog.Logger, token string, 
 		slog.String("messaging.message.id", r.id.String()),
 		slog.String("http.request.header.x-request-id", r.requestID),
 	)
-	externalID, err := o.sendMessage(ctx, log, token, r)
+	externalID, err := o.sendReply(ctx, log, token, r)
 	if ctx.Err() != nil {
 		requeue(log, r.delivery)
 		return
@@ -168,11 +191,11 @@ func (o *Outbound) deliver(ctx context.Context, log *slog.Logger, token string, 
 	o.report(ctx, log, r.delivery, req)
 }
 
-// sendMessage отправляет ответ и повторяет попытку, если Telegram ограничил частоту, недоступен или ответил 5xx.
-func (o *Outbound) sendMessage(ctx context.Context, log *slog.Logger, token string, r reply) (int64, error) {
+// withRetry выполняет отправку и повторяет её, если Telegram ограничил частоту, недоступен или ответил 5xx.
+func (o *Outbound) withRetry(ctx context.Context, log *slog.Logger, send func() (int64, error)) (int64, error) {
 	failures := 0
 	for {
-		id, err := o.tg.SendMessage(ctx, token, r.chatID, r.text)
+		id, err := send()
 		if err == nil {
 			return id, nil
 		}

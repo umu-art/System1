@@ -11,7 +11,6 @@ import (
 	"github.com/google/uuid"
 
 	"system1/platform/internal/apperr"
-	"system1/platform/internal/httpx"
 	"system1/platform/internal/logx"
 	"system1/platform/s1-channels-gateway/secret"
 	"system1/platform/s1-channels-gateway/store/sqlc"
@@ -30,8 +29,8 @@ const pollersLockKey int64 = 0x53314757
 // Connect открывает отдельное соединение с базой и возвращает функцию, которая его закрывает.
 type Connect func(ctx context.Context) (sqlc.Querier, func(), error)
 
-// HandleUpdate обрабатывает одно событие канала.
-type HandleUpdate func(ctx context.Context, channelID uuid.UUID, update telegram.Update) error
+// HandleUpdate обрабатывает одно событие канала, token — токен бота канала.
+type HandleUpdate func(ctx context.Context, channelID uuid.UUID, token string, update telegram.Update) error
 
 // RemoveChannel удаляет канал вместе с его диалогами, повторный вызов безопасен.
 type RemoveChannel func(ctx context.Context, id uuid.UUID) error
@@ -50,10 +49,11 @@ type Pollers struct {
 	log      *slog.Logger
 	interval time.Duration
 	retry    time.Duration
+	workers  int
 }
 
-func NewPollers(q sqlc.Querier, tg Telegram, box *secret.Box, handle HandleUpdate, out *Outbound, owners Owners, remove RemoveChannel, connect Connect, log *slog.Logger, interval, retry time.Duration) *Pollers {
-	return &Pollers{q: q, tg: tg, box: box, handle: handle, out: out, owners: owners, remove: remove, connect: connect, log: log, interval: interval, retry: retry}
+func NewPollers(q sqlc.Querier, tg Telegram, box *secret.Box, handle HandleUpdate, out *Outbound, owners Owners, remove RemoveChannel, connect Connect, log *slog.Logger, interval, retry time.Duration, workers int) *Pollers {
+	return &Pollers{q: q, tg: tg, box: box, handle: handle, out: out, owners: owners, remove: remove, connect: connect, log: log, interval: interval, retry: retry, workers: workers}
 }
 
 // poll — запущенные опрос и отправка ответов одного канала.
@@ -258,7 +258,8 @@ func (p *Pollers) start(ctx context.Context, id uuid.UUID, encrypted []byte, tok
 	return r
 }
 
-// poll получает события канала и по порядку передаёт их на обработку, пока не отменён ctx или токен не стал недействительным.
+// poll получает события канала пачками и передаёт их на обработку, пока не отменён ctx или токен не стал недействительным.
+// Следующая пачка запрашивается только после того, как обработана вся предыдущая.
 func (p *Pollers) poll(ctx context.Context, id uuid.UUID, encrypted []byte, token string) {
 	log := p.log.With(slog.String("channel.id", id.String()))
 	ctx = logx.With(ctx, slog.String("channel.id", id.String()))
@@ -281,36 +282,13 @@ func (p *Pollers) poll(ctx context.Context, id uuid.UUID, encrypted []byte, toke
 			sleep(ctx, p.retry)
 			continue
 		}
-		for _, u := range updates {
-			if !p.handleUntilDone(ctx, log, id, u) {
-				return
-			}
-			offset = u.UpdateID + 1
+		if len(updates) == 0 {
+			continue
 		}
-	}
-}
-
-// handleUntilDone повторяет обработку события, пока она не пройдёт, и возвращает false, если ctx отменили раньше.
-// Ошибку apperr повтор не исправит, такое событие пропускается.
-func (p *Pollers) handleUntilDone(ctx context.Context, log *slog.Logger, id uuid.UUID, u telegram.Update) bool {
-	requestID := uuid.NewString()
-	ctx = logx.With(httpx.WithRequestID(ctx, requestID), slog.Int64("telegram.update_id", u.UpdateID))
-	log = log.With(slog.Int64("telegram.update_id", u.UpdateID), slog.String("http.request.header.x-request-id", requestID))
-	for {
-		err := p.handle(ctx, id, u)
-		if err == nil {
-			return true
+		if !p.handleBatch(ctx, log, id, token, updates) {
+			return
 		}
-		if _, ok := apperr.As(err); ok {
-			log.Warn("update skipped", slog.String("exception.message", err.Error()))
-			return true
-		}
-		if ctx.Err() == nil {
-			log.Warn("handle update failed", slog.String("exception.message", err.Error()))
-		}
-		if !sleep(ctx, p.retry) {
-			return false
-		}
+		offset = updates[len(updates)-1].UpdateID + 1
 	}
 }
 

@@ -11,7 +11,7 @@ FLYWAY = docker run --rm \
 	-locations=filesystem:/flyway/sql
 
 .DEFAULT_GOAL := help
-.PHONY: help gen run run-dialogs run-gateway run-owners check vet lint test db-up db-down migrate info validate seed db-reset psql
+.PHONY: help gen run run-dialogs run-gateway run-owners run-files check vet lint test db-up db-down migrate info validate seed db-reset psql
 
 GO_VERSION := $(shell sed -n 's/^go //p' go.mod)
 GOLANGCI_LINT := github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.5.0
@@ -25,7 +25,7 @@ gen: ## Generate API and sqlc code
 	go tool sqlc generate
 
 run: ## Migrate and run all services
-	$(MAKE) -j3 run-dialogs run-gateway run-owners
+	$(MAKE) -j4 run-dialogs run-gateway run-owners run-files
 
 run-dialogs: migrate ## Migrate and run s1-dialogs on port 8080
 	$(ENV) PORT=8080 go run ./s1-dialogs
@@ -35,6 +35,9 @@ run-gateway: migrate ## Migrate and run s1-channels-gateway on port 8081
 
 run-owners: migrate ## Migrate and run s1-owners on port 8082
 	$(ENV) PORT=8082 go run ./s1-owners
+
+run-files: migrate ## Migrate and run s1-files on port 8083
+	$(ENV) PORT=8083 go run ./s1-files
 
 check: vet lint test ## Run all checks before commit
 
@@ -47,10 +50,10 @@ lint: ## Run golangci-lint
 test: ## Run all tests
 	go test ./...
 
-db-up: ## Start local Postgres and RabbitMQ
+db-up: ## Start local Postgres, RabbitMQ and RustFS
 	docker compose up -d --wait
 
-db-down: ## Stop local Postgres and RabbitMQ, keep data
+db-down: ## Stop local Postgres, RabbitMQ and RustFS, keep data
 	docker compose stop
 
 migrate: db-up ## Apply pending migrations

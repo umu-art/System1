@@ -16,6 +16,7 @@ import (
 	"system1/platform/internal/mq"
 	"system1/platform/internal/pg"
 	"system1/platform/s1-channels-gateway/dialogs"
+	"system1/platform/s1-channels-gateway/files"
 	"system1/platform/s1-channels-gateway/owners"
 	"system1/platform/s1-channels-gateway/secret"
 	"system1/platform/s1-channels-gateway/service"
@@ -50,14 +51,15 @@ func run() error {
 
 	tg := telegram.New(telegram.APIURL, log)
 	dc := dialogs.New(cfg.DialogsURL, log)
+	fc := files.New(cfg.FilesURL, log)
 	rabbit := mq.New(cfg.RabbitMQURL, log, mq.QueueOutbound)
 	q := sqlc.New(pool)
 	oc := owners.New(cfg.OwnersURL, log)
 	e := newServer(cfg, log, pool, tg, dc, oc, box)
-	out := service.NewOutbound(q, tg, dc, rabbit, log, service.PollRetry)
+	out := service.NewOutbound(q, tg, dc, fc, rabbit, log, service.PollRetry)
 	remove := service.NewChannel(q, tg, dc, oc, box).Delete
-	pollers := service.NewPollers(q, tg, box, service.NewInbound(q, dc, log).Handle, out, oc, remove, lockConn(pool), log,
-		service.PollInterval, service.PollRetry)
+	pollers := service.NewPollers(q, tg, box, service.NewInbound(q, dc, tg, fc, log).Handle, out, oc, remove, lockConn(pool), log,
+		service.PollInterval, service.PollRetry, cfg.ChannelWorkers)
 
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {

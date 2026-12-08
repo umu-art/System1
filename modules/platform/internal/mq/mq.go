@@ -34,9 +34,10 @@ type InboundMessage struct {
 
 // OutboundMessage — ответ клиенту в s1.dialogs.outbound, шлюз отправляет его на платформу.
 type OutboundMessage struct {
-	MessageID string `json:"messageId"`
-	DialogID  string `json:"dialogId"`
-	Text      string `json:"text"`
+	MessageID string   `json:"messageId"`
+	DialogID  string   `json:"dialogId"`
+	Text      string   `json:"text,omitempty"`
+	FileIDs   []string `json:"fileIds,omitempty"`
 }
 
 // Conn держит соединение с RabbitMQ и восстанавливает его после разрыва.

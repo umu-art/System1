@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: s1-files
+  labels:
+    app: s1-files
+spec:
+  selector:
+    app: s1-files
+  ports:
+    - port: 80
+      targetPort: http
+      protocol: TCP
