@@ -18,13 +18,13 @@ const maxHandleAttempts = 5
 
 // handleBatch обрабатывает пачку событий канала: события одного чата по порядку, разные чаты параллельно, не больше p.workers сразу.
 // Возвращает false, если ctx отменили раньше, чем пачка обработана.
-func (p *Pollers) handleBatch(ctx context.Context, log *slog.Logger, id uuid.UUID, updates []telegram.Update) bool {
+func (p *Pollers) handleBatch(ctx context.Context, log *slog.Logger, id uuid.UUID, token string, updates []telegram.Update) bool {
 	var g errgroup.Group
 	g.SetLimit(p.workers)
 	for _, chat := range byChat(updates) {
 		g.Go(func() error {
 			for _, u := range chat {
-				if !p.handleWithRetry(ctx, log, id, u) {
+				if !p.handleWithRetry(ctx, log, id, token, u) {
 					return nil
 				}
 			}
@@ -57,12 +57,12 @@ func byChat(updates []telegram.Update) [][]telegram.Update {
 
 // handleWithRetry обрабатывает событие и после ошибки повторяет попытку, всего не больше maxHandleAttempts раз.
 // Ошибку apperr повтор не исправит, такое событие пропускается сразу. Возвращает false, если ctx отменили раньше.
-func (p *Pollers) handleWithRetry(ctx context.Context, log *slog.Logger, id uuid.UUID, u telegram.Update) bool {
+func (p *Pollers) handleWithRetry(ctx context.Context, log *slog.Logger, id uuid.UUID, token string, u telegram.Update) bool {
 	requestID := uuid.NewString()
 	ctx = logx.With(httpx.WithRequestID(ctx, requestID), slog.Int64("telegram.update_id", u.UpdateID))
 	log = log.With(slog.Int64("telegram.update_id", u.UpdateID), slog.String("http.request.header.x-request-id", requestID))
 	for attempt := 1; ; attempt++ {
-		err := p.handle(ctx, id, u)
+		err := p.handle(ctx, id, token, u)
 		if err == nil {
 			return true
 		}

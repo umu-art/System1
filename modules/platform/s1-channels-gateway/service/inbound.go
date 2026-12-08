@@ -23,23 +23,39 @@ import (
 // maxLanguageLen — самый длинный язык, который принимает сервис диалогов.
 const maxLanguageLen = 10
 
-// Inbound сохраняет в сервисе диалогов сообщения, полученные от платформы.
+// Inbound сохраняет в сервисе диалогов сообщения, полученные от платформы, а их файлы — в файловом сервисе.
 type Inbound struct {
 	q       sqlc.Querier
 	dialogs Dialogs
+	tg      Telegram
+	files   Files
 	log     *slog.Logger
 }
 
-func NewInbound(q sqlc.Querier, dialogs Dialogs, log *slog.Logger) *Inbound {
-	return &Inbound{q: q, dialogs: dialogs, log: log}
+func NewInbound(q sqlc.Querier, dialogs Dialogs, tg Telegram, files Files, log *slog.Logger) *Inbound {
+	return &Inbound{q: q, dialogs: dialogs, tg: tg, files: files, log: log}
 }
 
-// Handle сохраняет текстовое сообщение из личного чата и пропускает остальные события.
+// Handle сохраняет сообщение с текстом или файлом из личного чата и пропускает остальные события.
+// Файл больше, чем бот может скачать, не сохраняется, сообщение без текста с таким файлом пропускается.
 // Каждый шаг дописывает в связь только недостающее, поэтому повтор после ошибки продолжает с места остановки.
-func (s *Inbound) Handle(ctx context.Context, channelID uuid.UUID, u telegram.Update) error {
+func (s *Inbound) Handle(ctx context.Context, channelID uuid.UUID, token string, u telegram.Update) error {
 	s.log.DebugContext(ctx, logx.EventInboundReceived)
 	m := u.Message
-	if !supported(m) {
+	if !fromPerson(m) {
+		s.ignored(ctx, "unsupported update")
+		return nil
+	}
+	file := attachmentOf(m)
+	if file != nil && file.tooLarge() {
+		s.log.WarnContext(ctx, "inbound file skipped: too large", slog.Int64("file.size", file.file.FileSize))
+		file = nil
+		if text(m) == "" {
+			s.ignored(ctx, "file too large")
+			return nil
+		}
+	}
+	if text(m) == "" && file == nil {
 		s.ignored(ctx, "unsupported update")
 		return nil
 	}
@@ -65,11 +81,12 @@ func (s *Inbound) Handle(ctx context.Context, channelID uuid.UUID, u telegram.Up
 		return err
 	}
 	ctx = logx.With(ctx, slog.String("dialog.id", dialogID.String()))
-	err = s.save(ctx, dialogID, clientID, m)
-	if ae, ok := apperr.As(err); !ok || ae.Kind != apperr.KindNotFound {
+	err = s.save(ctx, token, channel.ServiceID, dialogID, clientID, m, file)
+	if !dialogGone(err) {
 		return err
 	}
 	// Владелец удалил диалог: забываем его и заводим клиенту новый.
+	// Если 422 файлового сервиса значило ошибку источника, сервис диалогов вернёт тот же диалог и повтор снова пропустит событие.
 	if err := s.q.ClearBindingDialog(ctx, sqlc.ClearBindingDialogParams{ID: b.ID, DialogID: dialogID}); err != nil {
 		return fmt.Errorf("clear binding dialog: %w", err)
 	}
@@ -79,7 +96,13 @@ func (s *Inbound) Handle(ctx context.Context, channelID uuid.UUID, u telegram.Up
 		return err
 	}
 	ctx = logx.With(ctx, slog.String("dialog.id", dialogID.String()))
-	return s.save(ctx, dialogID, clientID, m)
+	return s.save(ctx, token, channel.ServiceID, dialogID, clientID, m, file)
+}
+
+// dialogGone — сервис диалогов не нашёл диалог или файловый сервис не нашёл его в сервисе.
+func dialogGone(err error) bool {
+	ae, ok := apperr.As(err)
+	return ok && (ae.Kind == apperr.KindNotFound || ae.Kind == apperr.KindUnprocessable)
 }
 
 func (s *Inbound) ignored(ctx context.Context, reason string) {
@@ -144,24 +167,44 @@ func (s *Inbound) dialog(ctx context.Context, b sqlc.GetBindingRow, clientID, se
 	return id, nil
 }
 
-func (s *Inbound) save(ctx context.Context, dialogID, clientID uuid.UUID, m *telegram.Message) error {
-	return s.dialogs.CreateMessage(ctx, dialogsapi.CreateMessageRequest{
+// save сохраняет файл сообщения, если он есть, и затем само сообщение.
+func (s *Inbound) save(ctx context.Context, token string, serviceID, dialogID, clientID uuid.UUID, m *telegram.Message, file *attachment) error {
+	req := dialogsapi.CreateMessageRequest{
 		DialogId:   dialogID.String(),
 		ClientId:   clientID.String(),
 		Direction:  dialogsapi.MESSAGEDIRECTION_INBOUND,
-		Text:       m.Text,
+		Text:       text(m),
 		ExternalId: strconv.FormatInt(m.MessageID, 10),
 		SentAt:     time.Unix(m.Date, 0).UTC(),
-	})
+	}
+	if file != nil {
+		id, err := s.importFile(ctx, token, serviceID, dialogID, file)
+		if err != nil {
+			return err
+		}
+		req.FileIds = []string{id}
+	}
+	return s.dialogs.CreateMessage(ctx, req)
 }
 
-// supported — сейчас шлюз сохраняет только текстовые сообщения людей в личных чатах.
-func supported(m *telegram.Message) bool {
+// fromPerson — сейчас шлюз сохраняет только сообщения людей в личных чатах.
+func fromPerson(m *telegram.Message) bool {
 	return m != nil &&
 		m.Chat.Type == telegram.ChatPrivate &&
 		m.From != nil &&
-		!m.From.IsBot &&
-		strings.TrimSpace(m.Text) != ""
+		!m.From.IsBot
+}
+
+// text возвращает текст сообщения или подпись к его файлу, пробельный текст считается пустым.
+func text(m *telegram.Message) string {
+	t := m.Text
+	if t == "" {
+		t = m.Caption
+	}
+	if strings.TrimSpace(t) == "" {
+		return ""
+	}
+	return t
 }
 
 func displayName(u *telegram.User) string {

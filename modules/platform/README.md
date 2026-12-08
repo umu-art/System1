@@ -40,6 +40,7 @@ make check
 | `OWNERS_URL` | — | Адрес сервиса владельцев для `s1-dialogs` и `s1-channels-gateway`, обязательная |
 | `RABBITMQ_URL` | — | Строка подключения к RabbitMQ, обязательная |
 | `DIALOGS_URL` | — | Адрес сервиса диалогов для `s1-channels-gateway`, обязательная |
+| `FILES_URL` | — | Адрес файлового сервиса для `s1-channels-gateway`, обязательная |
 | `CHANNEL_TOKEN_KEY` | — | Ключ шифрования токенов ботов для `s1-channels-gateway`, 32 байта в base64, обязательная |
 | `CHANNEL_WORKERS` | — | Сколько событий одного канала `s1-channels-gateway` обрабатывает одновременно, обязательная |
 

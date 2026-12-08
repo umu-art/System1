@@ -29,8 +29,8 @@ const pollersLockKey int64 = 0x53314757
 // Connect открывает отдельное соединение с базой и возвращает функцию, которая его закрывает.
 type Connect func(ctx context.Context) (sqlc.Querier, func(), error)
 
-// HandleUpdate обрабатывает одно событие канала.
-type HandleUpdate func(ctx context.Context, channelID uuid.UUID, update telegram.Update) error
+// HandleUpdate обрабатывает одно событие канала, token — токен бота канала.
+type HandleUpdate func(ctx context.Context, channelID uuid.UUID, token string, update telegram.Update) error
 
 // RemoveChannel удаляет канал вместе с его диалогами, повторный вызов безопасен.
 type RemoveChannel func(ctx context.Context, id uuid.UUID) error
@@ -285,7 +285,7 @@ func (p *Pollers) poll(ctx context.Context, id uuid.UUID, encrypted []byte, toke
 		if len(updates) == 0 {
 			continue
 		}
-		if !p.handleBatch(ctx, log, id, updates) {
+		if !p.handleBatch(ctx, log, id, token, updates) {
 			return
 		}
 		offset = updates[len(updates)-1].UpdateID + 1

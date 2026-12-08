@@ -7,6 +7,7 @@ type Config struct {
 	DatabaseURL string `env:"DATABASE_URL,required"`
 	OwnersURL   string `env:"OWNERS_URL,required"`
 	DialogsURL  string `env:"DIALOGS_URL,required"`
+	FilesURL    string `env:"FILES_URL,required"`
 	RabbitMQURL string `env:"RABBITMQ_URL,required"`
 	// TokenKey — ключ шифрования токенов ботов, 32 байта в base64.
 	TokenKey string `env:"CHANNEL_TOKEN_KEY,required"`

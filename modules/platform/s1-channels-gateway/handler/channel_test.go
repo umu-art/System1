@@ -125,6 +125,7 @@ func (f *fakeQueries) CreateChannel(_ context.Context, arg sqlc.CreateChannelPar
 
 // fakeTelegram подменяет Bot API и считает вызовы.
 type fakeTelegram struct {
+	service.Telegram
 	bot              telegram.Bot
 	getMeErr         error
 	deleteWebhookErr error
@@ -142,14 +143,6 @@ func (f *fakeTelegram) GetMe(_ context.Context, token string) (telegram.Bot, err
 func (f *fakeTelegram) DeleteWebhook(_ context.Context, _ string) error {
 	f.deleteCalls++
 	return f.deleteWebhookErr
-}
-
-func (f *fakeTelegram) GetUpdates(_ context.Context, _ string, _ int64) ([]telegram.Update, error) {
-	return nil, nil
-}
-
-func (f *fakeTelegram) SendMessage(_ context.Context, _ string, _ int64, _ string) (int64, error) {
-	return 0, nil
 }
 
 func (f *fakeQueries) GetChannel(_ context.Context, id uuid.UUID) (sqlc.GetChannelRow, error) {

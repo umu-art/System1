@@ -12,4 +12,5 @@ type Telegram interface {
 	DeleteWebhook(ctx context.Context, token string) error
 	GetUpdates(ctx context.Context, token string, offset int64) ([]telegram.Update, error)
 	SendMessage(ctx context.Context, token string, chatID int64, text string) (int64, error)
+	FileURL(ctx context.Context, token, fileID string) (string, error)
 }

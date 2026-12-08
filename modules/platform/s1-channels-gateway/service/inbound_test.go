@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	dialogsapi "s1_dialogs_api/models"
+	filesapi "s1_files_api/models"
 	"system1/platform/internal/apperr"
 	"system1/platform/internal/testutil"
 	"system1/platform/s1-channels-gateway/service"
@@ -117,9 +118,39 @@ func (f *fakeInboundDialogs) CreateMessage(_ context.Context, req dialogsapi.Cre
 	return nil
 }
 
+// fakeFileURLs подменяет getFile Bot API: ссылка строится из токена и file_id, err — ответ при сбое.
+type fakeFileURLs struct {
+	service.Telegram
+	err error
+}
+
+func (f *fakeFileURLs) FileURL(_ context.Context, token, fileID string) (string, error) {
+	if f.err != nil {
+		return "", f.err
+	}
+	return "https://files.example/" + token + "/" + fileID, nil
+}
+
+// fakeImports подменяет файловый сервис: запоминает импорты, на удалённые диалоги отвечает 422.
+type fakeImports struct {
+	service.Files
+	imports []filesapi.ImportFileRequest
+	removed map[string]bool
+}
+
+func (f *fakeImports) ImportFile(_ context.Context, req filesapi.ImportFileRequest) (filesapi.FileDto, error) {
+	if f.removed[req.DialogId] {
+		return filesapi.FileDto{}, apperr.Unprocessable("import file: status 422")
+	}
+	f.imports = append(f.imports, req)
+	return filesapi.FileDto{Id: uuid.NewString()}, nil
+}
+
 type inboundEnv struct {
 	db        *fakeBindings
 	dialogs   *fakeInboundDialogs
+	tg        *fakeFileURLs
+	files     *fakeImports
 	inbound   *service.Inbound
 	channelID uuid.UUID
 	serviceID uuid.UUID
@@ -129,12 +160,18 @@ func newInboundEnv() *inboundEnv {
 	channelID, serviceID := uuid.New(), uuid.New()
 	db := &fakeBindings{services: map[uuid.UUID]uuid.UUID{channelID: serviceID}, bindings: map[bindingKey]*sqlc.GetBindingRow{}}
 	dialogs := &fakeInboundDialogs{removed: map[string]bool{}}
-	return &inboundEnv{db: db, dialogs: dialogs, inbound: service.NewInbound(db, dialogs, testutil.DiscardLog()), channelID: channelID, serviceID: serviceID}
+	tg := &fakeFileURLs{}
+	files := &fakeImports{removed: map[string]bool{}}
+	return &inboundEnv{
+		db: db, dialogs: dialogs, tg: tg, files: files,
+		inbound:   service.NewInbound(db, dialogs, tg, files, testutil.DiscardLog()),
+		channelID: channelID, serviceID: serviceID,
+	}
 }
 
 func (e *inboundEnv) handle(t *testing.T, u telegram.Update) error {
 	t.Helper()
-	return e.inbound.Handle(t.Context(), e.channelID, u)
+	return e.inbound.Handle(t.Context(), e.channelID, "token-1", u)
 }
 
 func (e *inboundEnv) binding(t *testing.T) sqlc.GetBindingRow {
@@ -267,4 +304,108 @@ func TestInboundReturnsPermanentError(t *testing.T) {
 	ae, ok := apperr.As(err)
 	require.True(t, ok)
 	require.Equal(t, apperr.KindInvalid, ae.Kind)
+}
+
+// fileUpdate — сообщение с файлом и подписью caption.
+func fileUpdate(messageID int64, caption string, set func(m *telegram.Message)) telegram.Update {
+	u := textUpdate(messageID, "")
+	u.Message.Caption = caption
+	set(u.Message)
+	return u
+}
+
+func TestInboundPhotoWithCaption(t *testing.T) {
+	env := newInboundEnv()
+	u := fileUpdate(42, "Вот чек", func(m *telegram.Message) {
+		m.Photo = []telegram.File{{FileID: "small", FileSize: 1000}, {FileID: "large", FileSize: 90000}}
+	})
+
+	require.NoError(t, env.handle(t, u))
+
+	dialogID := env.binding(t).DialogID.String()
+	require.Equal(t, []filesapi.ImportFileRequest{{
+		ServiceId: env.serviceID.String(),
+		DialogId:  dialogID,
+		Source:    filesapi.FileSource{Url: "https://files.example/token-1/large"},
+		Kind:      filesapi.FILEKIND_PHOTO,
+	}}, env.files.imports)
+	require.Len(t, env.dialogs.messages, 1)
+	require.Equal(t, "Вот чек", env.dialogs.messages[0].Text)
+	require.Len(t, env.dialogs.messages[0].FileIds, 1)
+}
+
+func TestInboundFileKinds(t *testing.T) {
+	file := &telegram.File{FileID: "f1", FileSize: 5000, MimeType: "application/pdf", FileName: "price.pdf"}
+	for kind, set := range map[filesapi.FileKind]func(m *telegram.Message){
+		filesapi.FILEKIND_VIDEO:    func(m *telegram.Message) { m.Video = file },
+		filesapi.FILEKIND_AUDIO:    func(m *telegram.Message) { m.Audio = file },
+		filesapi.FILEKIND_DOCUMENT: func(m *telegram.Message) { m.Document = file },
+	} {
+		t.Run(string(kind), func(t *testing.T) {
+			env := newInboundEnv()
+
+			require.NoError(t, env.handle(t, fileUpdate(42, "", set)))
+
+			require.Len(t, env.files.imports, 1)
+			got := env.files.imports[0]
+			require.Equal(t, kind, got.Kind)
+			require.Equal(t, "application/pdf", got.MimeType)
+			require.Equal(t, "price.pdf", got.Name)
+			require.Len(t, env.dialogs.messages, 1)
+			require.Empty(t, env.dialogs.messages[0].Text)
+			require.Len(t, env.dialogs.messages[0].FileIds, 1)
+		})
+	}
+}
+
+func TestInboundTooLargeFile(t *testing.T) {
+	large := func(m *telegram.Message) { m.Document = &telegram.File{FileID: "f1", FileSize: 21 << 20} }
+
+	t.Run("с подписью сохраняется только текст", func(t *testing.T) {
+		env := newInboundEnv()
+
+		require.NoError(t, env.handle(t, fileUpdate(42, "Договор", large)))
+
+		require.Empty(t, env.files.imports)
+		require.Len(t, env.dialogs.messages, 1)
+		require.Equal(t, "Договор", env.dialogs.messages[0].Text)
+		require.Empty(t, env.dialogs.messages[0].FileIds)
+	})
+	t.Run("без подписи пропускается", func(t *testing.T) {
+		env := newInboundEnv()
+
+		require.NoError(t, env.handle(t, fileUpdate(42, "", large)))
+
+		require.Empty(t, env.files.imports)
+		require.Empty(t, env.db.bindings)
+		require.Empty(t, env.dialogs.messages)
+	})
+}
+
+func TestInboundRecreatesDialogWhenFileImportRejected(t *testing.T) {
+	env := newInboundEnv()
+	require.NoError(t, env.handle(t, textUpdate(42, "Привет")))
+	old := env.binding(t).DialogID.String()
+	env.files.removed[old] = true
+
+	require.NoError(t, env.handle(t, fileUpdate(43, "", func(m *telegram.Message) {
+		m.Document = &telegram.File{FileID: "f1", FileSize: 5000}
+	})))
+
+	current := env.binding(t).DialogID.String()
+	require.NotEqual(t, old, current)
+	require.Len(t, env.files.imports, 1)
+	require.Equal(t, current, env.files.imports[0].DialogId)
+	require.Equal(t, current, env.dialogs.messages[1].DialogId)
+}
+
+func TestInboundFileURLRejectedIsPermanent(t *testing.T) {
+	env := newInboundEnv()
+	env.tg.err = &telegram.Error{Method: "getFile", Code: 400, Description: "Bad Request: file is too big"}
+
+	err := env.handle(t, fileUpdate(42, "", func(m *telegram.Message) { m.Document = &telegram.File{FileID: "f1"} }))
+
+	_, permanent := apperr.As(err)
+	require.True(t, permanent)
+	require.Empty(t, env.dialogs.messages)
 }

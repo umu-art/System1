@@ -226,7 +226,7 @@ type fakeHandler struct {
 	requestIDs []string
 }
 
-func (f *fakeHandler) handle(ctx context.Context, _ uuid.UUID, u telegram.Update) error {
+func (f *fakeHandler) handle(ctx context.Context, _ uuid.UUID, _ string, u telegram.Update) error {
 	if f.before != nil {
 		f.before(ctx, u)
 	}

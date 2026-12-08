@@ -51,6 +51,13 @@ type Message struct {
 	Chat      Chat   `json:"chat"`
 	Date      int64  `json:"date"`
 	Text      string `json:"text"`
+	// Caption — подпись к файлу сообщения.
+	Caption string `json:"caption"`
+	// Photo — одна фотография в нескольких размерах, от меньшего к большему.
+	Photo    []File `json:"photo"`
+	Video    *File  `json:"video"`
+	Audio    *File  `json:"audio"`
+	Document *File  `json:"document"`
 }
 
 // User — пользователь или бот Telegram.
