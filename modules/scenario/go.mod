@@ -12,6 +12,7 @@ require (
 	golang.org/x/sync v0.19.0
 	google.golang.org/protobuf v1.36.11
 	gopkg.in/yaml.v3 v3.0.1
+	s1_owners_api v0.0.0
 	s1_sales_api v0.0.0
 	s1_dialogs_api v0.0.0
 	s1_workflow_engine_api v0.0.0
@@ -46,5 +47,7 @@ replace s1_dialogs_api => ../../api/build/s1-dialogs-api
 replace s1_workflow_engine_api => ../../api/build/s1-workflow-engine-api
 
 replace s1_workflow_validator_api => ../../api/build/s1-workflow-validator-api
+
+replace s1_owners_api => ../../api/build/s1-owners-api
 
 replace s1_sales_api => ../../api/build/s1-sales-api

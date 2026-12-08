@@ -12,12 +12,13 @@ import (
 )
 
 type provider struct {
-	base string
-	http *http.Client
+	invoiceHTTP *http.Client
+	base        string
+	http        *http.Client
 }
 
-func newHTTPClient() *http.Client {
-	return &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+func newHTTPClient(timeout time.Duration) *http.Client {
+	return &http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
 type money struct {
@@ -40,9 +41,9 @@ type providerPayment struct {
 }
 
 type shop struct {
-	ID, ShopID, ReturnURL string
-	Secret                []byte
-	Test                  bool
+	ID, ShopID, ReturnURL, OwnerID string
+	Secret                         []byte
+	Test                           bool
 }
 
 func (p provider) call(ctx context.Context, shopID, key, method, path, idem string, body []byte, out any) error {
@@ -55,7 +56,11 @@ func (p provider) call(ctx context.Context, shopID, key, method, path, idem stri
 		req.Header.Set("Idempotence-Key", idem)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := p.http.Do(req)
+	client := p.http
+	if method == http.MethodPost && path == "/payments" {
+		client = p.invoiceHTTP
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return errors.New("ЮKassa недоступна")
 	}

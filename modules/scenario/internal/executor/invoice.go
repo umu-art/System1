@@ -14,9 +14,10 @@ import (
 	"github.com/google/uuid"
 
 	sales "s1_sales_api/models"
+	"system1/scenario/internal/paymentconfig"
 )
 
-var invoiceHTTP = &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+var invoiceHTTP = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 func (r *run) createInvoice(ctx context.Context, id string, p parameters) (string, error) {
 	endpoint, token := os.Getenv("SALES_URL"), os.Getenv("SALES_API_TOKEN")
@@ -38,36 +39,75 @@ func (r *run) createInvoice(ctx context.Context, id string, p parameters) (strin
 	if err != nil {
 		return "", err
 	}
-	for retry := 0; retry < 2; retry++ {
-		req, err := http.NewRequestWithContext(ctx, "POST", endpoint+"/api/sales/payments", bytes.NewReader(body))
+	policy, err := paymentconfig.Invoice()
+	if err != nil {
+		return "", err
+	}
+	out, err := requestInvoice(ctx, endpoint, token, attempt, body, policy)
+	if err != nil {
+		return "", err
+	}
+	if out.Id == "" || out.ServiceId != r.ServiceID || out.RunId != r.ID || out.Amount != spec.Amount {
+		return "", errors.New("invalid invoice from s1-sales")
+	}
+	r.Data.Results[id] = map[string]any{"paymentId": out.Id, "paymentUrl": out.PaymentUrl, "amount": map[string]any{"value": out.Amount.Value, "currency": out.Amount.Currency}}
+	return p.Next, nil
+}
+
+func requestInvoice(ctx context.Context, endpoint, token, key string, body []byte, policy paymentconfig.InvoicePolicy) (sales.SalesPayment, error) {
+	ctx, cancel := context.WithTimeout(ctx, policy.Timeout)
+	defer cancel()
+
+	var out sales.SalesPayment
+	var lastErr error
+	delay := policy.RetryDelay
+	for attempt := range policy.MaxAttempts {
+		if attempt > 0 {
+			if err := waitHTTPRetry(ctx, delay); err != nil {
+				return out, err
+			}
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+"/api/sales/payments", bytes.NewReader(body))
 		if err != nil {
-			return "", err
+			return out, err
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("Idempotency-Key", attempt)
+		req.Header.Set("Idempotency-Key", key)
 		resp, err := invoiceHTTP.Do(req)
+		delay = policy.RetryDelay
 		if err != nil {
 			if ctx.Err() != nil {
-				return "", ctx.Err()
+				return out, ctx.Err()
 			}
+			if !httpIOError(ctx, err, "invoice request failed").retryable {
+				return out, err
+			}
+			lastErr = err
 			continue
 		}
-		if resp.StatusCode != 200 {
+		if resp.StatusCode == http.StatusOK {
+			var invoice sales.SalesPayment
+			err = json.NewDecoder(io.LimitReader(resp.Body, 65536)).Decode(&invoice)
 			resp.Body.Close()
-			if resp.StatusCode >= 500 {
-				continue
+			if err == nil {
+				return invoice, nil
 			}
-			return "", fmt.Errorf("s1-sales: HTTP %d", resp.StatusCode)
+			if ctx.Err() != nil {
+				return out, ctx.Err()
+			}
+			if !httpIOError(ctx, err, "incomplete invoice response").retryable {
+				return out, err
+			}
+			lastErr = err
+			continue
 		}
-		var out sales.SalesPayment
-		err = json.NewDecoder(io.LimitReader(resp.Body, 65536)).Decode(&out)
 		resp.Body.Close()
-		if err != nil || out.Id == "" || out.ServiceId != r.ServiceID || out.RunId != r.ID || out.Amount != spec.Amount {
-			return "", errors.New("Invalid invoice from s1-sales")
+		lastErr = fmt.Errorf("s1-sales: HTTP %d", resp.StatusCode)
+		if !transientHTTPStatus(resp.StatusCode) {
+			return out, lastErr
 		}
-		r.Data.Results[id] = map[string]any{"paymentId": out.Id, "paymentUrl": out.PaymentUrl, "amount": map[string]any{"value": out.Amount.Value, "currency": out.Amount.Currency}}
-		return p.Next, nil
+		delay = max(delay, retryAfter(resp.Header.Get("Retry-After"), time.Now()))
 	}
-	return "", errors.New("s1-sales could not confirm invoice creation")
+	return out, lastErr
 }

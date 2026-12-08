@@ -26,12 +26,12 @@ type payment struct {
 }
 
 const selectPayment = `SELECT p.id,p.service_id,p.run_id,coalesce(p.client_id::text,''),p.order_id,p.request->'amount'->>'value',p.request->'amount'->>'currency',
-    p.payment_url,p.status,p.created,coalesce(f.status,''),c.id,c.shop_id,c.secret,c.test,c.return_url,coalesce(p.provider_id,''),p.event_id,p.provider_request
+    p.payment_url,p.status,p.created,coalesce(f.status,''),c.id,c.owner_id,c.shop_id,c.secret,c.test,c.return_url,coalesce(p.provider_id,''),p.event_id,p.provider_request
     FROM sales.payments p JOIN sales.connections c ON c.id=p.connection_id LEFT JOIN sales.refunds f ON f.payment_id=p.id `
 
 func scanPayment(row pgx.Row) (payment, error) {
 	var p payment
-	err := row.Scan(&p.Id, &p.ServiceId, &p.RunId, &p.ClientId, &p.OrderId, &p.Amount.Value, &p.Amount.Currency, &p.PaymentUrl, &p.Status, &p.created, &p.RefundStatus, &p.connection.ID, &p.connection.ShopID, &p.connection.Secret, &p.connection.Test, &p.connection.ReturnURL, &p.providerID, &p.eventID, &p.body)
+	err := row.Scan(&p.Id, &p.ServiceId, &p.RunId, &p.ClientId, &p.OrderId, &p.Amount.Value, &p.Amount.Currency, &p.PaymentUrl, &p.Status, &p.created, &p.RefundStatus, &p.connection.ID, &p.connection.OwnerID, &p.connection.ShopID, &p.connection.Secret, &p.connection.Test, &p.connection.ReturnURL, &p.providerID, &p.eventID, &p.body)
 	p.CreatedAt = p.created.UTC().Format(time.RFC3339Nano)
 	return p, err
 }
@@ -64,6 +64,10 @@ func (s *Server) CreateSalesPayment(c echo.Context) error {
 		return echo.NewHTTPError(400, "Некорректная сумма, валюта или заказ")
 	}
 	ctx := c.Request().Context()
+	owner, err := s.serviceOwner(ctx, in.ServiceId, nil)
+	if err != nil {
+		return err
+	}
 	raw, err := json.Marshal(in)
 	if err != nil {
 		return err
@@ -82,15 +86,18 @@ func (s *Server) CreateSalesPayment(c echo.Context) error {
 	}
 	_, err = s.db.Exec(ctx, `INSERT INTO sales.payments(service_id,run_id,client_id,order_id,attempt_id,connection_id,request,provider_request)
         SELECT c.service_id,$2,NULLIF($3,'')::uuid,$4,$5,c.id,$6,$7::jsonb || jsonb_build_object('confirmation',jsonb_build_object('type','redirect','return_url',c.return_url))
-        FROM sales.connections c JOIN owners.services s ON s.id=c.service_id AND s.owner_id=c.owner_id
-        WHERE c.service_id=$1 AND c.test=$8 AND c.active AND NOT s.removed
-        ON CONFLICT(service_id,attempt_id) DO NOTHING`, in.ServiceId, in.RunId, in.ClientId, in.OrderId, key, raw, base, s.test)
+        FROM sales.connections c
+        WHERE c.service_id=$1 AND c.test=$8 AND c.active AND c.owner_id=$9
+        ON CONFLICT(service_id,attempt_id) DO NOTHING`, in.ServiceId, in.RunId, in.ClientId, in.OrderId, key, raw, base, s.test, owner)
 	if err != nil {
 		return err
 	}
 	var id string
 	var same bool
-	err = s.db.QueryRow(ctx, "SELECT id,request=$3::jsonb FROM sales.payments WHERE service_id=$1 AND attempt_id=$2", in.ServiceId, key, raw).Scan(&id, &same)
+	err = s.db.QueryRow(ctx, `
+        SELECT p.id, p.request = $3::jsonb
+        FROM sales.payments p JOIN sales.connections c ON c.id = p.connection_id
+        WHERE p.service_id = $1 AND p.attempt_id = $2 AND c.owner_id = $4 AND c.test = $5`, in.ServiceId, key, raw, owner, s.test).Scan(&id, &same)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return echo.NewHTTPError(409, "Подключите магазин ЮKassa для сервиса")
 	}
@@ -184,8 +191,14 @@ func (s *Server) ownedPayment(c echo.Context) (payment, error) {
 	if err != nil {
 		return payment{}, err
 	}
-	p, err := scanPayment(s.db.QueryRow(c.Request().Context(), selectPayment+`JOIN owners.services s ON s.id=p.service_id AND NOT s.removed WHERE p.id=$1 AND c.owner_id=$2 AND s.owner_id=$2 AND c.test=$3`, id, owner, s.test))
-	return p, storeError(err)
+	p, err := scanPayment(s.db.QueryRow(c.Request().Context(), selectPayment+`WHERE p.id=$1 AND c.owner_id=$2 AND c.test=$3`, id, owner, s.test))
+	if err != nil {
+		return payment{}, storeError(err)
+	}
+	if err = s.checkServiceOwner(c, p.ServiceId, owner); err != nil {
+		return payment{}, err
+	}
+	return p, nil
 }
 
 func (s *Server) ListSalesPayments(c echo.Context) error {
@@ -195,6 +208,9 @@ func (s *Server) ListSalesPayments(c echo.Context) error {
 	}
 	id, err := workflowhttp.UUID(c.QueryParam("serviceId"), "serviceId")
 	if err != nil {
+		return err
+	}
+	if err = s.checkServiceOwner(c, id, owner); err != nil {
 		return err
 	}
 	client := c.QueryParam("clientId")
@@ -210,7 +226,7 @@ func (s *Server) ListSalesPayments(c echo.Context) error {
 			return echo.NewHTTPError(400, "Некорректный offset")
 		}
 	}
-	rows, err := s.db.Query(c.Request().Context(), selectPayment+`JOIN owners.services s ON s.id=p.service_id AND NOT s.removed WHERE p.service_id=$1 AND s.owner_id=$2 AND c.owner_id=$2 AND c.test=$3 AND ($4='' OR p.client_id=NULLIF($4,'')::uuid) ORDER BY p.created DESC,p.id LIMIT 100 OFFSET $5`, id, owner, s.test, client, offset)
+	rows, err := s.db.Query(c.Request().Context(), selectPayment+`WHERE p.service_id=$1 AND c.owner_id=$2 AND c.test=$3 AND ($4='' OR p.client_id=NULLIF($4,'')::uuid) ORDER BY p.created DESC,p.id LIMIT 100 OFFSET $5`, id, owner, s.test, client, offset)
 	if err != nil {
 		return err
 	}

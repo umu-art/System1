@@ -5,25 +5,28 @@ import (
 	"crypto/cipher"
 	"crypto/subtle"
 	"encoding/base64"
-	"encoding/json"
+
 	"errors"
-	"io"
+
+	"context"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
 
 	"s1_sales_api/handlers"
 	"s1_sales_api/models"
+	"system1/scenario/internal/paymentconfig"
 	"system1/scenario/internal/workflowhttp"
 )
 
 type Server struct {
+	maxWorkerAttempts                             int
 	db                                            *pgxpool.Pool
 	box                                           cipher.AEAD
 	provider                                      provider
@@ -45,10 +48,24 @@ func New(db *pgxpool.Pool) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	client := newHTTPClient()
-	s := &Server{db: db, box: box, provider: provider{"https://api.yookassa.ru/v3", client}, http: client,
-		ownersURL: workflowhttp.Env("OWNERS_URL", "http://s1-owners"), engineURL: workflowhttp.Env("ENGINE_URL", "http://s1-workflow-engine"),
-		createToken: os.Getenv("SALES_API_TOKEN"), eventToken: os.Getenv("ENGINE_PAYMENT_EVENT_TOKEN")}
+	limit, err := paymentconfig.WorkerAttempts()
+	if err != nil {
+		return nil, err
+	}
+	invoiceTimeout, err := paymentconfig.InvoiceTimeout()
+	if err != nil {
+		return nil, err
+	}
+	client := newHTTPClient(8 * time.Second)
+	s := &Server{
+		db: db, box: box, http: client,
+		maxWorkerAttempts: limit,
+		provider:          provider{base: "https://api.yookassa.ru/v3", http: client, invoiceHTTP: newHTTPClient(invoiceTimeout)},
+		ownersURL:         workflowhttp.Env("OWNERS_URL", "http://s1-owners"),
+		engineURL:         workflowhttp.Env("ENGINE_URL", "http://s1-workflow-engine"),
+		createToken:       os.Getenv("SALES_API_TOKEN"),
+		eventToken:        os.Getenv("ENGINE_PAYMENT_EVENT_TOKEN"),
+	}
 	if len(s.createToken) < 32 || len(s.eventToken) < 32 || s.createToken == s.eventToken {
 		return nil, errors.New("two distinct service tokens of at least 32 characters are required")
 	}
@@ -75,33 +92,6 @@ func storeError(err error) error {
 	return err
 }
 
-func (s *Server) owner(c echo.Context) (string, error) {
-	cookie, err := c.Cookie("s1_token")
-	if err != nil {
-		return "", echo.NewHTTPError(401)
-	}
-	req, err := http.NewRequestWithContext(c.Request().Context(), "GET", s.ownersURL+"/api/owners/context", nil)
-	if err != nil {
-		return "", err
-	}
-	req.AddCookie(cookie)
-	res, err := s.http.Do(req)
-	if err != nil {
-		return "", echo.NewHTTPError(503, "Сервис владельцев недоступен")
-	}
-	defer res.Body.Close()
-	if res.StatusCode == 401 || res.StatusCode == 403 {
-		return "", echo.NewHTTPError(res.StatusCode)
-	}
-	var data struct {
-		OwnerID string `json:"ownerId"`
-	}
-	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 8192)).Decode(&data) != nil || uuid.Validate(data.OwnerID) != nil {
-		return "", echo.NewHTTPError(503, "Не удалось подтвердить владельца")
-	}
-	return data.OwnerID, nil
-}
-
 func (s *Server) GetSalesConnection(c echo.Context) error {
 	owner, err := s.owner(c)
 	if err != nil {
@@ -111,8 +101,11 @@ func (s *Server) GetSalesConnection(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	if err = s.checkServiceOwner(c, id, owner); err != nil {
+		return err
+	}
 	var out models.SalesConnection
-	err = s.db.QueryRow(c.Request().Context(), `SELECT c.id,c.shop_id,c.return_url,c.test FROM sales.connections c JOIN owners.services s ON s.id=c.service_id AND s.owner_id=c.owner_id WHERE c.service_id=$1 AND c.owner_id=$2 AND c.test=$3 AND c.active AND NOT s.removed`, id, owner, s.test).Scan(&out.Id, &out.ShopId, &out.ReturnUrl, &out.Test)
+	err = s.db.QueryRow(c.Request().Context(), `SELECT c.id,c.shop_id,c.return_url,c.test FROM sales.connections c WHERE c.service_id=$1 AND c.owner_id=$2 AND c.test=$3 AND c.active`, id, owner, s.test).Scan(&out.Id, &out.ShopId, &out.ReturnUrl, &out.Test)
 	if err != nil {
 		return storeError(err)
 	}
@@ -137,9 +130,8 @@ func (s *Server) ConnectSalesShop(c echo.Context) error {
 	if err != nil || u.Hostname() == "" || u.Scheme != "https" || u.User != nil || strings.TrimSpace(settings.ShopId) == "" || settings.SecretKey == "" {
 		return echo.NewHTTPError(400, "Требуются shopId, секретный ключ и HTTPS-адрес возврата")
 	}
-	var service string
-	if err = s.db.QueryRow(ctx, "SELECT id FROM owners.services WHERE id=$1 AND owner_id=$2 AND NOT removed", serviceID, owner).Scan(&service); err != nil {
-		return storeError(err)
+	if err = s.checkServiceOwner(c, serviceID, owner); err != nil {
+		return err
 	}
 	var profile struct {
 		Account string `json:"account_id"`
@@ -154,7 +146,11 @@ func (s *Server) ConnectSalesShop(c echo.Context) error {
 	cipherKey := s.box.Seal(nil, nil, []byte(settings.SecretKey), []byte(serviceID+"/"+settings.ShopId))
 	out := models.SalesConnection{ShopId: settings.ShopId, ReturnUrl: u.String(), Test: s.test}
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, "SELECT id FROM owners.services WHERE id=$1 AND owner_id=$2 AND NOT removed FOR UPDATE", serviceID, owner).Scan(&service); err != nil {
+		// Serialize shop changes within sales, including the first connection for a service.
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", serviceID); err != nil {
+			return err
+		}
+		if err := s.checkServiceOwner(c, serviceID, owner); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, "UPDATE sales.connections SET active=false WHERE service_id=$1 AND test=$2 AND active", serviceID, s.test); err != nil {
@@ -174,4 +170,8 @@ func (s *Server) requireEngine(c echo.Context) error {
 		return echo.NewHTTPError(401)
 	}
 	return nil
+}
+
+func (s *Server) Serve(ctx context.Context) error {
+	return workflowhttp.ServeContext(ctx, s.Routes(), paymentconfig.WriteTimeout(s.provider.invoiceHTTP.Timeout))
 }

@@ -18,8 +18,6 @@ import (
 	"system1/scenario/internal/workflowhttp"
 )
 
-const maxWorkerAttempts = 8
-
 func (s *Server) AcceptSalesNotification(c echo.Context) error {
 	connection, err := workflowhttp.UUID(c.Param("connectionId"), "connectionId")
 	if err != nil {
@@ -55,7 +53,7 @@ func (s *Server) workPayment(ctx context.Context) (bool, error) {
 	err := s.db.QueryRow(ctx, `
         UPDATE sales.payments
         SET attempts = attempts + 1,
-            next_check = now() + interval '30 seconds' * (1 << attempts)
+            next_check = now() + interval '30 seconds' * (1 << least(attempts, 7))
         WHERE id = (
             SELECT p.id FROM sales.payments p
             JOIN sales.connections c ON c.id = p.connection_id
@@ -65,7 +63,7 @@ func (s *Server) workPayment(ctx context.Context) (bool, error) {
             ORDER BY p.next_check, p.id
             LIMIT 1 FOR UPDATE OF p SKIP LOCKED
         )
-        RETURNING id`, s.test, maxWorkerAttempts).Scan(&id)
+        RETURNING id`, s.test, s.maxWorkerAttempts).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -75,6 +73,16 @@ func (s *Server) workPayment(ctx context.Context) (bool, error) {
 	p, err := scanPayment(s.db.QueryRow(ctx, selectPayment+"WHERE p.id=$1", id))
 	if err != nil {
 		return true, err
+	}
+	// A reserved invoice or a queued callback may outlive ownership of the service.
+	if p.Status != "pending" {
+		owner, err := s.serviceOwner(ctx, p.ServiceId, nil)
+		if err != nil {
+			return true, err
+		}
+		if owner != p.connection.OwnerID {
+			return true, fmt.Errorf("service owner changed for payment %s", id)
+		}
 	}
 	if p.Status == "pending" || p.Status == "creating" {
 		return true, s.syncPayment(ctx, &p)

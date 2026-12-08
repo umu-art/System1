@@ -32,7 +32,7 @@ func run() error {
 	}
 	switch {
 	case len(os.Args) == 1:
-		return workflowhttp.ServeContext(ctx, s.Routes())
+		return s.Serve(ctx)
 	case len(os.Args) == 2 && os.Args[1] == "reconcile":
 		return s.Reconcile(ctx)
 	default:

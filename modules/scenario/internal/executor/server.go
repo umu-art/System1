@@ -273,7 +273,7 @@ func (h *handler) acceptEvent(c echo.Context, body runEvent, serviceID string) e
 			owner = &id
 			current, err = loadRun(ctx, tx, runID, true)
 		} else {
-			current, err = scanRun(tx.QueryRow(ctx, "SELECT "+runColumns+" FROM workflow.runs r JOIN owners.services s ON s.id=r.service_id WHERE r.id=$1 AND s.id=$2 AND NOT s.removed FOR UPDATE OF r", runID, serviceID))
+			current, err = scanRun(tx.QueryRow(ctx, "SELECT "+runColumns+" FROM workflow.runs r WHERE r.id=$1 AND r.service_id=$2 FOR UPDATE", runID, serviceID))
 		}
 		if err != nil {
 			return err
@@ -297,6 +297,10 @@ func (h *handler) acceptEvent(c echo.Context, body runEvent, serviceID string) e
 		sent := len(current.Data.Messages)
 		if err := current.acceptAt(ctx, waitKey, body); err != nil {
 			return echo.NewHTTPError(http.StatusConflict, err.Error())
+		}
+		if serviceID != "" {
+			// s1-sales checked the current service owner before sending this authenticated event.
+			return persistProgress(ctx, tx, current, sent, "WHERE r.id=$1 AND r.service_id=$6", serviceID)
 		}
 		return saveProgress(ctx, tx, current, sent, owner)
 	})
@@ -348,13 +352,14 @@ func scanRun(row pgx.Row) (*run, error) {
 }
 
 func saveProgress(ctx context.Context, tx pgx.Tx, current *run, sent int, ownerID *string) error {
-	tag, err := tx.Exec(ctx, `
-		UPDATE workflow.runs r
-		SET current_block_id = NULLIF($2, ''), status = $3, variables = $4, state = $5, next_http_poll_at = $7, updated = now()
-		FROM owners.services s
-		WHERE r.id = $1 AND s.id = r.service_id AND NOT s.removed
-		  AND ($6::uuid IS NULL OR s.owner_id = $6)`,
-		current.ID, current.BlockID, current.Status, current.Variables, current.Data, ownerID, current.NextHTTPPollAt)
+	return persistProgress(ctx, tx, current, sent, `FROM owners.services s
+  WHERE r.id=$1 AND s.id=r.service_id AND NOT s.removed AND ($6::uuid IS NULL OR s.owner_id=$6)`, ownerID)
+}
+
+func persistProgress(ctx context.Context, tx pgx.Tx, current *run, sent int, scope string, scopeID any) error {
+	tag, err := tx.Exec(ctx, `UPDATE workflow.runs r
+  SET current_block_id=NULLIF($2,''),status=$3,variables=$4,state=$5,next_http_poll_at=$7,updated=now()
+  `+scope, current.ID, current.BlockID, current.Status, current.Variables, current.Data, scopeID, current.NextHTTPPollAt)
 	if err != nil {
 		return err
 	}

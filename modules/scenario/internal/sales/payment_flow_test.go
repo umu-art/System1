@@ -62,7 +62,18 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 	})
 	runner := httptest.NewServer(executor.NewServer(db, nil))
 	defer runner.Close()
+	var serviceOwner atomic.Value
+	serviceOwner.Store(owner)
+	var serviceLookupStatus atomic.Int32
 	owners := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/owners/service" && r.URL.Query().Get("id") == service {
+			if code := serviceLookupStatus.Load(); code != 0 {
+				w.WriteHeader(int(code))
+				return
+			}
+			json.NewEncoder(w).Encode(map[string]any{"id": service, "ownerId": serviceOwner.Load()})
+			return
+		}
 		cookie, err := r.Cookie("s1_token")
 		if r.URL.Path != "/api/owners/context" || err != nil || cookie.Value != "test-session" {
 			w.WriteHeader(401)
@@ -71,13 +82,24 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 		json.NewEncoder(w).Encode(map[string]string{"ownerId": owner})
 	}))
 	defer owners.Close()
+	t.Setenv("SALES_WORKER_MAX_ATTEMPTS", "3")
+	t.Setenv("SALES_INVOICE_MAX_ATTEMPTS", "3")
+	t.Setenv("SALES_INVOICE_RETRY_DELAY", "1ms")
 	t.Setenv("SALES_MODE", "test")
 	t.Setenv("SALES_ENCRYPTION_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)))
 	t.Setenv("SALES_API_TOKEN", strings.Repeat("c", 32))
 	t.Setenv("ENGINE_PAYMENT_EVENT_TOKEN", strings.Repeat("e", 32))
 	t.Setenv("ENGINE_URL", runner.URL)
 	t.Setenv("OWNERS_URL", owners.URL)
-	s, err := New(db)
+	salesDB := db
+	if restrictedDSN := os.Getenv("TEST_SALES_DATABASE_URL"); restrictedDSN != "" {
+		salesDB, err = pgxpool.New(ctx, restrictedDSN)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(salesDB.Close)
+	}
+	s, err := New(salesDB)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,8 +123,12 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 			json.NewEncoder(w).Encode(map[string]any{"account_id": shop, "test": true})
 			return
 		case "POST /payments":
-			if creates.Add(1) == 1 {
-				providerKey.Store(r.Header.Get("Idempotence-Key"))
+			if count := creates.Add(1); count <= 2 {
+				if count == 1 {
+					providerKey.Store(r.Header.Get("Idempotence-Key"))
+				} else if r.Header.Get("Idempotence-Key") != providerKey.Load() {
+					t.Error("invoice key changed on retry")
+				}
 				w.WriteHeader(http.StatusBadGateway)
 				return
 			}
@@ -226,7 +252,7 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 	for range 2 {
 		call("POST", runner.URL+"/api/workflow-engine/run"+user, start, &state, 200)
 	}
-	if state.Status != "waiting_payment" || creates.Load() != 2 {
+	if state.Status != "waiting_payment" || creates.Load() != 3 {
 		t.Fatalf("state %+v, %d provider creates", state, creates.Load())
 	}
 	history := api.URL + "/api/sales/payments?serviceId=" + service
@@ -236,6 +262,24 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 		t.Fatal(payments)
 	}
 	id := payments[0].Id
+	serviceOwner.Store(uuid.NewString())
+	call("GET", path, nil, nil, 404, "Cookie", cookie)
+	call("GET", history, nil, nil, 404, "Cookie", cookie)
+	call("GET", api.URL+"/api/sales/payments/"+id, nil, nil, 404, "Cookie", cookie)
+	call("POST", api.URL+"/api/sales/payments/"+id+"/refunds", nil, nil, 404, "Cookie", cookie)
+	call("PUT", path, settings, nil, 404, "Cookie", cookie)
+	invoice := models.CreateSalesPayment{ServiceId: service, RunId: runID, OrderId: "detached", Amount: models.SalesAmount{Value: "125.00", Currency: "RUB"}}
+	call("POST", api.URL+"/api/sales/payments", invoice, nil, 409, "Authorization", "Bearer "+os.Getenv("SALES_API_TOKEN"), "Idempotency-Key", uuid.NewString())
+	serviceOwner.Store(owner)
+	serviceLookupStatus.Store(404)
+	call("GET", path, nil, nil, 404, "Cookie", cookie)
+	serviceLookupStatus.Store(500)
+	call("GET", history, nil, nil, 503, "Cookie", cookie)
+	call("POST", api.URL+"/api/sales/payments", invoice, nil, 503, "Authorization", "Bearer "+os.Getenv("SALES_API_TOKEN"), "Idempotency-Key", uuid.NewString())
+	serviceLookupStatus.Store(0)
+	if creates.Load() != 3 {
+		t.Fatal("provider received a request for an unavailable or transferred service")
+	}
 	call("POST", api.URL+"/api/sales/payments", map[string]string{}, nil, 401)
 	forged := engine.SalesWorkflowEvent{ServiceId: service, PaymentId: id, Id: uuid.NewString(), PaymentStatus: "succeeded"}
 	call("POST", runner.URL+"/api/workflow-engine/run/"+runID+"/events"+user, forged, nil, 403)
@@ -276,15 +320,25 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 	}
 	work()
 	if finalStatus == "succeeded" {
+		serviceOwner.Store(uuid.NewString())
+		if claimed, err := s.workPayment(ctx); !claimed || err == nil {
+			t.Fatal("expected delivery to stop after transfer", claimed, err)
+		}
+		call("GET", getRun, nil, &state, 200)
+		if state.Status != "waiting_payment" {
+			t.Fatal("delivery after transfer", state)
+		}
+		serviceOwner.Store(owner)
+		exec("UPDATE sales.payments SET attempts=0,next_check=now() WHERE id=$1", id)
 		down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
 		defer down.Close()
 		// A fresh worker shares the retry budget persisted by the previous worker.
-		worker, err := New(db)
+		worker, err := New(salesDB)
 		if err != nil {
 			t.Fatal(err)
 		}
 		worker.engineURL = down.URL
-		for range maxWorkerAttempts {
+		for range 3 {
 			exec("UPDATE sales.payments SET next_check=now() WHERE id=$1", id)
 			if claimed, err := worker.workPayment(ctx); !claimed || err == nil {
 				t.Fatal("expected failed event delivery", claimed, err)
@@ -326,7 +380,7 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 	}
 	refuseRefund.Store(true)
 	call("POST", api.URL+"/api/sales/payments/"+id+"/refunds", nil, nil, 502, "Cookie", cookie, "Idempotency-Key", refundKey)
-	for range maxWorkerAttempts {
+	for range 3 {
 		exec("UPDATE sales.refunds SET next_check=now() WHERE payment_id=$1", id)
 		if claimed, err := s.workRefund(ctx); !claimed || err == nil {
 			t.Fatal("expected failed refund", claimed, err)

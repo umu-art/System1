@@ -94,7 +94,7 @@ func (s *Server) workRefund(ctx context.Context) (bool, error) {
 	err := s.db.QueryRow(ctx, `
         UPDATE sales.refunds
         SET attempts = attempts + 1,
-            next_check = now() + interval '1 minute' * (1 << attempts)
+            next_check = now() + interval '1 minute' * (1 << least(attempts, 7))
         WHERE id = (
             SELECT r.id FROM sales.refunds r
             JOIN sales.payments p ON p.id = r.payment_id
@@ -105,7 +105,7 @@ func (s *Server) workRefund(ctx context.Context) (bool, error) {
             ORDER BY r.next_check, r.id
             LIMIT 1 FOR UPDATE OF r SKIP LOCKED
         )
-        RETURNING id, payment_id`, s.test, maxWorkerAttempts).Scan(&id, &paymentID)
+        RETURNING id, payment_id`, s.test, s.maxWorkerAttempts).Scan(&id, &paymentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
