@@ -18,7 +18,7 @@ python api/build.py --langs go
 python api/build.py --force
 ```
 
-Нужны Python 3 с `pyyaml` и `build`, Java 17+, Redocly CLI, `wget`, Node для TS-клиента. При первом запуске скачивается OpenAPI Generator 7.27.0.
+Нужны Python 3 с `pyyaml` и `build`, Java 17+, Redocly CLI, Node для TS-клиента. При первом запуске скачивается OpenAPI Generator 7.27.0.
 
 Проверка контракта линтером:
 

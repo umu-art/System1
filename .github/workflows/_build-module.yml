@@ -46,9 +46,30 @@ jobs:
               - 'api/**'
               - 'iac/images/${{ inputs.name }}/**'
 
-      - name: Prepare environment
+      - name: Download generated API
         if: inputs.env == 'prod' || steps.filter.outputs.changed == 'true'
-        uses: ./.github/workflows/actions/prepare_env
+        uses: actions/download-artifact@v4
+        with:
+          name: api-build
+          path: api/build
+
+      - name: Set up Go 1.25
+        if: (inputs.env == 'prod' || steps.filter.outputs.changed == 'true') && inputs.script == 'go'
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+
+      - name: Set up Python 3.14
+        if: (inputs.env == 'prod' || steps.filter.outputs.changed == 'true') && inputs.script == 'python'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+
+      - name: Set up Node.js 22
+        if: (inputs.env == 'prod' || steps.filter.outputs.changed == 'true') && inputs.script == 'node'
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
 
       - name: Run tests and build
         if: inputs.env == 'prod' || steps.filter.outputs.changed == 'true'

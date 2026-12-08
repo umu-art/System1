@@ -22,7 +22,9 @@ runs:
       if: inputs.script == 'python'
       shell: bash
       working-directory: ${{ inputs.module }}/${{ inputs.name }}
-      run: pip install -r requirements.txt pytest
+      run: |
+        pip install -r requirements.txt pytest
+        pip install --no-deps "$GITHUB_WORKSPACE"/api/build/python-*-api/dist/*.whl
 
     - name: Test (Python)
       if: inputs.script == 'python'

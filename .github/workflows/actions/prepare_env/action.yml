@@ -1,5 +1,5 @@
 name: "Prepare env"
-description: "Set up runtimes (Java, Node, Python, Go), install Redocly, and generate API code"
+description: "Set up runtimes (Java, Node, Python), install Redocly, cache OpenAPI Generator, and generate API code"
 
 runs:
   using: "composite"
@@ -24,14 +24,22 @@ runs:
       shell: bash
       run: pip install pyyaml build
 
-    - name: Set up Go 1.25
-      uses: actions/setup-go@v5
-      with:
-        go-version: '1.25'
-
     - name: Install redocly
       shell: bash
       run: npm i -g @redocly/cli@latest
+
+    - name: Read OpenAPI Generator version
+      id: openapi-version
+      shell: bash
+      run: |
+        version=$(python -c "import re; print(re.search(r'OPENAPI_GENERATOR_VERSION\s*=\s*\"([^\"]+)\"', open('api/build.py').read()).group(1))")
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+
+    - name: Cache OpenAPI Generator CLI
+      uses: actions/cache@v4
+      with:
+        path: api/build/openapi-generator-cli-${{ steps.openapi-version.outputs.version }}.jar
+        key: openapi-generator-cli-${{ steps.openapi-version.outputs.version }}
 
     - name: Generate API
       shell: bash
