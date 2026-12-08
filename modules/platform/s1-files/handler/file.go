@@ -118,6 +118,38 @@ func fileParams(c echo.Context) (uuid.UUID, uuid.UUID, error) {
 	return id, serviceID, nil
 }
 
-func (h *File) ListFiles(echo.Context) error {
-	return apperr.NotImplemented()
+func (h *File) ListFiles(c echo.Context) error {
+	scope := filesapi.FileScope(c.QueryParam("scope"))
+	switch scope {
+	case filesapi.FILESCOPE_DIALOG, filesapi.FILESCOPE_SERVICE:
+	case "":
+		return apperr.Invalid("scope is required")
+	default:
+		return apperr.Invalid("scope must be dialog or service")
+	}
+	var serviceID *uuid.UUID
+	if c.QueryParam("serviceId") != "" {
+		id, err := httpx.QueryUUID(c, "serviceId")
+		if err != nil {
+			return err
+		}
+		serviceID = &id
+	}
+	var kind *filesapi.FileKind
+	if v := c.QueryParam("kind"); v != "" {
+		k := filesapi.FileKind(v)
+		if err := checkKind(k); err != nil {
+			return err
+		}
+		kind = &k
+	}
+	page, size, err := pageParams(c)
+	if err != nil {
+		return err
+	}
+	dto, err := h.svc.List(c.Request().Context(), scope, serviceID, kind, page, size)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, dto)
 }

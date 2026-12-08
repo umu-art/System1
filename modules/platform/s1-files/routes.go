@@ -16,4 +16,5 @@ func registerRoutes(e *echo.Echo, cfg Config, pool *pgxpool.Pool, storage servic
 	files := service.NewFile(q, storage, limiter, cfg.StreamTimeout, dialogs, owners, source)
 	filesroutes.RouteFileAPI(e, handler.NewFile(files))
 	filesroutes.RouteServiceFileAPI(e, handler.NewServiceFile(files))
+	filesroutes.RouteDialogFileAPI(e, handler.NewDialogFile(files))
 }

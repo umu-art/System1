@@ -17,3 +17,53 @@ set removed = true,
 where id = @id
   and service_id = @service_id
   and not removed;
+
+-- name: ListDialogFiles :many
+select *
+from files.files
+where dialog_id = @dialog_id
+  and service_id = @service_id
+  and not removed
+order by created desc, id desc
+limit @size::int offset @skip::bigint;
+
+-- name: CountDialogFiles :one
+select count(*)
+from files.files
+where dialog_id = @dialog_id
+  and service_id = @service_id
+  and not removed;
+
+-- name: ListServiceFiles :many
+select *
+from files.files
+where service_id = @service_id
+  and dialog_id is null
+  and not removed
+order by created desc, id desc
+limit @size::int offset @skip::bigint;
+
+-- name: CountServiceFiles :one
+select count(*)
+from files.files
+where service_id = @service_id
+  and dialog_id is null
+  and not removed;
+
+-- name: ListFiles :many
+select *
+from files.files
+where not removed
+  and (dialog_id is not null) = @dialog_files::boolean
+  and (sqlc.narg(service_id)::uuid is null or service_id = sqlc.narg(service_id))
+  and (sqlc.narg(kind)::varchar is null or kind = sqlc.narg(kind))
+order by created desc, id desc
+limit @size::int offset @skip::bigint;
+
+-- name: CountFiles :one
+select count(*)
+from files.files
+where not removed
+  and (dialog_id is not null) = @dialog_files::boolean
+  and (sqlc.narg(service_id)::uuid is null or service_id = sqlc.narg(service_id))
+  and (sqlc.narg(kind)::varchar is null or kind = sqlc.narg(kind));

@@ -35,6 +35,46 @@ type fakeQueries struct {
 	err     error
 	newFile *sqlc.InsertFileParams
 	files   map[uuid.UUID]sqlc.FilesFile
+
+	// page и total отдают все запросы списков, параметры последнего запроса запоминаются.
+	page         []sqlc.FilesFile
+	total        int64
+	listDialog   *sqlc.ListDialogFilesParams
+	countDialog  *sqlc.CountDialogFilesParams
+	listService  *sqlc.ListServiceFilesParams
+	countService *uuid.UUID
+	listFiles    *sqlc.ListFilesParams
+	countFiles   *sqlc.CountFilesParams
+}
+
+func (f *fakeQueries) ListDialogFiles(_ context.Context, arg sqlc.ListDialogFilesParams) ([]sqlc.FilesFile, error) {
+	f.listDialog = &arg
+	return f.page, f.err
+}
+
+func (f *fakeQueries) CountDialogFiles(_ context.Context, arg sqlc.CountDialogFilesParams) (int64, error) {
+	f.countDialog = &arg
+	return f.total, f.err
+}
+
+func (f *fakeQueries) ListServiceFiles(_ context.Context, arg sqlc.ListServiceFilesParams) ([]sqlc.FilesFile, error) {
+	f.listService = &arg
+	return f.page, f.err
+}
+
+func (f *fakeQueries) CountServiceFiles(_ context.Context, serviceID uuid.UUID) (int64, error) {
+	f.countService = &serviceID
+	return f.total, f.err
+}
+
+func (f *fakeQueries) ListFiles(_ context.Context, arg sqlc.ListFilesParams) ([]sqlc.FilesFile, error) {
+	f.listFiles = &arg
+	return f.page, f.err
+}
+
+func (f *fakeQueries) CountFiles(_ context.Context, arg sqlc.CountFilesParams) (int64, error) {
+	f.countFiles = &arg
+	return f.total, f.err
 }
 
 func (f *fakeQueries) InsertFile(_ context.Context, arg sqlc.InsertFileParams) (sqlc.FilesFile, error) {
@@ -171,6 +211,7 @@ func (d *deps) server() *echo.Echo {
 	files := service.NewFile(d.q, d.storage, d.limiter, streamTimeout, d.dialogs, d.owners, source.New(log))
 	filesroutes.RouteFileAPI(e, handler.NewFile(files))
 	filesroutes.RouteServiceFileAPI(e, handler.NewServiceFile(files))
+	filesroutes.RouteDialogFileAPI(e, handler.NewDialogFile(files))
 	return e
 }
 

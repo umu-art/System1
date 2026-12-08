@@ -6,7 +6,6 @@ import (
 	"github.com/labstack/echo/v4"
 
 	filesapi "s1_files_api/models"
-	"system1/platform/internal/apperr"
 	"system1/platform/internal/httpx"
 	"system1/platform/s1-files/service"
 )
@@ -55,6 +54,18 @@ func (h *ServiceFile) UploadServiceFile(c echo.Context) error {
 	return c.JSON(http.StatusCreated, dto)
 }
 
-func (h *ServiceFile) ListServiceFiles(echo.Context) error {
-	return apperr.NotImplemented()
+func (h *ServiceFile) ListServiceFiles(c echo.Context) error {
+	serviceID, err := httpx.QueryUUID(c, "serviceId")
+	if err != nil {
+		return err
+	}
+	page, size, err := pageParams(c)
+	if err != nil {
+		return err
+	}
+	dto, err := h.svc.ListService(c.Request().Context(), serviceID, page, size)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, dto)
 }
