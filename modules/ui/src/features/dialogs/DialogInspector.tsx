@@ -1,26 +1,19 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, CheckCircle2, GitBranch, Info, Play, XCircle } from 'lucide-react'
+import { ArrowRight, GitBranch, Info, Play } from 'lucide-react'
 import { useState } from 'react'
 import type {
   DialogDto,
   ServiceClientDto,
-  WorkflowPaymentStatus,
   WorkflowRunDto,
 } from 's1-ui-api'
 import {
   Badge,
   Button,
   CopyChip,
-  Input,
   JsonViewer,
   SegmentedTabs,
   StatusDot,
 } from '@/components/ui'
-import { workflowRunsApi } from '@/lib/api'
-import { queryKeys } from '@/lib/query-keys'
-import { upsertSessionRun } from '@/lib/session-runs'
 import { formatDateTime, shortUuid } from '@/lib/utils'
-import { toast } from 'sonner'
 
 const RUN_STATUS_META: Record<
   string,
@@ -36,63 +29,12 @@ function getRunStatusMeta(status: string) {
   return RUN_STATUS_META[status] ?? { label: status, variant: 'scenario' as const }
 }
 
-function PaymentEventForm({
-  runId,
-  pending,
-  onSend,
-}: {
-  runId: string
-  pending: boolean
-  onSend: (paymentId: string, paymentStatus: WorkflowPaymentStatus) => void
-}) {
-  const [paymentId, setPaymentId] = useState('')
-  const trimmed = paymentId.trim()
-
-  return (
-    <div className="space-y-1.5 rounded-lg border border-border bg-subtle/60 p-2">
-      <Input
-        value={paymentId}
-        onChange={(e) => setPaymentId(e.target.value)}
-        placeholder="paymentId из платежа…"
-        aria-label={`paymentId для запуска ${runId}`}
-        className="h-7 font-mono text-[11px]"
-      />
-      <div className="flex items-center gap-1.5">
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          className="flex-1 text-[11px]"
-          disabled={!trimmed || pending}
-          onClick={() => onSend(trimmed, 'succeeded')}
-        >
-          <CheckCircle2 className="h-3 w-3 text-domain-analytics" />
-          succeeded
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          className="text-[11px]"
-          disabled={!trimmed || pending}
-          onClick={() => onSend(trimmed, 'canceled')}
-        >
-          <XCircle className="h-3 w-3 text-domain-danger" />
-          canceled
-        </Button>
-      </div>
-    </div>
-  )
-}
-
 export function DialogInspector({
   dialog,
   messagesCount,
   clientMap,
   dialogRuns,
   runsLoading = false,
-  serviceId,
-  ownerId,
   onOpenScenarioRun,
   onStartScenario,
 }: {
@@ -106,35 +48,7 @@ export function DialogInspector({
   onOpenScenarioRun: (runId: string, opts?: { workflowId?: string }) => void
   onStartScenario: () => void
 }) {
-  const queryClient = useQueryClient()
   const [tab, setTab] = useState<'details' | 'runs' | 'json'>('details')
-
-  const paymentMutation = useMutation({
-    mutationFn: (payload: {
-      runId: string
-      paymentId: string
-      paymentStatus: WorkflowPaymentStatus
-    }) =>
-      workflowRunsApi.acceptWorkflowRunEvent({
-        runId: payload.runId,
-        userId: ownerId,
-        workflowRunEventRequest: {
-          eventId: crypto.randomUUID(),
-          paymentId: payload.paymentId,
-          paymentStatus: payload.paymentStatus,
-        },
-      }),
-    onSuccess: (updated, payload) => {
-      upsertSessionRun(updated, { serviceId, dialogId: dialog.id })
-      toast.success(
-        payload.paymentStatus === 'succeeded' ? 'Оплата подтверждена' : 'Оплата отменена',
-      )
-      void queryClient.invalidateQueries({ queryKey: ['message-run'] })
-      void queryClient.invalidateQueries({ queryKey: ['workflow-runs', serviceId] })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.messages(serviceId, dialog.id) })
-      void queryClient.invalidateQueries({ queryKey: ['dialogs', serviceId] })
-    },
-  })
 
   const highlightRun =
     dialogRuns.find((r) => r.status === 'waiting_message' || r.status === 'waiting_payment') ??
@@ -339,17 +253,7 @@ export function DialogInspector({
                       )}
 
                       {run.status === 'waiting_payment' && (
-                        <PaymentEventForm
-                          runId={run.runId}
-                          pending={paymentMutation.isPending}
-                          onSend={(paymentId, paymentStatus) =>
-                            paymentMutation.mutate({
-                              runId: run.runId,
-                              paymentId,
-                              paymentStatus,
-                            })
-                          }
-                        />
+                        <p className="text-xs text-secondary">Ожидаем подтверждения от ЮKassa.</p>
                       )}
 
                       <Button

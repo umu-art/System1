@@ -36,7 +36,9 @@ import { queryKeys } from '@/lib/query-keys'
 import { cn, formatDateTime, hasOwnerName, ownerLabel, ownerName, shortUuid } from '@/lib/utils'
 import { toast } from 'sonner'
 
-type ServiceDrawerTab = 'overview' | 'channels' | 'json'
+import { SalesSettings } from './SalesSettings'
+
+type ServiceDrawerTab = 'overview' | 'channels' | 'sales' | 'json'
 
 export function ServicesPage() {
   const queryClient = useQueryClient()
@@ -402,6 +404,7 @@ export function ServicesPage() {
             options={[
               { value: 'overview', label: 'Обзор' },
               { value: 'channels', label: 'Каналы', badge: selectedChannels.length },
+              { value: 'sales', label: 'Оплата' },
               { value: 'json', label: 'JSON' },
             ]}
           />
@@ -595,6 +598,8 @@ export function ServicesPage() {
             )}
           </div>
         )}
+
+        {selectedService && drawerTab === 'sales' && <SalesSettings key={selectedService.id} serviceId={selectedService.id} />}
 
         {selectedService && drawerTab === 'json' && (
           <JsonViewer data={selectedService} title="ServiceDto" maxHeightClass="max-h-[70vh]" />

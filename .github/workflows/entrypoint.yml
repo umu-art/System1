@@ -31,6 +31,10 @@ jobs:
             script: go
 
           - module: modules/scenario
+            name: s1-sales
+            script: go
+
+          - module: modules/scenario
             name: s1-workflow-engine
             script: go
 

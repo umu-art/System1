@@ -377,17 +377,8 @@ components:
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
-                "x-s1-copilot-form-fields": ["shopId", "returnUrl", "secretKey"],
                 "properties": {
-                  "shopId": {"type": "string", "minLength": 1, "description": "Идентификатор магазина ЮKassa."},
-                  "secretKey": {
-                    "type": "string",
-                    "minLength": 1,
-                    "writeOnly": true,
-                    "description": "Секретный ключ магазина."
-                  },
-                  "amount": {"$ref": "#/$defs/amount", "description": "Положительная сумма десятичной строкой с двумя знаками и трёхбуквенный код валюты."},
-                  "returnUrl": {"type": "string", "pattern": "^https?://[^\\s]+$", "x-s1-copilot-http-url": true, "description": "HTTP(S) URL для возврата пользователя после оплаты."},
+                  "amount": {"$ref": "#/$defs/amount", "description": "Положительная сумма десятичной строкой с двумя знаками в рублях и код валюты RUB."},
                   "description": {
                     "type": "string",
                     "minLength": 1,
@@ -398,7 +389,7 @@ components:
                   "next": {"$ref": "#/$defs/blockId", "description": "ID следующего блока после успешного шага."},
                   "onError": {"$ref": "#/$defs/blockId", "description": "ID блока обработки ошибки шага."}
                 },
-                "required": ["shopId", "secretKey", "amount", "returnUrl"],
+                "required": ["amount"],
                 "$defs": {
                   "amount": {
                     "type": "object",
@@ -408,7 +399,7 @@ components:
                         "pattern": "^(?:0|[1-9][0-9]*)\\.[0-9]{2}$",
                         "not": {"const": "0.00"}
                       },
-                      "currency": {"type": "string", "pattern": "^[A-Z]{3}$"}
+                      "currency": {"type": "string", "const": "RUB"}
                     },
                     "required": ["value", "currency"]
                   },

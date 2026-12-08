@@ -8,6 +8,7 @@ import {
   MessageApi,
   OwnerApi,
   ServiceApi,
+  SalesApi,
   WorkflowApi,
   WorkflowRunDtoFromJSON,
   type WorkflowRunDto,
@@ -144,6 +145,11 @@ const authConfig = new Configuration({
   basePath: '',
   fetchApi: (input, init) => loggedFetch(input, init, { silentStatuses: [401, 429], omitRequestBody: true }),
 })
+
+export const salesApi = new SalesApi(new Configuration({
+  basePath: '',
+  fetchApi: (input, init) => loggedFetch(input, init, { silentStatuses: [404], omitRequestBody: true }),
+}))
 
 export const authApi = new AuthApi(authConfig)
 export const ownersApi = new OwnerApi(config)

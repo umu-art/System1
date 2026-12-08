@@ -172,10 +172,7 @@ export const DEMO_WORKFLOW_TEMPLATES: DemoWorkflowTemplate[] = [
         id: 'order.invoice',
         type: 'create_invoice',
         metadata: JSON.stringify({
-          shopId: 'demo-shop',
-          secretKey: 'demo-secret',
           amount: { value: '490.00', currency: 'RUB' },
-          returnUrl: 'https://example.com/payment/return',
           description: 'Оплата заказа System1',
           next: 'order.send_link',
           onError: 'order.invoice_failed',
@@ -185,13 +182,7 @@ export const DEMO_WORKFLOW_TEMPLATES: DemoWorkflowTemplate[] = [
         id: 'order.send_link',
         type: 'send_message',
         metadata: JSON.stringify({
-          text: 'Счёт на 490.00 RUB создан. Перейдите к оплате по кнопке ниже:',
-          buttons: [
-            {
-              text: 'Оплатить заказ',
-              url: { ref: 'order.invoice.result.paymentUrl' },
-            },
-          ],
+          text: { ref: 'order.invoice.result.paymentUrl' },
           next: 'order.wait_payment',
         }),
       },
@@ -262,6 +253,10 @@ export function isEntryBlock(block: WorkflowBlockDto): boolean {
   if (block.type === 'command') return parsed.scope === 'entry'
   if (block.type === 'wait_message') return parsed.scope === 'entry'
   return false
+}
+
+export function hasPaymentBlocks(blocks: WorkflowBlockDto[]): boolean {
+  return blocks.some((block) => block.type === 'create_invoice' || block.type === 'wait_payment')
 }
 
 export function isRunnableFallbackBlock(block: WorkflowBlockDto): boolean {

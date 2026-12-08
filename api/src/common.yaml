@@ -19,6 +19,78 @@ components:
         format: uuid
         default: 00000000-0000-0000-0000-000000000001
 
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Ключ повтора операции. Клиент сохраняет его при повторной отправке.
+      schema:
+        type: string
+        format: uuid
+
+    ServiceIdQuery:
+      name: serviceId
+      in: query
+      required: true
+      description: Сервис, историю которого запрашивает владелец.
+      schema:
+        type: string
+        format: uuid
+
+    ClientIdQuery:
+      name: clientId
+      in: query
+      required: false
+      description: Фильтр истории по клиенту сервиса.
+      schema:
+        type: string
+        format: uuid
+
+    Offset:
+      name: offset
+      in: query
+      required: false
+      description: Количество записей, которые нужно пропустить.
+      schema:
+        type: integer
+        minimum: 0
+
+    PaymentIdPath:
+      name: paymentId
+      in: path
+      required: true
+      description: Идентификатор платежа в System1.
+      schema:
+        type: string
+        format: uuid
+
+    ServiceIdPath:
+      name: serviceId
+      in: path
+      required: true
+      description: Сервис, которому принадлежит подключение.
+      schema:
+        type: string
+        format: uuid
+
+    ConnectionIdPath:
+      name: connectionId
+      in: path
+      required: true
+      description: Подключение магазина, которому адресовано уведомление.
+      schema:
+        type: string
+        format: uuid
+
+    RunIdPath:
+      name: runId
+      in: path
+      required: true
+      description: Идентификатор запуска сценария.
+      schema:
+        type: string
+        format: uuid
+
   schemas:
 
     ServiceInfoDto:

@@ -7,6 +7,7 @@ import { extractApiError, workflowBlocksApi, workflowRunsApi, workflowsApi } fro
 import { queryKeys } from '@/lib/query-keys'
 import { upsertSessionRun } from '@/lib/session-runs'
 import { shortUuid } from '@/lib/utils'
+import { hasPaymentBlocks, isEntryBlock } from '@/features/scenarios/demo-workflows'
 import { toast } from 'sonner'
 
 interface EntryBlockOption {
@@ -87,7 +88,8 @@ export function StartDialogScenarioModal({
 
   const entryBlocks = useMemo(() => {
     const blocks = blocksQuery.data?.blocks ?? []
-    return blocks
+    const candidates = hasPaymentBlocks(blocks) ? blocks.filter(isEntryBlock) : blocks
+    return candidates
       .map(parseEntryBlock)
       .filter((item): item is EntryBlockOption => item !== null)
   }, [blocksQuery.data])

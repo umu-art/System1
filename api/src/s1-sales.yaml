@@ -1,0 +1,339 @@
+openapi: 3.1.0
+
+info:
+  title: Sales API
+  version: 1.0.0
+  description: Платежи и возвраты ЮKassa, настройки магазина и история заказов сервиса.
+
+paths:
+
+  /api/sales/payments:
+    post:
+      tags:
+        - sales
+      operationId: createSalesPayment
+      summary: Создать попытку оплаты
+      description: Создаёт платёж для запуска сценария. Требуется сервисный токен движка.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSalesPayment'
+      responses:
+        '200':
+          description: Успешная операция.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SalesPayment'
+
+    get:
+      tags:
+        - sales
+      operationId: listSalesPayments
+      summary: История платежей сервиса
+      description: Возвращает до 100 платежей владельца в порядке от новых к старым.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/ServiceIdQuery'
+        - $ref: './common.yaml#/components/parameters/ClientIdQuery'
+        - $ref: './common.yaml#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Успешная операция.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SalesPayment'
+
+  /api/sales/payments/{paymentId}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/PaymentIdPath'
+
+    get:
+      tags:
+        - sales
+      operationId: getSalesPayment
+      summary: Прочитать платёж
+      description: Возвращает платёж текущему владельцу сервиса.
+      responses:
+        '200':
+          description: Успешная операция.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SalesPayment'
+
+  /api/sales/payments/{paymentId}/refunds:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/PaymentIdPath'
+
+    post:
+      tags:
+        - sales
+      operationId: refundSalesPayment
+      summary: Оформить полный возврат
+      description: Принимает запрос владельца на полный возврат успешного платежа.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Успешная операция.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SalesRefund'
+
+  /api/sales/services/{serviceId}/connection:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/ServiceIdPath'
+
+    put:
+      tags:
+        - sales
+      operationId: connectSalesShop
+      summary: Подключить магазин ЮKassa
+      description: Проверяет реквизиты у ЮKassa и сохраняет подключение владельца для текущего режима.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SalesConnectionSettings'
+      responses:
+        '200':
+          description: Успешная операция.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SalesConnection'
+
+    get:
+      tags:
+        - sales
+      operationId: getSalesConnection
+      summary: Посмотреть настройки магазина
+      description: Возвращает настройки активного магазина владельца.
+      responses:
+        '200':
+          description: Успешная операция.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SalesConnection'
+
+  /api/sales/webhooks/yookassa/{connectionId}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/ConnectionIdPath'
+
+    post:
+      tags:
+        - sales
+      operationId: acceptSalesNotification
+      summary: Сверить уведомление с ЮKassa
+      description: Планирует сверку платежа с ЮKassa. Статус подтверждается отдельным запросом к провайдеру.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/YookassaSalesNotification'
+      responses:
+        '200':
+          description: Успешная операция.
+
+components:
+  schemas:
+
+    SalesAmount:
+      type: object
+      description: Денежная сумма в валюте платежа.
+      required:
+        - value
+        - currency
+      properties:
+        value:
+          type: string
+          pattern: ^[0-9]+\.[0-9]{2}$
+          description: Положительная сумма с двумя знаками после точки.
+        currency:
+          $ref: '#/components/schemas/SalesCurrency'
+
+    CreateSalesPayment:
+      type: object
+      description: Параметры заказа, переданные движком при создании платежа.
+      required:
+        - serviceId
+        - runId
+        - orderId
+        - amount
+      properties:
+        serviceId:
+          type: string
+          format: uuid
+          description: Сервис, которому принадлежит заказ.
+        runId:
+          type: string
+          format: uuid
+          description: Запуск сценария, ожидающий результат оплаты.
+        orderId:
+          type: string
+          description: Идентификатор заказа со стороны движка.
+        clientId:
+          type: string
+          format: uuid
+          description: Клиент диалога, если заказ оформлен в диалоге.
+        description:
+          type: string
+          description: Назначение платежа для покупателя.
+        amount:
+          $ref: '#/components/schemas/SalesAmount'
+        receipt:
+          type: object
+          additionalProperties: true
+          description: Данные чека для отправки в ЮKassa.
+
+    SalesPayment:
+      type: object
+      description: Платёж System1 с текущим статусом сверки и возврата.
+      required:
+        - id
+        - serviceId
+        - runId
+        - orderId
+        - amount
+        - status
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Идентификатор платежа в System1.
+        serviceId:
+          type: string
+          format: uuid
+          description: Сервис, которому принадлежит заказ.
+        runId:
+          type: string
+          format: uuid
+          description: Запуск сценария, ожидающий результат оплаты.
+        clientId:
+          type: string
+          format: uuid
+          description: Клиент диалога, если заказ оформлен в диалоге.
+        orderId:
+          type: string
+          description: Идентификатор заказа со стороны движка.
+        amount:
+          $ref: '#/components/schemas/SalesAmount'
+        paymentUrl:
+          type: string
+          description: Адрес платёжной страницы ЮKassa.
+        status:
+          $ref: '#/components/schemas/SalesOperationStatus'
+        createdAt:
+          type: string
+          description: Время создания платежа в UTC в формате RFC 3339.
+        refundStatus:
+          $ref: '#/components/schemas/SalesOperationStatus'
+
+    SalesConnectionSettings:
+      type: object
+      description: Реквизиты для привязки магазина ЮKassa к сервису.
+      required:
+        - shopId
+        - secretKey
+        - returnUrl
+      properties:
+        shopId:
+          type: string
+          description: Идентификатор магазина в кабинете ЮKassa.
+        secretKey:
+          type: string
+          writeOnly: true
+          description: Ключ API магазина. Принимается только при настройке подключения.
+        returnUrl:
+          type: string
+          description: HTTPS-адрес возврата покупателя с платёжной страницы. Используется при создании платежа с подтверждением redirect.
+          format: uri
+
+    SalesConnection:
+      type: object
+      description: Публичные для владельца настройки подключённого магазина.
+      required:
+        - id
+        - shopId
+        - returnUrl
+        - test
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Идентификатор подключения для адреса уведомлений.
+        shopId:
+          type: string
+          description: Идентификатор магазина в кабинете ЮKassa.
+        returnUrl:
+          type: string
+          description: HTTPS-адрес возврата покупателя с платёжной страницы. Используется при создании платежа с подтверждением redirect.
+          format: uri
+        test:
+          type: boolean
+          description: Признак тестового магазина.
+
+    SalesRefund:
+      type: object
+      description: Полный возврат по платежу.
+      required:
+        - id
+        - status
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Идентификатор полного возврата в System1.
+        status:
+          $ref: '#/components/schemas/SalesOperationStatus'
+
+    YookassaSalesNotification:
+      type: object
+      description: Уведомление ЮKassa о смене состояния объекта.
+      required:
+        - type
+        - event
+        - object
+      properties:
+        type:
+          type: string
+          description: Тип сообщения от ЮKassa.
+        event:
+          type: string
+          description: Название события ЮKassa.
+        object:
+          type: object
+          required:
+            - id
+          properties:
+            id:
+              type: string
+              description: Идентификатор объекта в ЮKassa.
+          description: Объект ЮKassa, состояние которого изменилось.
+
+    SalesCurrency:
+      type: string
+      description: Валюта, в которой сервис принимает платёж.
+      enum:
+        - RUB
+
+    SalesOperationStatus:
+      type: string
+      description: Состояние платежа или полного возврата в System1.
+      enum:
+        - creating
+        - pending
+        - succeeded
+        - canceled

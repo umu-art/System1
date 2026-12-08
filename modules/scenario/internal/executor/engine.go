@@ -31,7 +31,16 @@ type participant struct {
 	ClientID string
 }
 
+// Stored in workflow.runs.state for replay detection across engine versions.
+type runEvent struct {
+	EventId       string                       `json:"eventId"`
+	Text          string                       `json:"text,omitempty"`
+	PaymentId     string                       `json:"paymentId,omitempty"`
+	PaymentStatus models.WorkflowPaymentStatus `json:"paymentStatus,omitempty"`
+}
+
 type run struct {
+	ServiceID      string
 	ID             string
 	WorkflowID     string
 	EntryBlock     string
@@ -58,15 +67,15 @@ type waitRegistration struct {
 }
 
 type runState struct {
-	HTTPPoll  *httpPollState                            `json:"httpPoll,omitempty"`
-	Frames    map[string]components.Frame               `json:"frames,omitempty"`
-	Waits     map[string]waitRegistration               `json:"waits,omitempty"`
-	Error     string                                    `json:"error,omitempty"`
-	PaymentID string                                    `json:"paymentId,omitempty"`
-	Steps     int                                       `json:"steps"`
-	Results   map[string]any                            `json:"results"`
-	Messages  []storedMessage                           `json:"messages"`
-	Events    map[string]models.WorkflowRunEventRequest `json:"events"`
+	HTTPPoll  *httpPollState              `json:"httpPoll,omitempty"`
+	Frames    map[string]components.Frame `json:"frames,omitempty"`
+	Waits     map[string]waitRegistration `json:"waits,omitempty"`
+	Error     string                      `json:"error,omitempty"`
+	PaymentID string                      `json:"paymentId,omitempty"`
+	Steps     int                         `json:"steps"`
+	Results   map[string]any              `json:"results"`
+	Messages  []storedMessage             `json:"messages"`
+	Events    map[string]runEvent         `json:"events"`
 }
 
 type parameters struct {
@@ -107,7 +116,7 @@ func newRun(id, workflowID, entry string, snapshot graph) *run {
 		BlockID: entry, Variables: runVariables{Input: map[string]any{}, State: map[string]any{}},
 		Data: runState{
 			Results: map[string]any{}, Messages: []storedMessage{},
-			Events: map[string]models.WorkflowRunEventRequest{},
+			Events: map[string]runEvent{},
 		},
 	}
 }
@@ -269,7 +278,9 @@ func (r *run) execute(ctx context.Context, id, kind string, p parameters, eventT
 		if err := r.writeVariable(kind, p.Ref, value); err != nil {
 			return "", err
 		}
-	case "create_invoice", "generate_audio", "generate_video":
+	case "create_invoice":
+		return r.createInvoice(ctx, id, p)
+	case "generate_audio", "generate_video":
 		return "", errors.New("Provider is not connected")
 	default:
 		return "", fmt.Errorf("Unsupported block type %q", kind)
@@ -284,7 +295,7 @@ func (r *run) addMessage(message storedMessage) {
 	r.Data.Messages = append(r.Data.Messages, message)
 }
 
-func (r *run) acceptAt(ctx context.Context, key string, event models.WorkflowRunEventRequest) error {
+func (r *run) acceptAt(ctx context.Context, key string, event runEvent) error {
 	wait, exists := r.Data.Waits[key]
 	if !exists {
 		return errors.New("Run is not waiting for this event")

@@ -2,10 +2,12 @@ package executor
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -110,6 +112,15 @@ func (h *handler) start(ctx context.Context, runID, workflowID, entry string, re
 		return nil, echo.NewHTTPError(http.StatusUnprocessableEntity, "Entry block must be wait_message or an entry command")
 	}
 
+	// A legacy graph can start at a wait_message for previews. For a paid
+	// workflow only declared entry points may start a new run.
+	if first.Type == "wait_message" && params.Scope != "entry" {
+		for _, b := range snapshot {
+			if b.Type == "create_invoice" || b.Type == "wait_payment" {
+				return nil, echo.NewHTTPError(422, "Payment workflows require an entry block")
+			}
+		}
+	}
 	if recipient.DialogID != "" {
 		if h.messaging == nil {
 			return nil, echo.NewHTTPError(http.StatusServiceUnavailable, "Dialog messaging is unavailable")
@@ -124,6 +135,7 @@ func (h *handler) start(ctx context.Context, runID, workflowID, entry string, re
 	}
 
 	current := newRun(runID, workflowID, entry, snapshot)
+	current.ServiceID = serviceID
 	current.Recipient = recipient
 	err = pgx.BeginFunc(ctx, h.db, func(tx pgx.Tx) error {
 		ownerID := workflowhttp.TemporaryUserID(ctx)
@@ -211,33 +223,62 @@ func (h *handler) GetMessageWorkflowRun(c echo.Context) error {
 }
 
 func (h *handler) AcceptWorkflowRunEvent(c echo.Context) error {
-	runID, err := workflowhttp.UUID(c.Param("runId"), "runId")
-	if err != nil {
+	var body runEvent
+	if err := workflowhttp.ReadJSON(c, &body); err != nil {
 		return err
 	}
-	var body models.WorkflowRunEventRequest
-	if err := workflowhttp.ReadJSON(c, &body); err != nil {
+	if body.PaymentId != "" || body.PaymentStatus != "" {
+		return echo.NewHTTPError(403, "Payment results require service authentication")
+	}
+	if body.Text == "" {
+		return echo.NewHTTPError(400, "Text is required")
+	}
+	return h.acceptEvent(c, body, "")
+}
+
+func (h *handler) AcceptSalesEvent(c echo.Context) error {
+	token := os.Getenv("ENGINE_PAYMENT_EVENT_TOKEN")
+	if len(token) < 32 || subtle.ConstantTimeCompare([]byte(c.Request().Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
+		return echo.NewHTTPError(401)
+	}
+	var in models.SalesWorkflowEvent
+	if err := workflowhttp.ReadJSON(c, &in); err != nil {
+		return err
+	}
+	if _, err := workflowhttp.UUID(in.ServiceId, "serviceId"); err != nil {
+		return err
+	}
+	if in.PaymentId == "" || (in.PaymentStatus != "succeeded" && in.PaymentStatus != "canceled") {
+		return echo.NewHTTPError(400, "Invalid payment event")
+	}
+	return h.acceptEvent(c, runEvent{EventId: in.Id, PaymentId: in.PaymentId, PaymentStatus: in.PaymentStatus}, in.ServiceId)
+}
+
+func (h *handler) acceptEvent(c echo.Context, body runEvent, serviceID string) error {
+	runID, err := workflowhttp.UUID(c.Param("runId"), "runId")
+	if err != nil {
 		return err
 	}
 	body.EventId, err = workflowhttp.UUID(body.EventId, "eventId")
 	if err != nil {
 		return err
 	}
-	isMessage := body.Text != "" && body.PaymentId == "" && body.PaymentStatus == ""
-	isPayment := body.Text == "" && body.PaymentId != "" && (body.PaymentStatus == "succeeded" || body.PaymentStatus == "canceled")
-	if !isMessage && !isPayment {
-		return echo.NewHTTPError(http.StatusBadRequest, "Provide text or a paymentId with a final paymentStatus")
-	}
-
 	ctx := c.Request().Context()
 	var current *run
 	err = pgx.BeginFunc(ctx, h.db, func(tx pgx.Tx) error {
 		var err error
-		current, err = loadRun(ctx, tx, runID, true)
+		var owner *string
+		if serviceID == "" {
+			id := workflowhttp.TemporaryUserID(ctx)
+			owner = &id
+			current, err = loadRun(ctx, tx, runID, true)
+		} else {
+			current, err = scanRun(tx.QueryRow(ctx, "SELECT "+runColumns+" FROM workflow.runs r WHERE r.id=$1 AND r.service_id=$2 FOR UPDATE", runID, serviceID))
+		}
 		if err != nil {
 			return err
 		}
-		if isMessage && current.Recipient.DialogID != "" {
+		if serviceID == "" && current.Recipient.DialogID != "" {
 			return echo.NewHTTPError(http.StatusConflict, "Dialog text must come from s1-dialogs")
 		}
 		if previous, exists := current.Data.Events[body.EventId]; exists {
@@ -257,8 +298,11 @@ func (h *handler) AcceptWorkflowRunEvent(c echo.Context) error {
 		if err := current.acceptAt(ctx, waitKey, body); err != nil {
 			return echo.NewHTTPError(http.StatusConflict, err.Error())
 		}
-		ownerID := workflowhttp.TemporaryUserID(ctx)
-		return saveProgress(ctx, tx, current, sent, &ownerID)
+		if serviceID != "" {
+			// s1-sales checked the current service owner before sending this authenticated event.
+			return persistProgress(ctx, tx, current, sent, "WHERE r.id=$1 AND r.service_id=$6", serviceID)
+		}
+		return saveProgress(ctx, tx, current, sent, owner)
 	})
 	if err != nil {
 		return runError(err)
@@ -270,7 +314,7 @@ type rowQuerier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-const runColumns = `r.id::text, r.workflow_id::text, r.entry_block_id, r.snapshot,
+const runColumns = `r.id::text, r.workflow_id::text, r.service_id::text, r.entry_block_id, r.snapshot,
 	COALESCE(r.current_block_id, ''), r.status, r.variables, r.state,
 	COALESCE(r.dialog_id::text, ''), COALESCE(r.client_id::text, ''), COALESCE(r.updated, r.created), r.next_http_poll_at`
 
@@ -291,7 +335,7 @@ func loadRun(ctx context.Context, db rowQuerier, id string, lock bool) (*run, er
 func scanRun(row pgx.Row) (*run, error) {
 	var current run
 	var opened time.Time
-	err := row.Scan(&current.ID, &current.WorkflowID, &current.EntryBlock, &current.Graph,
+	err := row.Scan(&current.ID, &current.WorkflowID, &current.ServiceID, &current.EntryBlock, &current.Graph,
 		&current.BlockID, &current.Status, &current.Variables, &current.Data,
 		&current.Recipient.DialogID, &current.Recipient.ClientID, &opened, &current.NextHTTPPollAt)
 	if err != nil {
@@ -308,13 +352,14 @@ func scanRun(row pgx.Row) (*run, error) {
 }
 
 func saveProgress(ctx context.Context, tx pgx.Tx, current *run, sent int, ownerID *string) error {
-	tag, err := tx.Exec(ctx, `
-		UPDATE workflow.runs r
-		SET current_block_id = NULLIF($2, ''), status = $3, variables = $4, state = $5, next_http_poll_at = $7, updated = now()
-		FROM owners.services s
-		WHERE r.id = $1 AND s.id = r.service_id AND NOT s.removed
-		  AND ($6::uuid IS NULL OR s.owner_id = $6)`,
-		current.ID, current.BlockID, current.Status, current.Variables, current.Data, ownerID, current.NextHTTPPollAt)
+	return persistProgress(ctx, tx, current, sent, `FROM owners.services s
+  WHERE r.id=$1 AND s.id=r.service_id AND NOT s.removed AND ($6::uuid IS NULL OR s.owner_id=$6)`, ownerID)
+}
+
+func persistProgress(ctx context.Context, tx pgx.Tx, current *run, sent int, scope string, scopeID any) error {
+	tag, err := tx.Exec(ctx, `UPDATE workflow.runs r
+  SET current_block_id=NULLIF($2,''),status=$3,variables=$4,state=$5,next_http_poll_at=$7,updated=now()
+  `+scope, current.ID, current.BlockID, current.Status, current.Variables, current.Data, scopeID, current.NextHTTPPollAt)
 	if err != nil {
 		return err
 	}

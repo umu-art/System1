@@ -108,6 +108,13 @@ func (c *Catalog) validateNode(id string, node components.Block) error {
 	if err := json.Unmarshal(node.Metadata, &meta); err != nil {
 		return err
 	}
+	if node.Type == "create_invoice" {
+		for _, field := range []string{"secretKey", "shopId", "returnUrl"} {
+			if _, exists := meta[field]; exists {
+				return fmt.Errorf("block %q: configure %s in the service payment settings", block.Id, field)
+			}
+		}
+	}
 	if components.IsInstance(node.Type, node.Metadata) {
 		var i components.Instance
 		if err := json.Unmarshal(node.Metadata, &i); err != nil {

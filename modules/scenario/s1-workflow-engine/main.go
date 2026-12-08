@@ -10,6 +10,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"system1/scenario/internal/executor"
+	"system1/scenario/internal/paymentconfig"
 	"system1/scenario/internal/workflowhttp"
 )
 
@@ -23,6 +24,10 @@ func start() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	policy, err := paymentconfig.Invoice()
+	if err != nil {
+		return err
+	}
 	db, err := workflowhttp.OpenDB(ctx)
 	if err != nil {
 		return err
@@ -40,6 +45,8 @@ func start() error {
 	}
 	group.Go(func() error { return executor.RunHTTPPoller(ctx, db) })
 	server := executor.NewServer(db, messaging)
-	group.Go(func() error { return workflowhttp.ServeContext(ctx, server) })
+	group.Go(func() error {
+		return workflowhttp.ServeContext(ctx, server, paymentconfig.WriteTimeout(policy.Timeout))
+	})
 	return group.Wait()
 }
