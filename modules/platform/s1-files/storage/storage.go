@@ -13,8 +13,14 @@ import (
 	"github.com/google/uuid"
 )
 
-// abortTimeout — сколько ждём отмены многочастной загрузки, когда контекст запроса уже отменён.
-const abortTimeout = 10 * time.Second
+const (
+	// abortTimeout — сколько ждём отмены многочастной загрузки, когда контекст запроса уже отменён.
+	abortTimeout = 10 * time.Second
+	// partSize — размер части многочастной загрузки, файл меньше уходит одним запросом.
+	partSize = 5 << 20
+	// partConcurrency — сколько частей одного файла загружается параллельно.
+	partConcurrency = 2
+)
 
 // Config — подключение к S3-хранилищу содержимого файлов.
 type Config struct {
@@ -44,6 +50,9 @@ func New(cfg Config) *Client {
 	tm := transfermanager.New(c, func(o *transfermanager.Options) {
 		o.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
 		o.FailTimeout = abortTimeout
+		o.PartSizeBytes = partSize
+		o.MultipartUploadThreshold = partSize
+		o.Concurrency = partConcurrency
 	})
 	return &Client{s3: c, transfer: tm, bucket: cfg.Bucket}
 }

@@ -10,9 +10,21 @@ import (
 	"system1/platform/s1-files/storage"
 )
 
+// Маршруты, которые передают содержимое файлов: им не подходит общий таймаут, а загрузкам — общий лимит тела.
+const (
+	fileImportPath        = "/api/files/file/import"
+	fileUploadPath        = "/api/files/file/upload"
+	fileContentPath       = "/api/files/file/content"
+	serviceFileImportPath = "/api/files/service-file/import"
+	serviceFileUploadPath = "/api/files/service-file/upload"
+)
+
 // newServer собирает Echo со всеми маршрутами сервиса, но не запускает его.
 func newServer(cfg Config, log *slog.Logger, pool *pgxpool.Pool, store *storage.Client) *echo.Echo {
-	e := httpx.New(log)
+	e := httpx.New(log,
+		httpx.WithoutTimeout(fileImportPath, fileUploadPath, fileContentPath, serviceFileImportPath, serviceFileUploadPath),
+		httpx.WithoutBodyLimit(fileUploadPath, serviceFileUploadPath),
+	)
 	httpx.Health(e, serviceName, cfg.Env, pool.Ping, store.Ping)
 	registerRoutes(e)
 	return e

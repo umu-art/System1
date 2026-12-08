@@ -15,6 +15,8 @@ const (
 	KindLocked
 	KindTooManyRequests
 	KindNotImplemented
+	KindBadGateway
+	KindUnavailable
 )
 
 // Error — ошибка, которую service возвращает наверх, Message уходит клиенту.
@@ -76,6 +78,16 @@ func TooManyRequests(message string) error {
 
 func NotImplemented() error {
 	return &Error{Kind: KindNotImplemented, Message: "not implemented"}
+}
+
+// BadGateway — внешний источник недоступен, не ответил вовремя или ответил ошибкой 5xx.
+func BadGateway(message string, cause error) error {
+	return &Error{Kind: KindBadGateway, Message: message, cause: cause}
+}
+
+// Unavailable — сам сервис сейчас не справляется с нагрузкой.
+func Unavailable(message string) error {
+	return &Error{Kind: KindUnavailable, Message: message}
 }
 
 // As достаёт *Error из цепочки ошибок.

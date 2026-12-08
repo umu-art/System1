@@ -22,8 +22,38 @@ const (
 
 type requestIDKey struct{}
 
+// Option снимает общее ограничение с отдельных маршрутов.
+type Option func(*options)
+
+type options struct {
+	noTimeout   map[string]bool
+	noBodyLimit map[string]bool
+}
+
+// WithoutTimeout снимает общий таймаут запроса с маршрутов routes, они сами ограничивают своё время.
+func WithoutTimeout(routes ...string) Option {
+	return func(o *options) {
+		for _, r := range routes {
+			o.noTimeout[r] = true
+		}
+	}
+}
+
+// WithoutBodyLimit снимает общий лимит тела запроса с маршрутов routes.
+func WithoutBodyLimit(routes ...string) Option {
+	return func(o *options) {
+		for _, r := range routes {
+			o.noBodyLimit[r] = true
+		}
+	}
+}
+
 // New создаёт Echo с общими middleware и обработчиком ошибок.
-func New(log *slog.Logger) *echo.Echo {
+func New(log *slog.Logger, opts ...Option) *echo.Echo {
+	o := options{noTimeout: map[string]bool{}, noBodyLimit: map[string]bool{}}
+	for _, opt := range opts {
+		opt(&o)
+	}
 	e := echo.New()
 	e.HideBanner = true
 	e.HidePort = true
@@ -41,8 +71,12 @@ func New(log *slog.Logger) *echo.Echo {
 				return fmt.Errorf("panic: %w\n%s", err, stack)
 			},
 		}),
-		middleware.BodyLimit(bodyLimit),
+		middleware.BodyLimitWithConfig(middleware.BodyLimitConfig{
+			Skipper: func(c echo.Context) bool { return o.noBodyLimit[c.Path()] },
+			Limit:   bodyLimit,
+		}),
 		middleware.ContextTimeoutWithConfig(middleware.ContextTimeoutConfig{
+			Skipper: func(c echo.Context) bool { return o.noTimeout[c.Path()] },
 			Timeout: requestTimeout,
 			// Echo по умолчанию отвечает на таймаут 503, а мы отдаём ошибку общему обработчику.
 			ErrorHandler: func(err error, _ echo.Context) error { return err },
