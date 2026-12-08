@@ -42,16 +42,23 @@ func messageInput(req dialogsapi.CreateMessageRequest) (service.MessageInput, er
 	if err != nil {
 		return service.MessageInput{}, err
 	}
-	if strings.TrimSpace(req.Text) == "" {
-		return service.MessageInput{}, apperr.Invalid("text is required")
+	if strings.TrimSpace(req.Text) == "" && len(req.FileIds) == 0 {
+		return service.MessageInput{}, apperr.Invalid("text or fileIds is required")
 	}
 	if err := maxLen(field{"externalId", req.ExternalId, 255}); err != nil {
+		return service.MessageInput{}, err
+	}
+	fileIDs, err := parseFileIDs(req.FileIds)
+	if err != nil {
 		return service.MessageInput{}, err
 	}
 	in := service.MessageInput{
 		DialogID:  dialogID,
 		Direction: req.Direction,
-		Text:      req.Text,
+		FileIDs:   fileIDs,
+	}
+	if strings.TrimSpace(req.Text) != "" {
+		in.Text = &req.Text
 	}
 	if !req.SentAt.IsZero() {
 		in.SentAt = &req.SentAt
@@ -77,6 +84,19 @@ func messageInput(req dialogsapi.CreateMessageRequest) (service.MessageInput, er
 		return service.MessageInput{}, apperr.Invalid("direction must be inbound or outbound")
 	}
 	return in, nil
+}
+
+// parseFileIDs читает fileIds, пустой список тоже не nil: в базе столбец not null.
+func parseFileIDs(values []string) ([]uuid.UUID, error) {
+	ids := make([]uuid.UUID, len(values))
+	for i, v := range values {
+		id, err := uuid.Parse(v)
+		if err != nil {
+			return nil, apperr.Invalid("fileIds must contain only uuids")
+		}
+		ids[i] = id
+	}
+	return ids, nil
 }
 
 func (h *Message) GetMessage(c echo.Context) error {

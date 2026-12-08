@@ -37,7 +37,8 @@ type MessageInput struct {
 	DialogID   uuid.UUID
 	ClientID   *uuid.UUID
 	Direction  dialogsapi.MessageDirection
-	Text       string
+	Text       *string
+	FileIDs    []uuid.UUID
 	ExternalID *string
 	SentAt     *time.Time
 }
@@ -86,6 +87,7 @@ func (s *Message) create(ctx context.Context, q sqlc.Querier, in MessageInput) (
 		ClientID:   in.ClientID,
 		Direction:  string(in.Direction),
 		Text:       in.Text,
+		FileIds:    in.FileIDs,
 		ExternalID: in.ExternalID,
 		SentAt:     in.SentAt,
 	}
@@ -247,7 +249,7 @@ func (s *Message) publish(ctx context.Context, msg sqlc.DialogsMessage) {
 	switch {
 	case deref(msg.DeliveryStatus) == string(dialogsapi.MESSAGEDELIVERYSTATUS_PENDING):
 		queue = mq.QueueOutbound
-		body = mq.OutboundMessage{MessageID: msg.ID.String(), DialogID: msg.DialogID.String(), Text: msg.Text}
+		body = mq.OutboundMessage{MessageID: msg.ID.String(), DialogID: msg.DialogID.String(), Text: deref(msg.Text)}
 	case deref(msg.ProcessingStatus) == string(dialogsapi.MESSAGEPROCESSINGSTATUS_PENDING):
 		queue = mq.QueueInbound
 		body = mq.InboundMessage{MessageID: msg.ID.String()}
@@ -305,7 +307,7 @@ func messageDto(row sqlc.DialogsMessage) dialogsapi.MessageDto {
 		Id:               row.ID.String(),
 		DialogId:         row.DialogID.String(),
 		Direction:        dialogsapi.MessageDirection(row.Direction),
-		Text:             row.Text,
+		Text:             deref(row.Text),
 		ExternalId:       deref(row.ExternalID),
 		SentAt:           deref(row.SentAt),
 		DeliveryStatus:   dialogsapi.MessageDeliveryStatus(deref(row.DeliveryStatus)),
@@ -314,6 +316,9 @@ func messageDto(row sqlc.DialogsMessage) dialogsapi.MessageDto {
 	}
 	if row.ClientID != nil {
 		dto.ClientId = row.ClientID.String()
+	}
+	for _, id := range row.FileIds {
+		dto.FileIds = append(dto.FileIds, id.String())
 	}
 	return dto
 }

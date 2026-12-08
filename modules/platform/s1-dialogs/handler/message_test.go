@@ -60,6 +60,23 @@ func TestCreateMessageInbound(t *testing.T) {
 	require.Equal(t, []published{{queue: "s1.dialogs.inbound", body: `{"messageId":"` + got.Id + `"}`}}, d.publisher.msgs)
 }
 
+func TestCreateMessageOnlyFiles(t *testing.T) {
+	d := newDeps()
+	clientID, dialogID := withDialog(d)
+	fileIDs := []uuid.UUID{uuid.New(), uuid.New()}
+	body := inbound(clientID, dialogID)
+	body["text"] = " "
+	body["fileIds"] = fileIDs
+
+	code, got := postMessage(t, d, body)
+
+	require.Equal(t, http.StatusCreated, code)
+	require.Nil(t, d.q.newMessage.Text)
+	require.Equal(t, fileIDs, d.q.newMessage.FileIds)
+	require.Empty(t, got.Text)
+	require.Equal(t, []string{fileIDs[0].String(), fileIDs[1].String()}, got.FileIds)
+}
+
 func TestCreateMessageOutbound(t *testing.T) {
 	d := newDeps()
 	_, dialogID := withDialog(d)
@@ -101,7 +118,7 @@ func TestCreateMessageDuplicateExternalID(t *testing.T) {
 	d := newDeps()
 	clientID, dialogID := withDialog(d)
 	d.q.existing = &sqlc.DialogsMessage{
-		ID: uuid.New(), DialogID: dialogID, ClientID: &clientID, Direction: "inbound", Text: "Здравствуйте!",
+		ID: uuid.New(), DialogID: dialogID, ClientID: &clientID, Direction: "inbound", Text: ptr("Здравствуйте!"),
 		ExternalID: ptr("4521"), ProcessingStatus: ptr("processed"), Created: created,
 	}
 	body := inbound(clientID, dialogID)
@@ -174,7 +191,8 @@ func TestCreateMessageInvalid(t *testing.T) {
 		"inbound без clientId":  {"dialogId": dialogID, "direction": "inbound", "text": "Привет"},
 		"outbound с clientId":   {"dialogId": dialogID, "clientId": clientID, "direction": "outbound", "text": "Ответ"},
 		"outbound с externalId": {"dialogId": dialogID, "direction": "outbound", "text": "Ответ", "externalId": "1"},
-		"пустой text":           {"dialogId": dialogID, "clientId": clientID, "direction": "inbound", "text": " "},
+		"нет text и fileIds":    {"dialogId": dialogID, "clientId": clientID, "direction": "inbound", "text": " "},
+		"fileIds не uuid":       {"dialogId": dialogID, "direction": "outbound", "fileIds": []string{"abc"}},
 		"неизвестный direction": {"dialogId": dialogID, "direction": "sideways", "text": "Привет"},
 		"dialogId не uuid":      {"dialogId": "abc", "direction": "outbound", "text": "Ответ"},
 		"длинный externalId":    {"dialogId": dialogID, "clientId": clientID, "direction": "inbound", "text": "Привет", "externalId": strings.Repeat("1", 256)},
@@ -205,7 +223,7 @@ func TestCreateMessageDBError(t *testing.T) {
 func withInbound(d *deps, status string) *sqlc.DialogsMessage {
 	clientID := uuid.New()
 	d.q.message = &sqlc.DialogsMessage{
-		ID: uuid.New(), DialogID: uuid.New(), ClientID: &clientID, Direction: "inbound", Text: "Здравствуйте!",
+		ID: uuid.New(), DialogID: uuid.New(), ClientID: &clientID, Direction: "inbound", Text: ptr("Здравствуйте!"),
 		ProcessingStatus: ptr(status), Created: created,
 	}
 	d.q.sender = sqlc.GetSenderStatusRow{DialogStatus: "active", ServiceID: uuid.New()}
@@ -412,7 +430,7 @@ func TestGetMessage(t *testing.T) {
 		DialogID:         uuid.New(),
 		ClientID:         &clientID,
 		Direction:        "inbound",
-		Text:             "Здравствуйте",
+		Text:             ptr("Здравствуйте"),
 		ExternalID:       ptr("4521"),
 		ProcessingStatus: ptr("pending"),
 		Created:          created,
@@ -479,7 +497,7 @@ func TestListMessages(t *testing.T) {
 		ID:             uuid.New(),
 		DialogID:       dialogID,
 		Direction:      "outbound",
-		Text:           "Доставка бесплатная",
+		Text:           ptr("Доставка бесплатная"),
 		DeliveryStatus: ptr("sent"),
 		Created:        created,
 	}}
