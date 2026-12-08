@@ -26,7 +26,10 @@ overrides:
 
 sql:
   - engine: postgresql
-    schema: ../../db/postgres/migrations
+    # sqlc читает файлы по алфавиту, поэтому V0_0_10 и дальше идут вторым шаблоном после V0_0_9.
+    schema:
+      - ../../db/postgres/migrations/V0_0_?__*.sql
+      - ../../db/postgres/migrations/V0_0_??__*.sql
     queries: s1-dialogs/store/queries
     gen:
       go:
@@ -37,7 +40,10 @@ sql:
         emit_interface: true
 
   - engine: postgresql
-    schema: ../../db/postgres/migrations
+    # sqlc читает файлы по алфавиту, поэтому V0_0_10 и дальше идут вторым шаблоном после V0_0_9.
+    schema:
+      - ../../db/postgres/migrations/V0_0_?__*.sql
+      - ../../db/postgres/migrations/V0_0_??__*.sql
     queries: s1-channels-gateway/store/queries
     gen:
       go:
@@ -48,7 +54,10 @@ sql:
         emit_interface: true
 
   - engine: postgresql
-    schema: ../../db/postgres/migrations
+    # sqlc читает файлы по алфавиту, поэтому V0_0_10 и дальше идут вторым шаблоном после V0_0_9.
+    schema:
+      - ../../db/postgres/migrations/V0_0_?__*.sql
+      - ../../db/postgres/migrations/V0_0_??__*.sql
     queries: s1-owners/store/queries
     gen:
       go:
@@ -59,7 +68,10 @@ sql:
         emit_interface: true
 
   - engine: postgresql
-    schema: ../../db/postgres/migrations
+    # sqlc читает файлы по алфавиту, поэтому V0_0_10 и дальше идут вторым шаблоном после V0_0_9.
+    schema:
+      - ../../db/postgres/migrations/V0_0_?__*.sql
+      - ../../db/postgres/migrations/V0_0_??__*.sql
     queries: s1-files/store/queries
     gen:
       go:
