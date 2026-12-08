@@ -10,4 +10,6 @@ type Config struct {
 	RabbitMQURL string `env:"RABBITMQ_URL,required"`
 	// TokenKey — ключ шифрования токенов ботов, 32 байта в base64.
 	TokenKey string `env:"CHANNEL_TOKEN_KEY,required"`
+	// ChannelWorkers — сколько событий одного канала шлюз обрабатывает одновременно.
+	ChannelWorkers int `env:"CHANNEL_WORKERS,required"`
 }

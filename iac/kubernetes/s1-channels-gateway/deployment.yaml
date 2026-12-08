@@ -24,6 +24,10 @@ spec:
             - name: http
               containerPort: 8080
 
+          env:
+            - name: CHANNEL_WORKERS
+              value: "5"
+
           envFrom:
             - configMapRef:
                 name: s1-env

@@ -57,7 +57,7 @@ func run() error {
 	out := service.NewOutbound(q, tg, dc, rabbit, log, service.PollRetry)
 	remove := service.NewChannel(q, tg, dc, oc, box).Delete
 	pollers := service.NewPollers(q, tg, box, service.NewInbound(q, dc, log).Handle, out, oc, remove, lockConn(pool), log,
-		service.PollInterval, service.PollRetry)
+		service.PollInterval, service.PollRetry, cfg.ChannelWorkers)
 
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {

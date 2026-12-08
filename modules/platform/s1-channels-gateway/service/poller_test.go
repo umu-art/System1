@@ -26,6 +26,7 @@ import (
 )
 
 const (
+	workers = 5
 	tick    = 10 * time.Millisecond
 	waitFor = 2 * time.Second
 	quiet   = 100 * time.Millisecond
@@ -215,7 +216,9 @@ func (f *fakePolling) cancelledWith(token string) int {
 }
 
 // fakeHandler запоминает обработанные события и может заданное число раз вернуть ошибку err.
+// Если задан before, он вызывается перед обработкой каждого события.
 type fakeHandler struct {
+	before     func(ctx context.Context, u telegram.Update)
 	mu         sync.Mutex
 	failures   int
 	err        error
@@ -224,6 +227,9 @@ type fakeHandler struct {
 }
 
 func (f *fakeHandler) handle(ctx context.Context, _ uuid.UUID, u telegram.Update) error {
+	if f.before != nil {
+		f.before(ctx, u)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.attempts = append(f.attempts, u.UpdateID)
@@ -301,7 +307,7 @@ func (e *pollersEnv) run(t *testing.T) {
 	t.Helper()
 	log := slog.New(slog.DiscardHandler)
 	out := service.NewOutbound(e.db, e.tg, e.reports, e.consumer, log, tick)
-	p := service.NewPollers(e.db, e.tg, e.box, e.handler.handle, out, e.owners, e.db.remove, e.db.connect, log, tick, tick)
+	p := service.NewPollers(e.db, e.tg, e.box, e.handler.handle, out, e.owners, e.db.remove, e.db.connect, log, tick, tick, workers)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- p.Run(ctx) }()
@@ -348,6 +354,48 @@ func TestPollersRetrySameUpdateAfterFailure(t *testing.T) {
 
 	require.Eventually(t, func() bool { return slices.Contains(env.tg.callsWith("token-1"), 9) }, waitFor, tick)
 	require.Equal(t, []int64{7, 7, 7, 8}, env.handler.handled())
+}
+
+func TestPollersSkipUpdateAfterRetries(t *testing.T) {
+	env := newPollersEnv(t)
+	env.channel(t, "token-1")
+	env.tg.updates["token-1"] = []telegram.Update{{UpdateID: 7}, {UpdateID: 8}}
+	env.handler.failures = 5
+
+	env.run(t)
+
+	require.Eventually(t, func() bool { return slices.Contains(env.tg.callsWith("token-1"), 9) }, waitFor, tick)
+	require.Equal(t, []int64{7, 7, 7, 7, 7, 8}, env.handler.handled())
+}
+
+// chatUpdate — событие с сообщением в чате chatID.
+func chatUpdate(id, chatID int64) telegram.Update {
+	return telegram.Update{UpdateID: id, Message: &telegram.Message{Chat: telegram.Chat{ID: chatID}}}
+}
+
+func TestPollersHandleChatsInParallel(t *testing.T) {
+	env := newPollersEnv(t)
+	env.channel(t, "token-1")
+	env.tg.updates["token-1"] = []telegram.Update{chatUpdate(1, 100), chatUpdate(2, 200), chatUpdate(3, 100)}
+	// Событие 1 ждёт, пока обработают событие 2 из другого чата: так проверяется, что чаты не ждут друг друга.
+	second := make(chan struct{})
+	env.handler.before = func(ctx context.Context, u telegram.Update) {
+		switch u.UpdateID {
+		case 1:
+			select {
+			case <-second:
+			case <-ctx.Done():
+			}
+		case 2:
+			close(second)
+		}
+	}
+
+	env.run(t)
+
+	require.Eventually(t, func() bool { return slices.Contains(env.tg.callsWith("token-1"), 4) }, waitFor, tick)
+	require.Equal(t, []int64{0, 4}, env.tg.callsWith("token-1"))
+	require.Equal(t, []int64{2, 1, 3}, env.handler.handled())
 }
 
 func TestPollersKeepRequestIDAcrossRetries(t *testing.T) {
