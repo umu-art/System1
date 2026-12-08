@@ -915,9 +915,14 @@ components:
                         "maximum": 5000,
                         "default": 250,
                         "description": "Задержка между попытками. Указанный сервисом Retry-After может её увеличить."
+                      },
+                      "allow_non_idempotent": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Разрешить повторы POST и PATCH. Учитывайте возможные повторные операции на стороне API."
                       }
                     },
-                    "description": "Повторяет временные сетевые ошибки, таймауты и HTTP 408, 429, 500, 502, 503, 504. Для POST и PATCH нужен Idempotency-Key."
+                    "description": "Повторяет временные сетевые ошибки, таймауты и HTTP 408, 429, 500, 502, 503, 504. Для POST и PATCH требуется allow_non_idempotent."
                   }
                 },
                 "$defs": {

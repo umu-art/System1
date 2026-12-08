@@ -164,25 +164,59 @@ func RunHTTPPoller(ctx context.Context, db *pgxpool.Pool) error {
 	return nil
 }
 
+const (
+	httpPollWorkBudget = inlineHTTPBudget + defaultHTTPTimeoutMS*time.Millisecond + 5*time.Second
+	httpPollLease      = httpPollWorkBudget + 10*time.Second
+)
+
 func pollOneHTTPRun(ctx context.Context, db *pgxpool.Pool) (bool, error) {
-	found := false
-	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		current, err := scanRun(tx.QueryRow(ctx, `SELECT `+runColumns+`
+	// One statement takes the row lock, reserves the work and releases the lock.
+	current, err := scanRun(db.QueryRow(ctx, `WITH due AS (
+		SELECT r.id FROM workflow.runs r JOIN owners.services s ON s.id = r.service_id
+		WHERE r.status = 'waiting_http' AND r.next_http_poll_at <= now() AND NOT s.removed
+		ORDER BY r.next_http_poll_at, r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED
+	)
+	UPDATE workflow.runs r
+	SET next_http_poll_at = clock_timestamp() + $1::integer * interval '1 second'
+	FROM due WHERE r.id = due.id RETURNING `+runColumns, int(httpPollLease/time.Second)))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+
+	leaseUntil := *current.NextHTTPPollAt
+	sent := len(current.Data.Messages)
+	workCtx, cancel := context.WithTimeout(ctx, httpPollWorkBudget)
+	defer cancel()
+	if err := current.resumeHTTPPoll(workCtx); err != nil {
+		return true, err
+	}
+	if err := workCtx.Err(); err != nil {
+		return true, err
+	}
+	return true, storeHTTPPollProgress(ctx, db, current, sent, leaseUntil)
+}
+
+func storeHTTPPollProgress(ctx context.Context, db *pgxpool.Pool, current *run, sent int, leaseUntil time.Time) error {
+	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		var live runState
+		err := tx.QueryRow(ctx, `SELECT jsonb_build_object('messages', r.state -> 'messages', 'events', r.state -> 'events')
 			FROM workflow.runs r JOIN owners.services s ON s.id = r.service_id
-			WHERE r.status = 'waiting_http' AND r.next_http_poll_at <= now() AND NOT s.removed
-			ORDER BY r.next_http_poll_at, r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`))
+			WHERE r.id = $1 AND r.status = 'waiting_http' AND r.next_http_poll_at = $2
+			  AND r.next_http_poll_at > clock_timestamp() AND NOT s.removed
+			FOR UPDATE OF r`, current.ID, leaseUntil).Scan(&live)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		found = true
-		sent := len(current.Data.Messages)
-		if err := current.resumeHTTPPoll(ctx); err != nil {
-			return err
-		}
-		return saveProgress(ctx, tx, current, sent, nil)
+
+		// Messages can be delivered and command reminders appended while HTTP is in flight.
+		current.Data.Messages = append(live.Messages, current.Data.Messages[sent:]...)
+		current.Data.Events = live.Events
+		return saveProgress(ctx, tx, current, len(live.Messages), nil)
 	})
-	return found, err
 }

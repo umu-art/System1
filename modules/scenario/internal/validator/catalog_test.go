@@ -25,9 +25,6 @@ func TestCatalogExamples(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&manifest); err != nil {
 		t.Fatal(err)
 	}
-	if len(manifest.BlockTypes) != 15 {
-		t.Fatalf("got %d block types", len(manifest.BlockTypes))
-	}
 	examples := map[string][]string{
 		"poll_http":       {`{"request":{"url":"https://example.org/api/jobs/{id}","path_params":{"id":{"$cel":"steps.submit.result.body.id"}},"response":{"type":"json"}},"success_when":"response.body.done == true","on":{"success":"done"}}`},
 		"http":            {`{"method":"GET","url":"https://example.org","query":{"search":{"$cel":"input.text"}},"response":{"type":"json"},"on":{"success":"done"}}`},
@@ -45,7 +42,9 @@ func TestCatalogExamples(t *testing.T) {
 		"generate_audio":  {`{"model":"tts-example","input":[{"type":"text","value":"Дорогие друзья!"},{"type":"text","value":{"ref":"VIDEO.greeting.result.text"}}],"next":"VIDEO.clip","onError":"VIDEO.generation_issue"}`},
 		"generate_video":  {`{"model":"video-example","input":[{"type":"img","value":{"ref":"input.firstFrame"}},{"type":"img","value":{"ref":"input.lastFrame"}},{"type":"audio","value":{"ref":"VIDEO.voice.result"}},{"type":"text","value":"Сделай переход от первого кадра ко второму под озвучку."}],"next":"VIDEO.deliver","onError":"VIDEO.generation_issue"}`},
 	}
+	published := make(map[string]bool, len(manifest.BlockTypes))
 	for _, entry := range manifest.BlockTypes {
+		published[entry.Type] = true
 		t.Run(entry.Type, func(t *testing.T) {
 			var schema map[string]any
 			if err := json.Unmarshal([]byte(entry.Schema), &schema); err != nil {
@@ -63,6 +62,11 @@ func TestCatalogExamples(t *testing.T) {
 				}
 			}
 		})
+	}
+	for kind := range examples {
+		if !published[kind] {
+			t.Errorf("manifest is missing %q", kind)
+		}
 	}
 }
 

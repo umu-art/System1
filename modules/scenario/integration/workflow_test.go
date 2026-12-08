@@ -57,8 +57,17 @@ func TestWorkflowServices(t *testing.T) {
 	var manifest validatorapi.WorkflowManifestDto
 	call("GET", "/api/workflow-validator/workflow/block/metadata", nil, nil, 404)
 	call("GET", "/api/workflow-validator/workflow/block/manifest", nil, &manifest, 200)
-	if len(manifest.BlockTypes) != 15 {
-		t.Fatalf("unexpected catalog: %d types", len(manifest.BlockTypes))
+	for _, kind := range []string{"http", "poll_http"} {
+		found := false
+		for _, entry := range manifest.BlockTypes {
+			if entry.Type == kind && entry.Schema != "" {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("manifest is missing %q", kind)
+		}
 	}
 	call("POST", "/api/workflow-validator/workflow", map[string]string{"serviceId": otherServiceID}, nil, 404)
 

@@ -23,7 +23,7 @@ func TestHTTPRetriesTransientResponseAndReplaysPost(t *testing.T) {
 	api := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil ||
-			body["text"] != "hello" || r.Header.Get("Idempotency-Key") != "demo-run-1" {
+			body["text"] != "hello" || r.Header.Get("X-Job-Id") != "demo-run-1" {
 			t.Errorf("request changed across attempts: body=%v err=%v", body, err)
 		}
 		if calls.Add(1) == 1 {
@@ -35,9 +35,9 @@ func TestHTTPRetriesTransientResponseAndReplaysPost(t *testing.T) {
 	defer api.Close()
 	setHTTPTestClient(t, api.Client())
 
-	meta := fmt.Sprintf(`{"method":"POST","url":%q,"headers":{"Idempotency-Key":"demo-run-1"},
+	meta := fmt.Sprintf(`{"method":"POST","url":%q,"headers":{"X-Job-Id":"demo-run-1"},
 		"body":{"type":"json","value":{"text":"hello"}},"response":{"type":"json"},
-		"retry":{"max_attempts":2,"delay_ms":0},"on":{"success":"done"}}`, api.URL)
+		"retry":{"max_attempts":2,"delay_ms":0,"allow_non_idempotent":true},"on":{"success":"done"}}`, api.URL)
 	r := newRun("test", "", "request", graph{"request": {Type: "http", Metadata: json.RawMessage(meta)}})
 	target, err := r.executeHTTP(context.Background(), "request", "")
 	if err != nil || target != "done" || calls.Load() != 2 || r.Data.Results["request"].(map[string]any)["attempts"] != 2 {
@@ -48,10 +48,10 @@ func TestHTTPRetriesTransientResponseAndReplaysPost(t *testing.T) {
 	if err := json.Unmarshal([]byte(meta), &config); err != nil {
 		t.Fatal(err)
 	}
-	config.Headers = nil
+	config.Retry.AllowNonIdempotent = false
 	result, outcome := r.requestHTTP(context.Background(), config, "")
 	if outcome.port != "error" || outcome.err == nil || calls.Load() != 2 || result["status"] != nil {
-		t.Fatalf("POST without an idempotency key reached the provider: %v %v", result, outcome)
+		t.Fatalf("POST without retry opt-in reached the provider: %v %v", result, outcome)
 	}
 }
 
@@ -99,6 +99,16 @@ func TestHTTPPollResumesFromPostgreSQL(t *testing.T) {
 		case r.Method == http.MethodGet && r.URL.EscapedPath() == "/jobs/asset%2F1":
 			switch checks.Add(1) {
 			case 1:
+				writeCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+				defer cancel()
+				_, err := db.Exec(writeCtx, `UPDATE workflow.runs
+					SET state = jsonb_set(
+						jsonb_set(state, '{messages}', (state->'messages') || '[{"blockId":"check","text":"Напоминание"}]'::jsonb),
+						'{events,reminder}', '{"eventId":"reminder","text":"/video"}'::jsonb)
+					WHERE id=$1`, runID)
+				if err != nil {
+					t.Errorf("the HTTP worker blocked a concurrent run update: %v", err)
+				}
 				w.WriteHeader(http.StatusServiceUnavailable)
 			case 2:
 				fmt.Fprint(w, `{"status":"processing"}`)
@@ -185,12 +195,14 @@ func TestHTTPPollResumesFromPostgreSQL(t *testing.T) {
 			}
 		}
 	}
-	var message, status string
+	var reminder, message, status, event string
 	var scheduled, checked int
-	err = db.QueryRow(ctx, `SELECT status, state->'messages'->0->>'text', (state->'results'->'check'->>'checks')::int,
-		CASE WHEN next_http_poll_at IS NULL THEN 0 ELSE 1 END FROM workflow.runs WHERE id=$1`, runID).Scan(&status, &message, &checked, &scheduled)
-	if err != nil || status != completed || message != "Файл: ready.mp4" || checked != 3 || scheduled != 0 {
-		t.Fatalf("unexpected result: %s %s checks=%d scheduled=%d err=%v", status, message, checked, scheduled, err)
+	err = db.QueryRow(ctx, `SELECT status, state->'messages'->0->>'text', state->'messages'->1->>'text',
+		state->'events'->'reminder'->>'text', (state->'results'->'check'->>'checks')::int,
+		CASE WHEN next_http_poll_at IS NULL THEN 0 ELSE 1 END FROM workflow.runs WHERE id=$1`, runID).
+		Scan(&status, &reminder, &message, &event, &checked, &scheduled)
+	if err != nil || status != completed || reminder != "Напоминание" || message != "Файл: ready.mp4" || event != "/video" || checked != 3 || scheduled != 0 {
+		t.Fatalf("unexpected result: %s %q %q event=%q checks=%d scheduled=%d err=%v", status, reminder, message, event, checked, scheduled, err)
 	}
 }
 

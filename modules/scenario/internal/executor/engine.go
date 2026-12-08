@@ -120,9 +120,11 @@ type storedMessage struct {
 	DialogsStatus string          `json:"dialogsStatus,omitempty"`
 }
 
+// Limit how long one continuous run segment spends before issuing more outbound requests.
+const inlineHTTPBudget = 20 * time.Second
+
 func (r *run) advance(ctx context.Context, eventText string) {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
+	var httpCtx context.Context
 	if r.Status == failed {
 		return
 	}
@@ -145,7 +147,16 @@ func (r *run) advance(ctx context.Context, eventText string) {
 
 		r.Data.Steps++
 		r.Status = ""
-		next, err := r.execute(ctx, id, current.Type, params, eventText)
+		stepCtx := ctx
+		if current.Type == "http" {
+			if httpCtx == nil {
+				var cancel context.CancelFunc
+				httpCtx, cancel = context.WithTimeout(ctx, inlineHTTPBudget)
+				defer cancel()
+			}
+			stepCtx = httpCtx
+		}
+		next, err := r.execute(stepCtx, id, current.Type, params, eventText)
 		if err != nil {
 			if params.OnError == "" {
 				r.fail(err)

@@ -11,8 +11,9 @@ import (
 )
 
 type httpRetry struct {
-	MaxAttempts int  `json:"max_attempts"`
-	DelayMS     *int `json:"delay_ms"`
+	MaxAttempts        int  `json:"max_attempts"`
+	DelayMS            *int `json:"delay_ms"`
+	AllowNonIdempotent bool `json:"allow_non_idempotent"`
 }
 
 func validateHTTPRetry(req *http.Request, retry httpRetry) error {
@@ -22,13 +23,11 @@ func validateHTTPRetry(req *http.Request, retry httpRetry) error {
 	if retry.DelayMS != nil && (*retry.DelayMS < 0 || *retry.DelayMS > 5000) {
 		return errors.New("HTTP retry delay_ms must be between 0 and 5000")
 	}
-	if retry.MaxAttempts > 1 {
+	if retry.MaxAttempts > 1 && !retry.AllowNonIdempotent {
 		switch req.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodPut, http.MethodDelete:
 		default:
-			if req.Header.Get("Idempotency-Key") == "" {
-				return errors.New("HTTP retries for this method require an Idempotency-Key header")
-			}
+			return errors.New("HTTP retries for this method require retry.allow_non_idempotent")
 		}
 	}
 	return nil
@@ -47,9 +46,13 @@ func performHTTP(ctx context.Context, client *http.Client, req *http.Request, pa
 	if params.Retry.DelayMS != nil {
 		delay = time.Duration(*params.Retry.DelayMS) * time.Millisecond
 	}
+	result := emptyHTTPResult()
+	result["attempts"] = 0
 	for attempt := 1; ; attempt++ {
-		result := emptyHTTPResult()
-		result["attempts"] = attempt
+		if err := ctx.Err(); err != nil {
+			return result, httpIOError(ctx, err, "HTTP request interrupted")
+		}
+		result = emptyHTTPResult()
 		attemptCtx, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Millisecond)
 		current := req.Clone(attemptCtx)
 		if attempt > 1 && req.GetBody != nil {
@@ -60,6 +63,7 @@ func performHTTP(ctx context.Context, client *http.Client, req *http.Request, pa
 			}
 			current.Body = body
 		}
+		result["attempts"] = attempt
 		outcome := readHTTP(attemptCtx, client, current, params, result)
 		cancel()
 		if attempt >= attempts || !outcome.retryable || ctx.Err() != nil {
