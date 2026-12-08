@@ -81,7 +81,7 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var confirmed, refuseRefund atomic.Bool
+	var confirmed, refuseRefund, refundPending atomic.Bool
 	var providerKey atomic.Value
 	var creates, refunds atomic.Int32
 	const shop = "123456"
@@ -139,7 +139,13 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 				return
 			}
 			refunds.Add(1)
-			json.NewEncoder(w).Encode(map[string]any{"id": "refund-1", "payment_id": providerID, "amount": amount, "status": "succeeded"})
+			fallthrough
+		case "GET /refunds/refund-1":
+			status := "succeeded"
+			if refundPending.Load() {
+				status = "pending"
+			}
+			json.NewEncoder(w).Encode(map[string]any{"id": "refund-1", "payment_id": providerID, "amount": amount, "status": status})
 			return
 		default:
 			w.WriteHeader(404)
@@ -242,8 +248,20 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 			t.Fatal("reconciliation", found, err)
 		}
 	}
+	if finalStatus == "succeeded" {
+		// A stale pending payment gets one final check, then sleeps until notification.
+		exec("UPDATE sales.payments SET created=now()-interval '8 days' WHERE id=$1", id)
+	}
 	call("POST", webhook, notification, nil, 200)
-	work()
+	if err := s.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if finalStatus == "succeeded" {
+		var paused bool
+		if err := db.QueryRow(ctx, "SELECT next_check IS NULL FROM sales.payments WHERE id=$1", id).Scan(&paused); err != nil || !paused {
+			t.Fatalf("expected automatic polling to stop: %v, %v", paused, err)
+		}
+	}
 	getRun := runner.URL + "/api/workflow-engine/run/" + runID + user
 	call("GET", getRun, nil, &state, 200)
 	if state.Status != "waiting_payment" {
@@ -278,7 +296,9 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 		}
 		exec("UPDATE sales.payments SET attempts=0 WHERE id=$1", id)
 	}
-	work()
+	if err := s.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
 	// Simulate loss of the delivery acknowledgement after the engine committed.
 	exec("UPDATE sales.payments SET delivered=false,next_check=now() WHERE id=$1", id)
 	work()
@@ -317,8 +337,22 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 		t.Fatal("refund retry budget not enforced", claimed, err)
 	}
 	refuseRefund.Store(false)
+	refundPending.Store(true)
 	for range 2 {
 		call("POST", api.URL+"/api/sales/payments/"+id+"/refunds", nil, nil, 200, "Cookie", cookie, "Idempotency-Key", refundKey)
+	}
+	exec("UPDATE sales.refunds SET created=now()-interval '8 days',next_check=now() WHERE payment_id=$1", id)
+	if err := s.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var paused bool
+	if err := db.QueryRow(ctx, "SELECT next_check IS NULL FROM sales.refunds WHERE payment_id=$1", id).Scan(&paused); err != nil || !paused {
+		t.Fatalf("expected refund polling to stop: %v, %v", paused, err)
+	}
+	refundPending.Store(false)
+	call("POST", webhook, map[string]any{"type": "notification", "event": "refund.succeeded", "object": map[string]string{"id": "refund-1"}}, nil, 200)
+	if err := s.Reconcile(ctx); err != nil {
+		t.Fatal(err)
 	}
 	call("GET", history, nil, &payments, 200, "Cookie", cookie)
 	if refunds.Load() != 1 || len(payments) != 1 || payments[0].Status != "succeeded" || payments[0].RefundStatus != "succeeded" {

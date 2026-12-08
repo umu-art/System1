@@ -159,7 +159,10 @@ func (s *Server) syncPayment(ctx context.Context, p *payment) error {
 		return errors.New("unexpected payment status")
 	}
 	_, err = s.db.Exec(ctx, `UPDATE sales.payments SET provider_id=$2,status=$3,attempts=0,payment_url=coalesce(nullif($4,''),payment_url),updated=now(),
-        next_check=CASE WHEN $3='pending' THEN now()+interval '30 seconds' ELSE now() END
+        next_check=CASE
+            WHEN $3 <> 'pending' THEN now()
+            WHEN created + interval '7 days' > now() THEN now() + interval '30 seconds'
+        END
         WHERE id=$1 AND status IN ('creating','pending') AND (provider_id IS NULL OR provider_id=$2)`, p.Id, data.ID, data.Status, data.Confirmation.URL)
 	return err
 }

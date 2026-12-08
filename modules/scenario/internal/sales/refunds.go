@@ -79,7 +79,9 @@ func (s *Server) syncRefund(ctx context.Context, p payment, id string) (string, 
 	if obj.ID == "" || (pid != "" && obj.ID != pid) || obj.PaymentID != p.providerID || obj.Amount.Value != p.Amount.Value || obj.Amount.Currency != string(p.Amount.Currency) || (obj.Status != "pending" && obj.Status != "succeeded" && obj.Status != "canceled") {
 		return "", errors.New("refund verification failed")
 	}
-	_, err = s.db.Exec(ctx, "UPDATE sales.refunds SET status=$2,provider_id=$3,attempts=0,next_check=now()+interval '1 minute' WHERE id=$1 AND status IN ('creating','pending')", id, obj.Status, obj.ID)
+	_, err = s.db.Exec(ctx, `UPDATE sales.refunds SET status=$2, provider_id=$3, attempts=0,
+        next_check=CASE WHEN $2='pending' AND created + interval '7 days' > now() THEN now() + interval '1 minute' END
+        WHERE id=$1 AND status IN ('creating','pending')`, id, obj.Status, obj.ID)
 	if err != nil {
 		return "", err
 	}

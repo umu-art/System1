@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
+
 	"net/http"
 	"time"
 
@@ -32,12 +32,18 @@ func (s *Server) AcceptSalesNotification(c echo.Context) error {
 	if envelope.Type != "notification" || envelope.Object.Id == "" {
 		return echo.NewHTTPError(400)
 	}
-	if envelope.Event == "payment.succeeded" || envelope.Event == "payment.canceled" {
-		// A notification only schedules an authenticated GET. No status is trusted from its body.
-		_, err = s.db.Exec(c.Request().Context(), `UPDATE sales.payments SET next_check=now() WHERE connection_id=$1 AND provider_id=$2 AND status='pending' AND attempts=0`, connection, envelope.Object.Id)
-		if err != nil {
-			return err
-		}
+	switch envelope.Event {
+	case "payment.succeeded", "payment.canceled":
+		// Notifications only schedule an authenticated GET against the merchant account.
+		_, err = s.db.Exec(c.Request().Context(), `UPDATE sales.payments SET next_check=now()
+            WHERE connection_id=$1 AND provider_id=$2 AND status='pending' AND attempts=0`, connection, envelope.Object.Id)
+	case "refund.succeeded":
+		_, err = s.db.Exec(c.Request().Context(), `UPDATE sales.refunds r SET next_check=now()
+            FROM sales.payments p WHERE r.payment_id=p.id AND p.connection_id=$1 AND r.provider_id=$2
+              AND r.status='pending' AND r.attempts=0`, connection, envelope.Object.Id)
+	}
+	if err != nil {
+		return err
 	}
 	return c.NoContent(200)
 }
@@ -96,25 +102,25 @@ func (s *Server) workPayment(ctx context.Context) (bool, error) {
 	return true, err
 }
 
-func (s *Server) RunWorker(ctx context.Context) {
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	for ctx.Err() == nil {
-		work, paymentErr := s.workPayment(ctx)
-		if paymentErr != nil {
-			slog.Warn("payment reconciliation", "error", paymentErr)
+// Reconcile processes one scheduled batch. Retry counters and due times live in PostgreSQL.
+func (s *Server) Reconcile(ctx context.Context) error {
+	const maxRounds = 100
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+
+	var firstErr error
+	for range maxRounds {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(firstErr, err)
 		}
+		payment, paymentErr := s.workPayment(ctx)
 		refund, refundErr := s.workRefund(ctx)
-		if refundErr != nil {
-			slog.Warn("refund reconciliation", "error", refundErr)
+		if firstErr == nil {
+			firstErr = errors.Join(paymentErr, refundErr)
 		}
-		if (work || refund) && paymentErr == nil && refundErr == nil {
-			continue
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
+		if !payment && !refund {
+			break
 		}
 	}
+	return firstErr
 }

@@ -30,7 +30,7 @@ create table sales.payments (
     event_id uuid not null default gen_random_uuid(),
     delivered boolean not null default false,
     attempts integer not null default 0,
-    next_check timestamptz not null default now(),
+    next_check timestamptz default now(),
     created timestamptz not null default now(),
     updated timestamptz not null default now(),
     unique (service_id, attempt_id),
@@ -46,7 +46,7 @@ create table sales.refunds (
     payment_id uuid not null unique references sales.payments (id) on delete restrict,
     request_key uuid not null,
     attempts integer not null default 0,
-    next_check timestamptz not null default now(),
+    next_check timestamptz default now(),
     provider_id text,
     status text not null default 'creating',
     created timestamptz not null default now()

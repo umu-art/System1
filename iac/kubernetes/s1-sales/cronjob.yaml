@@ -1,0 +1,42 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: s1-sales-reconcile
+spec:
+  schedule: "* * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 60
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 90
+      template:
+        spec:
+          restartPolicy: Never
+          imagePullSecrets:
+            - name: github-container-registry
+          containers:
+            - name: reconcile
+              image: ghcr.io/umu-art/s1-sales
+              imagePullPolicy: Always
+              args:
+                - reconcile
+              envFrom:
+                - configMapRef:
+                    name: s1-env
+                - secretRef:
+                    name: s1-sales
+              resources:
+                requests:
+                  cpu: "10m"
+                  memory: "32M"
+                limits:
+                  memory: "100M"
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                readOnlyRootFilesystem: true
