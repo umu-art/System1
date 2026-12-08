@@ -65,7 +65,7 @@ paths:
             example: image/jpeg
         - name: kind
           in: query
-          required: false
+          required: true
           schema:
             $ref: '#/components/schemas/FileKind'
         - name: name
@@ -347,7 +347,7 @@ paths:
             example: image/png
         - name: kind
           in: query
-          required: false
+          required: true
           schema:
             $ref: '#/components/schemas/FileKind'
         - name: name
@@ -429,6 +429,7 @@ components:
         - serviceId
         - dialogId
         - source
+        - kind
       properties:
         serviceId:
           type: string
@@ -457,6 +458,7 @@ components:
       required:
         - serviceId
         - source
+        - kind
       properties:
         serviceId:
           type: string
