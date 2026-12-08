@@ -182,10 +182,12 @@ curl -fsS -X DELETE "$V/api/workflow-validator/workflow?workflowId=$WF&userId=$O
 | `GET /api/sales/payments?serviceId=…&clientId=…`, `GET /api/sales/payments/{paymentId}` | Владелец. Фильтр по клиенту необязателен |
 | `POST /api/sales/payments/{paymentId}/refunds` | Владелец. Полный возврат, заголовок `Idempotency-Key` с UUID |
 | `POST /api/sales/payments` | Движок через ClusterIP с сервисным токеном. HTTPRoute исключает этот метод создания |
-| `POST /webhooks/yookassa/{connectionId}` | Внешние уведомления. Поставьте этот адрес в кабинете ЮKassa для `payment.succeeded` и `payment.canceled` |
-| `POST /internal/workflow-engine/run/{runId}/payment` | `s1-sales` через ClusterIP с отдельным сервисным токеном |
+| `POST /api/sales/webhooks/yookassa/{connectionId}` | Внешние уведомления. Поставьте этот адрес в кабинете ЮKassa для `payment.succeeded` и `payment.canceled` |
+| `POST /api/workflow-engine/payments/{runId}` | `s1-sales` через ClusterIP с отдельным сервисным токеном |
 
 После вебхука или по таймеру сервис сверяет платёж с ЮKassa через `GET /v3/payments/{id}`. PostgreSQL хранит связь с запуском и клиентом, сумму, ссылку, статус, возврат и очередь доставки результата. Повторы используют сохранённые ключи идемпотентности. При неоднозначном создании сервис повторяет тот же запрос в пределах 23 часов. По истечении этого окна платёж или возврат в состоянии `creating` требует ручной сверки.
+
+Фоновая задача делает до восьми последовательных попыток для одного платежа или возврата, удваивая интервал после сбоя. Успешная сверка сбрасывает счётчик. Ответ `pending` означает, что покупатель ещё может оплатить заказ, и отслеживается в обычном режиме. Строки с `attempts = 8` требуют ручной сверки. После устранения причины можно сбросить `attempts` в 0 и выставить `next_check = now()` для конкретной записи.
 
 **Настройки запуска.** Примените миграции, затем укажите в Vault для `s1-sales` переменные `DATABASE_URL`, `SALES_ENCRYPTION_KEY` (32 случайных байта в Base64 для AES-GCM), `SALES_API_TOKEN` и `ENGINE_PAYMENT_EVENT_TOKEN` (два разных случайных секрета минимум по 32 символа). Kubernetes передаёт оба сервисных токена движку. При локальном запуске укажите `OWNERS_URL` и `ENGINE_URL` для сервиса оплаты и `SALES_URL` для движка. `SALES_MODE` по умолчанию равен `test`. Для продакшена также требуется аутентификация маршрутов редактирования графа и запуска сценария, которые сейчас используют временный параметр `userId`.
 

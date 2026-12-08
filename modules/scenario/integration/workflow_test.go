@@ -177,13 +177,13 @@ func TestWorkflowServices(t *testing.T) {
 	request(t, engine.URL, "GET", runPath, "", nil, nil, 404)
 	request(t, engine.URL, "GET", runPath, otherOwnerID, nil, nil, 404)
 	request(t, engine.URL, "POST", runPath+"/events", otherOwnerID,
-		runapi.WorkflowRunEventRequest{EventId: uuid.NewString(), Text: "Чужой ответ"}, nil, 404)
+		runapi.WorkflowTextEvent{EventId: uuid.NewString(), Text: "Чужой ответ"}, nil, 404)
 	state = runapi.WorkflowRunDto{}
 	request(t, engine.URL, "GET", runPath, ownerID, nil, &state, 200)
 	if state.Status != "waiting_message" || state.BlockId != "voice.wait_text" {
 		t.Fatalf("waiting state lost after restart: %+v", state)
 	}
-	event := runapi.WorkflowRunEventRequest{EventId: uuid.NewString(), Text: "Да"}
+	event := runapi.WorkflowTextEvent{EventId: uuid.NewString(), Text: "Да"}
 	request(t, engine.URL, "POST", runPath+"/events", ownerID, event, &state, 200)
 	if state.Status != "waiting_message" || len(savedRun(runID).Messages) != 2 {
 		t.Fatalf("short text did not take retry branch: %+v", state)
@@ -192,7 +192,7 @@ func TestWorkflowServices(t *testing.T) {
 	sameEvent.Text = "Ответ с изменённым содержимым"
 	request(t, engine.URL, "POST", runPath+"/events", ownerID, sameEvent, nil, 409)
 
-	event = runapi.WorkflowRunEventRequest{EventId: uuid.NewString(), Text: "Привет, Александр!"}
+	event = runapi.WorkflowTextEvent{EventId: uuid.NewString(), Text: "Привет, Александр!"}
 	var parallel sync.WaitGroup
 	for range 2 {
 		parallel.Go(func() {
@@ -230,13 +230,13 @@ func TestWorkflowServices(t *testing.T) {
 		t.Fatalf("did not wait for payment: %+v", state)
 	}
 
-	request(t, engine.URL, "POST", "/api/workflow-engine/run/"+paymentRunID+"/events", ownerID, runapi.WorkflowRunEventRequest{EventId: uuid.NewString(), PaymentId: "test-payment", PaymentStatus: "succeeded"}, nil, 403)
-	paymentEvents := "/internal/workflow-engine/run/" + paymentRunID + "/payment"
+	request(t, engine.URL, "POST", "/api/workflow-engine/run/"+paymentRunID+"/events", ownerID, runapi.SalesWorkflowEvent{Id: uuid.NewString(), PaymentId: "test-payment", PaymentStatus: "succeeded"}, nil, 403)
+	paymentEvents := "/api/workflow-engine/payments/" + paymentRunID
 	request(t, engine.URL, "POST", paymentEvents, "", runapi.SalesWorkflowEvent{ServiceId: serviceID,
-		EventId: uuid.NewString(), PaymentId: "incorrect", PaymentStatus: "succeeded",
+		Id: uuid.NewString(), PaymentId: "incorrect", PaymentStatus: "succeeded",
 	}, nil, 409)
 	request(t, engine.URL, "POST", paymentEvents, "", runapi.SalesWorkflowEvent{ServiceId: serviceID,
-		EventId: uuid.NewString(), PaymentId: "test-payment", PaymentStatus: "succeeded",
+		Id: uuid.NewString(), PaymentId: "test-payment", PaymentStatus: "succeeded",
 	}, &state, 200)
 	state = runapi.WorkflowRunDto{}
 	request(t, engine.URL, "GET", "/api/workflow-engine/run/"+paymentRunID, ownerID, nil, &state, 200)
@@ -249,8 +249,8 @@ func TestWorkflowServices(t *testing.T) {
 	request(t, engine.URL, "POST", "/api/workflow-engine/run", ownerID, runapi.StartWorkflowRunRequest{
 		RunId: canceledRunID, WorkflowId: payment.WorkflowId, EntryBlockId: "start",
 	}, &canceled, 200)
-	request(t, engine.URL, "POST", "/internal/workflow-engine/run/"+canceledRunID+"/payment", "", runapi.SalesWorkflowEvent{ServiceId: serviceID,
-		EventId: uuid.NewString(), PaymentId: "test-payment", PaymentStatus: "canceled",
+	request(t, engine.URL, "POST", "/api/workflow-engine/payments/"+canceledRunID, "", runapi.SalesWorkflowEvent{ServiceId: serviceID,
+		Id: uuid.NewString(), PaymentId: "test-payment", PaymentStatus: "canceled",
 	}, &canceled, 200)
 	saved = savedRun(canceledRunID)
 	if canceled.Status != "completed" || len(saved.State) != 0 || len(saved.Messages) != 1 || saved.Messages[0].Text != "Отмена" {
@@ -288,7 +288,7 @@ func TestWorkflowServices(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	answer := runapi.WorkflowRunEventRequest{EventId: uuid.NewString(), Text: "После передачи сервиса"}
+	answer := runapi.WorkflowTextEvent{EventId: uuid.NewString(), Text: "После передачи сервиса"}
 	request(t, engine.URL, "GET", transferPath, ownerID, nil, nil, 404)
 	request(t, engine.URL, "POST", transferPath+"/events", ownerID, answer, nil, 404)
 	request(t, engine.URL, "POST", "/api/workflow-engine/run", otherOwnerID, transferStart, &state, 200)
@@ -390,7 +390,7 @@ func request(t *testing.T, base, method, path, userID string, body, result any, 
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if strings.HasPrefix(path, "/internal/workflow-engine/") {
+	if strings.HasPrefix(path, "/api/workflow-engine/payments/") {
 		req.Header.Set("Authorization", "Bearer "+os.Getenv("ENGINE_PAYMENT_EVENT_TOKEN"))
 	}
 	if userID != "" {

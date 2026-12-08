@@ -89,7 +89,7 @@ func TestNestedComponentPublicationAndResume(t *testing.T) {
 	publish()
 	engine = startExecutor(t, dsn)
 	t.Cleanup(engine.Close)
-	event := runapi.WorkflowRunEventRequest{EventId: uuid.NewString(), Text: "Двойное списание"}
+	event := runapi.WorkflowTextEvent{EventId: uuid.NewString(), Text: "Двойное списание"}
 	for i := 0; i < 2; i++ {
 		request(t, engine.URL, "POST", "/api/workflow-engine/run/"+run+"/events", owner, event, &state, 200)
 	}

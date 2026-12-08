@@ -50,11 +50,11 @@ export function SalesSettings({ serviceId }: { serviceId: string }) {
   if (connection.isError) return <Button onClick={() => connection.refetch()}>Повторить загрузку</Button>
   const shop = connection.data
   return (
-    <form key={shop?.connectionId ?? 'new'} onSubmit={save} className="space-y-4">
+    <form key={shop?.id ?? 'new'} onSubmit={save} className="space-y-4">
       {shop && <div className="space-y-2 text-sm">
         <p>{shop.test ? 'Тестовый' : 'Рабочий'} магазин · {shop.shopId}</p>
         <Label>Адрес для уведомлений в кабинете ЮKassa</Label>
-        <CopyChip value={window.location.origin + '/webhooks/yookassa/' + shop.connectionId} full />
+        <CopyChip value={window.location.origin + '/api/sales/webhooks/yookassa/' + shop.id} full />
       </div>}
       <Label htmlFor="sales-shop">Идентификатор магазина (shopId)</Label>
       <Input name="shopId" id="sales-shop" required defaultValue={shop?.shopId} />

@@ -61,17 +61,20 @@ func New(db *pgxpool.Pool) (*Server, error) {
 	}
 	return s, nil
 }
+
 func (s *Server) Routes() *echo.Echo {
 	e := workflowhttp.NewServer(s.db, "SELECT id FROM sales.payments LIMIT 0")
 	handlers.RouteSalesAPI(e, s)
 	return e
 }
+
 func storeError(err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return echo.NewHTTPError(404, "Запись не найдена")
 	}
 	return err
 }
+
 func (s *Server) owner(c echo.Context) (string, error) {
 	cookie, err := c.Cookie("s1_token")
 	if err != nil {
@@ -98,6 +101,7 @@ func (s *Server) owner(c echo.Context) (string, error) {
 	}
 	return data.OwnerID, nil
 }
+
 func (s *Server) GetSalesConnection(c echo.Context) error {
 	owner, err := s.owner(c)
 	if err != nil {
@@ -108,12 +112,13 @@ func (s *Server) GetSalesConnection(c echo.Context) error {
 		return err
 	}
 	var out models.SalesConnection
-	err = s.db.QueryRow(c.Request().Context(), `SELECT c.id,c.shop_id,c.return_url,c.test FROM sales.connections c JOIN owners.services s ON s.id=c.service_id AND s.owner_id=c.owner_id WHERE c.service_id=$1 AND c.owner_id=$2 AND c.test=$3 AND c.active AND NOT s.removed`, id, owner, s.test).Scan(&out.ConnectionId, &out.ShopId, &out.ReturnUrl, &out.Test)
+	err = s.db.QueryRow(c.Request().Context(), `SELECT c.id,c.shop_id,c.return_url,c.test FROM sales.connections c JOIN owners.services s ON s.id=c.service_id AND s.owner_id=c.owner_id WHERE c.service_id=$1 AND c.owner_id=$2 AND c.test=$3 AND c.active AND NOT s.removed`, id, owner, s.test).Scan(&out.Id, &out.ShopId, &out.ReturnUrl, &out.Test)
 	if err != nil {
 		return storeError(err)
 	}
 	return c.JSON(200, out)
 }
+
 func (s *Server) ConnectSalesShop(c echo.Context) error {
 	owner, err := s.owner(c)
 	if err != nil {
@@ -156,13 +161,14 @@ func (s *Server) ConnectSalesShop(c echo.Context) error {
 			return err
 		}
 		return tx.QueryRow(ctx, `INSERT INTO sales.connections(service_id,owner_id,shop_id,secret,return_url,test) VALUES($1,$2,$3,$4,$5,$6)
-            ON CONFLICT(service_id,owner_id,test,shop_id) DO UPDATE SET secret=excluded.secret,return_url=excluded.return_url,active=true RETURNING id`, serviceID, owner, settings.ShopId, cipherKey, u.String(), s.test).Scan(&out.ConnectionId)
+            ON CONFLICT(service_id,owner_id,test,shop_id) DO UPDATE SET secret=excluded.secret,return_url=excluded.return_url,active=true RETURNING id`, serviceID, owner, settings.ShopId, cipherKey, u.String(), s.test).Scan(&out.Id)
 	})
 	if err != nil {
 		return storeError(err)
 	}
 	return c.JSON(200, out)
 }
+
 func (s *Server) requireEngine(c echo.Context) error {
 	if subtle.ConstantTimeCompare([]byte(c.Request().Header.Get("Authorization")), []byte("Bearer "+s.createToken)) != 1 {
 		return echo.NewHTTPError(401)

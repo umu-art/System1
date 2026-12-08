@@ -30,6 +30,7 @@ func TestPaymentFlow(t *testing.T) {
 		t.Run(status, func(t *testing.T) { testPaymentFlow(t, status) })
 	}
 }
+
 func testPaymentFlow(t *testing.T, finalStatus string) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
@@ -80,7 +81,7 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var confirmed atomic.Bool
+	var confirmed, refuseRefund atomic.Bool
 	var providerKey atomic.Value
 	var creates, refunds atomic.Int32
 	const shop = "123456"
@@ -124,6 +125,10 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 			}
 		case "GET /payments/" + providerID:
 		case "POST /refunds":
+			if refuseRefund.Load() {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
 			var body struct {
 				Payment string `json:"payment_id"`
 				Amount  money
@@ -193,7 +198,7 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 	call("PUT", path, settings, nil, 401)
 	call("PUT", path, settings, &conn, 200, "Cookie", cookie)
 	var ciphertext []byte
-	if err = db.QueryRow(ctx, "SELECT secret FROM sales.connections WHERE id=$1", conn.ConnectionId).Scan(&ciphertext); err != nil || bytes.Contains(ciphertext, []byte(key)) || !conn.Test {
+	if err = db.QueryRow(ctx, "SELECT secret FROM sales.connections WHERE id=$1", conn.Id).Scan(&ciphertext); err != nil || bytes.Contains(ciphertext, []byte(key)) || !conn.Test {
 		t.Fatal("shop secret was not stored securely", err)
 	}
 	var wf graph.WorkflowDto
@@ -224,12 +229,12 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 	if len(payments) != 1 || payments[0].PaymentUrl != checkout || payments[0].Status != "pending" {
 		t.Fatal(payments)
 	}
-	id := payments[0].PaymentId
+	id := payments[0].Id
 	call("POST", api.URL+"/api/sales/payments", map[string]string{}, nil, 401)
-	forged := engine.SalesWorkflowEvent{ServiceId: service, PaymentId: id, EventId: uuid.NewString(), PaymentStatus: "succeeded"}
+	forged := engine.SalesWorkflowEvent{ServiceId: service, PaymentId: id, Id: uuid.NewString(), PaymentStatus: "succeeded"}
 	call("POST", runner.URL+"/api/workflow-engine/run/"+runID+"/events"+user, forged, nil, 403)
-	call("POST", runner.URL+"/internal/workflow-engine/run/"+runID+"/payment", forged, nil, 401)
-	webhook := api.URL + "/webhooks/yookassa/" + conn.ConnectionId
+	call("POST", runner.URL+"/api/workflow-engine/payments/"+runID, forged, nil, 401)
+	webhook := api.URL + "/api/sales/webhooks/yookassa/" + conn.Id
 	notification := map[string]any{"type": "notification", "event": "payment.succeeded", "object": map[string]string{"id": providerID, "status": "succeeded"}}
 	work := func() {
 		t.Helper()
@@ -252,6 +257,27 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 		exec("UPDATE sales.payments SET next_check=now() WHERE id=$1", id)
 	}
 	work()
+	if finalStatus == "succeeded" {
+		down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
+		defer down.Close()
+		// A fresh worker shares the retry budget persisted by the previous worker.
+		worker, err := New(db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		worker.engineURL = down.URL
+		for range maxWorkerAttempts {
+			exec("UPDATE sales.payments SET next_check=now() WHERE id=$1", id)
+			if claimed, err := worker.workPayment(ctx); !claimed || err == nil {
+				t.Fatal("expected failed event delivery", claimed, err)
+			}
+		}
+		exec("UPDATE sales.payments SET next_check=now() WHERE id=$1", id)
+		if claimed, err := s.workPayment(ctx); claimed || err != nil {
+			t.Fatal("payment retry budget not enforced", claimed, err)
+		}
+		exec("UPDATE sales.payments SET attempts=0 WHERE id=$1", id)
+	}
 	work()
 	// Simulate loss of the delivery acknowledgement after the engine committed.
 	exec("UPDATE sales.payments SET delivered=false,next_check=now() WHERE id=$1", id)
@@ -278,6 +304,19 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 		call("POST", api.URL+"/api/sales/payments/"+id+"/refunds", nil, nil, 409, "Cookie", cookie, "Idempotency-Key", refundKey)
 		return
 	}
+	refuseRefund.Store(true)
+	call("POST", api.URL+"/api/sales/payments/"+id+"/refunds", nil, nil, 502, "Cookie", cookie, "Idempotency-Key", refundKey)
+	for range maxWorkerAttempts {
+		exec("UPDATE sales.refunds SET next_check=now() WHERE payment_id=$1", id)
+		if claimed, err := s.workRefund(ctx); !claimed || err == nil {
+			t.Fatal("expected failed refund", claimed, err)
+		}
+	}
+	exec("UPDATE sales.refunds SET next_check=now() WHERE payment_id=$1", id)
+	if claimed, err := s.workRefund(ctx); claimed || err != nil {
+		t.Fatal("refund retry budget not enforced", claimed, err)
+	}
+	refuseRefund.Store(false)
 	for range 2 {
 		call("POST", api.URL+"/api/sales/payments/"+id+"/refunds", nil, nil, 200, "Cookie", cookie, "Idempotency-Key", refundKey)
 	}

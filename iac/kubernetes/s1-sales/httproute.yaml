@@ -11,15 +11,11 @@ spec:
         - method: GET
           path:
             type: PathPrefix
-            value: /api/sales/payments
-        - method: GET
-          path:
-            type: RegularExpression
-            value: ^/api/sales/services/[0-9a-fA-F-]+/connection$
+            value: /api/sales
         - method: PUT
           path:
-            type: RegularExpression
-            value: ^/api/sales/services/[0-9a-fA-F-]+/connection$
+            type: PathPrefix
+            value: /api/sales/services
         - method: POST
           path:
             type: RegularExpression
@@ -27,7 +23,7 @@ spec:
         - method: POST
           path:
             type: PathPrefix
-            value: /webhooks/yookassa
+            value: /api/sales/webhooks/yookassa
       backendRefs:
         - name: s1-sales
           port: 80

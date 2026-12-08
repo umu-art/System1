@@ -31,7 +31,7 @@ func (s *Server) RefundSalesPayment(c echo.Context) error {
 	ctx := c.Request().Context()
 	var id, existing string
 	err = s.db.QueryRow(ctx, `INSERT INTO sales.refunds(payment_id,request_key) VALUES($1,$2)
-        ON CONFLICT(payment_id) DO UPDATE SET payment_id=excluded.payment_id RETURNING id,request_key`, p.PaymentId, idem).Scan(&id, &existing)
+        ON CONFLICT(payment_id) DO UPDATE SET payment_id=excluded.payment_id RETURNING id,request_key`, p.Id, idem).Scan(&id, &existing)
 	if err != nil {
 		return err
 	}
@@ -42,8 +42,9 @@ func (s *Server) RefundSalesPayment(c echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(502, "Статус возврата уточняется").SetInternal(err)
 	}
-	return c.JSON(200, models.SalesRefund{RefundId: id, Status: status})
+	return c.JSON(200, models.SalesRefund{Id: id, Status: models.SalesOperationStatus(status)})
 }
+
 func (s *Server) syncRefund(ctx context.Context, p payment, id string) (string, error) {
 	var status, pid string
 	var created time.Time
@@ -75,21 +76,34 @@ func (s *Server) syncRefund(ctx context.Context, p payment, id string) (string, 
 	} else if err = s.provider.call(ctx, p.connection.ShopID, key, "GET", "/refunds/"+url.PathEscape(pid), "", nil, &obj); err != nil {
 		return "", err
 	}
-	if obj.ID == "" || (pid != "" && obj.ID != pid) || obj.PaymentID != p.providerID || obj.Amount.Value != p.Amount.Value || obj.Amount.Currency != p.Amount.Currency || (obj.Status != "pending" && obj.Status != "succeeded" && obj.Status != "canceled") {
+	if obj.ID == "" || (pid != "" && obj.ID != pid) || obj.PaymentID != p.providerID || obj.Amount.Value != p.Amount.Value || obj.Amount.Currency != string(p.Amount.Currency) || (obj.Status != "pending" && obj.Status != "succeeded" && obj.Status != "canceled") {
 		return "", errors.New("refund verification failed")
 	}
-	_, err = s.db.Exec(ctx, "UPDATE sales.refunds SET status=$2,provider_id=$3 WHERE id=$1 AND status IN ('creating','pending')", id, obj.Status, obj.ID)
+	_, err = s.db.Exec(ctx, "UPDATE sales.refunds SET status=$2,provider_id=$3,attempts=0,next_check=now()+interval '1 minute' WHERE id=$1 AND status IN ('creating','pending')", id, obj.Status, obj.ID)
 	if err != nil {
 		return "", err
 	}
 	err = s.db.QueryRow(ctx, "SELECT status FROM sales.refunds WHERE id=$1", id).Scan(&status)
 	return status, err
 }
+
 func (s *Server) workRefund(ctx context.Context) (bool, error) {
 	var id, paymentID string
-	err := s.db.QueryRow(ctx, `UPDATE sales.refunds SET next_check=now()+interval '1 minute' WHERE id=(
-        SELECT id FROM sales.refunds WHERE payment_id IN (SELECT p.id FROM sales.payments p JOIN sales.connections c ON c.id=p.connection_id WHERE c.test=$1) AND status IN ('creating','pending') AND next_check<=now() AND
-        (provider_id IS NOT NULL OR created>now()-interval '23 hours') ORDER BY next_check LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id,payment_id`, s.test).Scan(&id, &paymentID)
+	err := s.db.QueryRow(ctx, `
+        UPDATE sales.refunds
+        SET attempts = attempts + 1,
+            next_check = now() + interval '1 minute' * (1 << attempts)
+        WHERE id = (
+            SELECT r.id FROM sales.refunds r
+            JOIN sales.payments p ON p.id = r.payment_id
+            JOIN sales.connections c ON c.id = p.connection_id
+            WHERE c.test = $1 AND r.status IN ('creating', 'pending') AND r.attempts < $2
+              AND r.next_check <= now()
+              AND (r.provider_id IS NOT NULL OR r.created > now() - interval '23 hours')
+            ORDER BY r.next_check, r.id
+            LIMIT 1 FOR UPDATE OF r SKIP LOCKED
+        )
+        RETURNING id, payment_id`, s.test, maxWorkerAttempts).Scan(&id, &paymentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}

@@ -24,37 +24,11 @@ spec:
             - name: http
               containerPort: 8080
 
-          env:
-            - name: DATABASE_URL
-              valueFrom:
-                secretKeyRef:
-                  name: s1-sales
-                  key: DATABASE_URL
-            - name: SALES_ENCRYPTION_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: s1-sales
-                  key: SALES_ENCRYPTION_KEY
-            - name: SALES_API_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: s1-sales
-                  key: SALES_API_TOKEN
-            - name: ENGINE_PAYMENT_EVENT_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: s1-sales
-                  key: ENGINE_PAYMENT_EVENT_TOKEN
-            - name: SALES_MODE
-              valueFrom:
-                secretKeyRef:
-                  name: s1-sales
-                  key: SALES_MODE
-                  optional: true
-
           envFrom:
             - configMapRef:
                 name: s1-env
+            - secretRef:
+                name: s1-sales
 
           livenessProbe:
             httpGet:

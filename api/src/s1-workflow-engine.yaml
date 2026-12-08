@@ -64,7 +64,7 @@ paths:
   /api/workflow-engine/run/{runId}:
     parameters:
       - $ref: './common.yaml#/components/parameters/TemporaryUserId'
-      - $ref: '#/components/parameters/RunId'
+      - $ref: './common.yaml#/components/parameters/RunIdPath'
     get:
       tags:
         - workflow
@@ -81,7 +81,7 @@ paths:
   /api/workflow-engine/run/{runId}/events:
     parameters:
       - $ref: './common.yaml#/components/parameters/TemporaryUserId'
-      - $ref: '#/components/parameters/RunId'
+      - $ref: './common.yaml#/components/parameters/RunIdPath'
     post:
       tags:
         - workflow
@@ -107,21 +107,15 @@ paths:
         '409':
           description: Запуск ожидает другое событие или eventId уже использован для другого содержимого.
 
-  /internal/workflow-engine/run/{runId}/payment:
+  /api/workflow-engine/payments/{runId}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/RunIdPath'
     post:
       tags:
-      - workflow
+        - workflow
       operationId: acceptSalesEvent
-      summary: Принять проверенный результат от сервиса продаж
-      security:
-      - salesToken: []
-      parameters:
-      - name: runId
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
+      summary: Принять результат оплаты
+      description: Сервис оплаты передаёт проверенный результат с сервисным токеном. Повтор события безопасен.
       requestBody:
         required: true
         content:
@@ -130,17 +124,9 @@ paths:
               $ref: '#/components/schemas/SalesWorkflowEvent'
       responses:
         '200':
-          description: Успешная операция.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WorkflowRunDto'
+          $ref: '#/components/responses/WorkflowRun'
 
 components:
-  securitySchemes:
-    salesToken:
-      type: http
-      scheme: bearer
   responses:
     WorkflowRun:
       description: Текущее сохранённое состояние запуска.
@@ -149,36 +135,32 @@ components:
           schema:
             $ref: '#/components/schemas/WorkflowRunDto'
 
-  parameters:
-    RunId:
-      name: runId
-      in: path
-      required: true
-      description: Идентификатор запуска.
-      schema:
-        type: string
-        format: uuid
-
   schemas:
+
     SalesWorkflowEvent:
       type: object
+      description: Результат проверки платежа для ожидающего запуска.
       required:
-      - eventId
-      - serviceId
-      - paymentId
-      - paymentStatus
+        - id
+        - serviceId
+        - paymentId
+        - paymentStatus
       properties:
-        eventId:
+        id:
           type: string
           format: uuid
+          description: Постоянный идентификатор события для повторной доставки.
         serviceId:
           type: string
           format: uuid
+          description: Сервис, которому принадлежит платёж.
         paymentId:
           type: string
           format: uuid
+          description: Идентификатор платежа в s1-sales.
         paymentStatus:
           $ref: '#/components/schemas/WorkflowPaymentStatus'
+
     StartWorkflowRunRequest:
       type: object
       required:
@@ -208,10 +190,8 @@ components:
           description: Участник диалога. Передаётся вместе с dialogId.
 
     WorkflowTextEvent:
-      allOf:
-        - $ref: "#/components/schemas/WorkflowRunEventRequest"
       type: object
-      additionalProperties: false
+      description: Текстовое сообщение для продолжения автономного запуска.
       required:
         - eventId
         - text
@@ -219,44 +199,11 @@ components:
         eventId:
           type: string
           format: uuid
+          description: Идентификатор сообщения для повторной доставки.
         text:
           type: string
           minLength: 1
-
-    WorkflowRunEventRequest:
-      type: object
-      required:
-        - eventId
-      properties:
-        eventId:
-          type: string
-          format: uuid
-          description: Идентификатор события в этом запуске.
-        text:
-          type: string
-          minLength: 1
-          description: Текст принятого сообщения.
-        paymentId:
-          type: string
-          minLength: 1
-          description: Идентификатор платежа из ожидающего блока.
-        paymentStatus:
-          $ref: '#/components/schemas/WorkflowPaymentStatus'
-      if:
-        required:
-          - paymentId
-      then:
-        required:
-          - paymentStatus
-        not:
-          required:
-            - text
-      else:
-        required:
-          - text
-        not:
-          required:
-            - paymentStatus
+          description: Текст сообщения.
 
     WorkflowPaymentStatus:
       type: string

@@ -63,10 +63,10 @@ func (r *run) createInvoice(ctx context.Context, id string, p parameters) (strin
 		var out sales.SalesPayment
 		err = json.NewDecoder(io.LimitReader(resp.Body, 65536)).Decode(&out)
 		resp.Body.Close()
-		if err != nil || out.PaymentId == "" || out.ServiceId != r.ServiceID || out.RunId != r.ID || out.Amount != spec.Amount {
+		if err != nil || out.Id == "" || out.ServiceId != r.ServiceID || out.RunId != r.ID || out.Amount != spec.Amount {
 			return "", errors.New("Invalid invoice from s1-sales")
 		}
-		r.Data.Results[id] = map[string]any{"paymentId": out.PaymentId, "paymentUrl": out.PaymentUrl, "amount": map[string]any{"value": out.Amount.Value, "currency": out.Amount.Currency}}
+		r.Data.Results[id] = map[string]any{"paymentId": out.Id, "paymentUrl": out.PaymentUrl, "amount": map[string]any{"value": out.Amount.Value, "currency": out.Amount.Currency}}
 		return p.Next, nil
 	}
 	return "", errors.New("s1-sales could not confirm invoice creation")

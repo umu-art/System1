@@ -223,7 +223,7 @@ func (h *handler) GetMessageWorkflowRun(c echo.Context) error {
 }
 
 func (h *handler) AcceptWorkflowRunEvent(c echo.Context) error {
-	var body models.WorkflowRunEventRequest
+	var body runEvent
 	if err := workflowhttp.ReadJSON(c, &body); err != nil {
 		return err
 	}
@@ -251,10 +251,10 @@ func (h *handler) AcceptSalesEvent(c echo.Context) error {
 	if in.PaymentId == "" || (in.PaymentStatus != "succeeded" && in.PaymentStatus != "canceled") {
 		return echo.NewHTTPError(400, "Invalid payment event")
 	}
-	return h.acceptEvent(c, models.WorkflowRunEventRequest{EventId: in.EventId, PaymentId: in.PaymentId, PaymentStatus: in.PaymentStatus}, in.ServiceId)
+	return h.acceptEvent(c, runEvent{EventId: in.Id, PaymentId: in.PaymentId, PaymentStatus: in.PaymentStatus}, in.ServiceId)
 }
 
-func (h *handler) acceptEvent(c echo.Context, body models.WorkflowRunEventRequest, serviceID string) error {
+func (h *handler) acceptEvent(c echo.Context, body runEvent, serviceID string) error {
 	runID, err := workflowhttp.UUID(c.Param("runId"), "runId")
 	if err != nil {
 		return err

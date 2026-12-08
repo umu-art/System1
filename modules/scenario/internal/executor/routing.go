@@ -10,11 +10,10 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	dialogsapi "s1_dialogs_api/models"
-	"s1_workflow_engine_api/models"
 )
 
 func routeMessage(ctx context.Context, tx pgx.Tx, message dialogsapi.MessageDto, serviceID, eventID string) (*run, error) {
-	event := models.WorkflowRunEventRequest{EventId: eventID, Text: message.Text}
+	event := runEvent{EventId: eventID, Text: message.Text}
 	recipient := participant{DialogID: message.DialogId, ClientID: message.ClientId}
 	runID, key, err := selectWait(ctx, tx, "", serviceID, recipient, event)
 	var current *run
@@ -48,7 +47,7 @@ func routeMessage(ctx context.Context, tx pgx.Tx, message dialogsapi.MessageDto,
 }
 
 // Старые снимки содержат единственную точку ожидания; до первой записи читаем её из current_block_id.
-func selectWait(ctx context.Context, tx pgx.Tx, runID, serviceID string, recipient participant, event models.WorkflowRunEventRequest) (string, string, error) {
+func selectWait(ctx context.Context, tx pgx.Tx, runID, serviceID string, recipient participant, event runEvent) (string, string, error) {
 	var id, key string
 	err := tx.QueryRow(ctx, `
 		SELECT r.id::text, wait.key FROM workflow.runs r
@@ -75,7 +74,7 @@ func selectWait(ctx context.Context, tx pgx.Tx, runID, serviceID string, recipie
 	return id, key, err
 }
 
-func enterWorkflow(ctx context.Context, tx pgx.Tx, serviceID string, recipient participant, event models.WorkflowRunEventRequest, entryType string) (*run, bool, error) {
+func enterWorkflow(ctx context.Context, tx pgx.Tx, serviceID string, recipient participant, event runEvent, entryType string) (*run, bool, error) {
 	var workflowID, entryID string
 	var snapshot graph
 	var matches int
@@ -123,7 +122,7 @@ func enterWorkflow(ctx context.Context, tx pgx.Tx, serviceID string, recipient p
 	return current, true, nil
 }
 
-func remindActiveRun(ctx context.Context, tx pgx.Tx, workflowID, entryID, serviceID string, recipient participant, event models.WorkflowRunEventRequest) (*run, error) {
+func remindActiveRun(ctx context.Context, tx pgx.Tx, workflowID, entryID, serviceID string, recipient participant, event runEvent) (*run, error) {
 	current, err := scanRun(tx.QueryRow(ctx, `SELECT `+runColumns+`
 		FROM workflow.runs r
 		WHERE r.workflow_id = $1 AND r.entry_block_id = $2 AND r.service_id = $3

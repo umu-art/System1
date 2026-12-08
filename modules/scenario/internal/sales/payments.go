@@ -31,7 +31,7 @@ const selectPayment = `SELECT p.id,p.service_id,p.run_id,coalesce(p.client_id::t
 
 func scanPayment(row pgx.Row) (payment, error) {
 	var p payment
-	err := row.Scan(&p.PaymentId, &p.ServiceId, &p.RunId, &p.ClientId, &p.OrderId, &p.Amount.Value, &p.Amount.Currency, &p.PaymentUrl, &p.Status, &p.created, &p.RefundStatus, &p.connection.ID, &p.connection.ShopID, &p.connection.Secret, &p.connection.Test, &p.connection.ReturnURL, &p.providerID, &p.eventID, &p.body)
+	err := row.Scan(&p.Id, &p.ServiceId, &p.RunId, &p.ClientId, &p.OrderId, &p.Amount.Value, &p.Amount.Currency, &p.PaymentUrl, &p.Status, &p.created, &p.RefundStatus, &p.connection.ID, &p.connection.ShopID, &p.connection.Secret, &p.connection.Test, &p.connection.ReturnURL, &p.providerID, &p.eventID, &p.body)
 	p.CreatedAt = p.created.UTC().Format(time.RFC3339Nano)
 	return p, err
 }
@@ -115,6 +115,7 @@ func (s *Server) CreateSalesPayment(c echo.Context) error {
 	}
 	return c.JSON(200, p.SalesPayment)
 }
+
 func (s *Server) secret(p payment) (string, error) {
 	b, err := s.box.Open(nil, nil, p.connection.Secret, []byte(p.ServiceId+"/"+p.connection.ShopID))
 	if err != nil {
@@ -122,6 +123,7 @@ func (s *Server) secret(p payment) (string, error) {
 	}
 	return string(b), nil
 }
+
 func (s *Server) syncPayment(ctx context.Context, p *payment) error {
 	key, err := s.secret(*p)
 	if err != nil {
@@ -132,14 +134,14 @@ func (s *Server) syncPayment(ctx context.Context, p *payment) error {
 		if time.Since(p.created) >= 23*time.Hour {
 			return errors.New("attempt requires manual reconciliation")
 		}
-		err = s.provider.call(ctx, p.connection.ShopID, key, "POST", "/payments", p.PaymentId, p.body, &data)
+		err = s.provider.call(ctx, p.connection.ShopID, key, "POST", "/payments", p.Id, p.body, &data)
 	} else {
 		err = s.provider.call(ctx, p.connection.ShopID, key, "GET", "/payments/"+url.PathEscape(p.providerID), "", nil, &data)
 	}
 	if err != nil {
 		return err
 	}
-	if data.ID == "" || (p.providerID != "" && p.providerID != data.ID) || data.Test == nil || *data.Test != p.connection.Test || data.Recipient.Account != p.connection.ShopID || data.Amount.Value != p.Amount.Value || data.Amount.Currency != p.Amount.Currency {
+	if data.ID == "" || (p.providerID != "" && p.providerID != data.ID) || data.Test == nil || *data.Test != p.connection.Test || data.Recipient.Account != p.connection.ShopID || data.Amount.Value != p.Amount.Value || data.Amount.Currency != string(p.Amount.Currency) {
 		return errors.New("payment verification failed")
 	}
 	switch data.Status {
@@ -156,11 +158,12 @@ func (s *Server) syncPayment(ctx context.Context, p *payment) error {
 	default:
 		return errors.New("unexpected payment status")
 	}
-	_, err = s.db.Exec(ctx, `UPDATE sales.payments SET provider_id=$2,status=$3,payment_url=coalesce(nullif($4,''),payment_url),updated=now(),
+	_, err = s.db.Exec(ctx, `UPDATE sales.payments SET provider_id=$2,status=$3,attempts=0,payment_url=coalesce(nullif($4,''),payment_url),updated=now(),
         next_check=CASE WHEN $3='pending' THEN now()+interval '30 seconds' ELSE now() END
-        WHERE id=$1 AND status IN ('creating','pending') AND (provider_id IS NULL OR provider_id=$2)`, p.PaymentId, data.ID, data.Status, data.Confirmation.URL)
+        WHERE id=$1 AND status IN ('creating','pending') AND (provider_id IS NULL OR provider_id=$2)`, p.Id, data.ID, data.Status, data.Confirmation.URL)
 	return err
 }
+
 func (s *Server) GetSalesPayment(c echo.Context) error {
 	p, err := s.ownedPayment(c)
 	if err != nil {
@@ -168,6 +171,7 @@ func (s *Server) GetSalesPayment(c echo.Context) error {
 	}
 	return c.JSON(200, p.SalesPayment)
 }
+
 func (s *Server) ownedPayment(c echo.Context) (payment, error) {
 	owner, err := s.owner(c)
 	if err != nil {
@@ -180,6 +184,7 @@ func (s *Server) ownedPayment(c echo.Context) (payment, error) {
 	p, err := scanPayment(s.db.QueryRow(c.Request().Context(), selectPayment+`JOIN owners.services s ON s.id=p.service_id AND NOT s.removed WHERE p.id=$1 AND c.owner_id=$2 AND s.owner_id=$2 AND c.test=$3`, id, owner, s.test))
 	return p, storeError(err)
 }
+
 func (s *Server) ListSalesPayments(c echo.Context) error {
 	owner, err := s.owner(c)
 	if err != nil {

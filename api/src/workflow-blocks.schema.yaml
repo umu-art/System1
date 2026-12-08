@@ -377,7 +377,6 @@ components:
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
-                "additionalProperties": false,
                 "properties": {
                   "amount": {"$ref": "#/$defs/amount", "description": "Положительная сумма десятичной строкой с двумя знаками в рублях и код валюты RUB."},
                   "description": {
