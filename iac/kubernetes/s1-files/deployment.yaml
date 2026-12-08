@@ -24,16 +24,6 @@ spec:
             - name: http
               containerPort: 8080
 
-          env:
-            - name: STREAM_TIMEOUT
-              value: 5m
-            - name: MAX_UPLOADS
-              value: "5"
-            - name: UPLOAD_QUEUE_TIMEOUT
-              value: 5m
-            - name: GOMEMLIMIT
-              value: 100MiB
-
           envFrom:
             - configMapRef:
                 name: s1-env
