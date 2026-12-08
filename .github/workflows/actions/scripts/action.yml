@@ -22,7 +22,9 @@ runs:
       if: inputs.script == 'python'
       shell: bash
       working-directory: ${{ inputs.module }}/${{ inputs.name }}
-      run: pip install -r requirements.txt pytest
+      run: |
+        pip install -r requirements.txt pytest
+        pip install --no-deps "$GITHUB_WORKSPACE"/api/build/python-*-api/dist/*.whl
 
     - name: Test (Python)
       if: inputs.script == 'python'
@@ -56,7 +58,9 @@ runs:
       if: inputs.script == 'node'
       shell: bash
       working-directory: ${{ inputs.module }}
-      run: npm ci
+      run: |
+        npm --prefix "$GITHUB_WORKSPACE/api/build/ts-s1-ui-api" install
+        npm ci
 
     - name: Test (Node)
       if: inputs.script == 'node'
