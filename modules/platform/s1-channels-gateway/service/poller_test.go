@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 
+	filesapi "s1_files_api/models"
 	ownersapi "s1_owners_api/models"
 	"system1/platform/internal/apperr"
 	"system1/platform/internal/httpx"
@@ -166,6 +167,7 @@ type fakePolling struct {
 	calls     []getUpdatesCall
 	cancelled map[string]int
 	sent      []sendCall
+	sentFiles []sendFileCall
 	sendErrs  []error
 }
 
@@ -264,6 +266,7 @@ type pollersEnv struct {
 	box      *secret.Box
 	consumer *fakeConsumer
 	reports  *fakeReports
+	files    *fakeStoredFiles
 }
 
 func newPollersEnv(t *testing.T) *pollersEnv {
@@ -281,6 +284,7 @@ func newPollersEnv(t *testing.T) *pollersEnv {
 		box:      box,
 		consumer: newFakeConsumer(),
 		reports:  &fakeReports{},
+		files:    &fakeStoredFiles{files: map[uuid.UUID]filesapi.FileDto{}},
 	}
 }
 
@@ -306,7 +310,7 @@ func (e *pollersEnv) serviceChannel(t *testing.T, serviceID uuid.UUID, token str
 func (e *pollersEnv) run(t *testing.T) {
 	t.Helper()
 	log := slog.New(slog.DiscardHandler)
-	out := service.NewOutbound(e.db, e.tg, e.reports, e.consumer, log, tick)
+	out := service.NewOutbound(e.db, e.tg, e.reports, e.files, e.consumer, log, tick)
 	p := service.NewPollers(e.db, e.tg, e.box, e.handler.handle, out, e.owners, e.db.remove, e.db.connect, log, tick, tick, workers)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)

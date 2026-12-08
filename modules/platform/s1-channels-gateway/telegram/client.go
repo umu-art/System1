@@ -93,6 +93,7 @@ type Client struct {
 	baseURL string
 	http    *http.Client
 	poll    *http.Client
+	upload  *http.Client
 }
 
 func New(baseURL string, log *slog.Logger) *Client {
@@ -100,7 +101,8 @@ func New(baseURL string, log *slog.Logger) *Client {
 		baseURL: strings.TrimRight(baseURL, "/"),
 		http:    httpx.NewExternalClient("telegram", timeout, log),
 		// getUpdates не пишется в лог: long polling повторяется каждые pollSeconds и без новых сообщений.
-		poll: &http.Client{Timeout: pollTimeout},
+		poll:   &http.Client{Timeout: pollTimeout},
+		upload: httpx.NewExternalClient("telegram", uploadTimeout, log),
 	}
 }
 
@@ -166,6 +168,11 @@ func (c *Client) do(ctx context.Context, hc *http.Client, token, method string, 
 		return fmt.Errorf("telegram %s: build request failed", method)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	return c.send(hc, req, method, result)
+}
+
+// send выполняет запрос к Bot API и разбирает ответ в result.
+func (c *Client) send(hc *http.Client, req *http.Request, method string, result any) error {
 	resp, err := hc.Do(req)
 	if err != nil {
 		return fmt.Errorf("telegram %s: %w", method, withoutURL(err))

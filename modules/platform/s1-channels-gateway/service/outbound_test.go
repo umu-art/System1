@@ -4,19 +4,24 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 
 	dialogsapi "s1_dialogs_api/models"
+	filesapi "s1_files_api/models"
 	"system1/platform/internal/apperr"
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/mq"
+	"system1/platform/s1-channels-gateway/service"
 	"system1/platform/s1-channels-gateway/store/sqlc"
 	"system1/platform/s1-channels-gateway/telegram"
 )
@@ -330,4 +335,171 @@ func TestOutboundAckWhenReportRejected(t *testing.T) {
 
 	require.Eventually(t, d.isAcked, waitFor, tick)
 	require.Len(t, env.reports.got(), 1)
+}
+
+type sendFileCall struct {
+	chatID  int64
+	kind    string
+	name    string
+	caption string
+	content string
+}
+
+// SendFile запоминает отправленный файл вместе с содержимым и отдаёт ID сообщения по номеру вызова.
+func (f *fakePolling) SendFile(_ context.Context, _ string, chatID int64, file telegram.OutFile, caption string) (int64, error) {
+	content, err := io.ReadAll(file.Body)
+	if err != nil {
+		return 0, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sentFiles = append(f.sentFiles, sendFileCall{chatID: chatID, kind: file.Kind, name: file.Name, caption: caption, content: string(content)})
+	return int64(2000 + len(f.sentFiles)), nil
+}
+
+func (f *fakePolling) sentFileCalls() []sendFileCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.sentFiles)
+}
+
+func (f *fakeDB) GetChannel(_ context.Context, id uuid.UUID) (sqlc.GetChannelRow, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, r := range f.active {
+		if r.ID == id {
+			return sqlc.GetChannelRow{ID: id, ServiceID: r.ServiceID}, nil
+		}
+	}
+	return sqlc.GetChannelRow{}, pgx.ErrNoRows
+}
+
+// fakeStoredFiles подменяет файловый сервис: отдаёт файлы из files, содержимое файла — его имя.
+type fakeStoredFiles struct {
+	service.Files
+	mu    sync.Mutex
+	files map[uuid.UUID]filesapi.FileDto
+}
+
+func (f *fakeStoredFiles) add(serviceID uuid.UUID, kind filesapi.FileKind, name string, size int64) uuid.UUID {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	id := uuid.New()
+	f.files[id] = filesapi.FileDto{Id: id.String(), ServiceId: serviceID.String(), Kind: kind, Name: name, Size: size}
+	return id
+}
+
+func (f *fakeStoredFiles) get(id, serviceID uuid.UUID) (filesapi.FileDto, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	dto, ok := f.files[id]
+	if !ok || dto.ServiceId != serviceID.String() {
+		return filesapi.FileDto{}, apperr.NotFound("get file: status 404")
+	}
+	return dto, nil
+}
+
+func (f *fakeStoredFiles) GetFile(_ context.Context, id, serviceID uuid.UUID) (filesapi.FileDto, error) {
+	return f.get(id, serviceID)
+}
+
+func (f *fakeStoredFiles) GetFileContent(_ context.Context, id, serviceID uuid.UUID) (io.ReadCloser, error) {
+	dto, err := f.get(id, serviceID)
+	if err != nil {
+		return nil, err
+	}
+	return io.NopCloser(strings.NewReader(dto.Name)), nil
+}
+
+// fileReply кладёт в очередь ответ с файлами.
+func (e *pollersEnv) fileReply(t *testing.T, dialogID uuid.UUID, text string, fileIDs ...uuid.UUID) (uuid.UUID, *fakeDelivery) {
+	t.Helper()
+	id := uuid.New()
+	msg := mq.OutboundMessage{MessageID: id.String(), DialogID: dialogID.String(), Text: text}
+	for _, f := range fileIDs {
+		msg.FileIDs = append(msg.FileIDs, f.String())
+	}
+	body, err := json.Marshal(msg)
+	require.NoError(t, err)
+	d := &fakeDelivery{body: body}
+	e.consumer.deliveries <- d
+	return id, d
+}
+
+func TestOutboundSendFilesWithCaption(t *testing.T) {
+	env := newPollersEnv(t)
+	serviceID := uuid.New()
+	channelID, _ := env.serviceChannel(t, serviceID, "token-1")
+	dialogID := env.dialog(channelID, 100)
+	photo := env.files.add(serviceID, filesapi.FILEKIND_PHOTO, "receipt.jpg", 1000)
+	doc := env.files.add(serviceID, filesapi.FILEKIND_DOCUMENT, "price.pdf", 2000)
+	env.run(t)
+
+	id, d := env.fileReply(t, dialogID, "Ваш чек и прайс", photo, doc)
+
+	require.Eventually(t, d.isAcked, waitFor, tick)
+	require.Empty(t, env.tg.sentMessages())
+	require.Equal(t, []sendFileCall{
+		{chatID: 100, kind: "photo", name: "receipt.jpg", caption: "Ваш чек и прайс", content: "receipt.jpg"},
+		{chatID: 100, kind: "document", name: "price.pdf", content: "price.pdf"},
+	}, env.tg.sentFileCalls())
+	require.Equal(t, []dialogsapi.MessageDeliveryRequest{sent(id, "2001")}, env.reports.got())
+}
+
+func TestOutboundSendLongTextBeforeFiles(t *testing.T) {
+	env := newPollersEnv(t)
+	serviceID := uuid.New()
+	channelID, _ := env.serviceChannel(t, serviceID, "token-1")
+	dialogID := env.dialog(channelID, 100)
+	doc := env.files.add(serviceID, filesapi.FILEKIND_DOCUMENT, "price.pdf", 2000)
+	env.run(t)
+	text := strings.Repeat("а", 1025)
+
+	id, d := env.fileReply(t, dialogID, text, doc)
+
+	require.Eventually(t, d.isAcked, waitFor, tick)
+	require.Equal(t, []sendCall{{token: "token-1", chatID: 100, text: text}}, env.tg.sentMessages())
+	require.Equal(t, []sendFileCall{{chatID: 100, kind: "document", name: "price.pdf", content: "price.pdf"}}, env.tg.sentFileCalls())
+	require.Equal(t, []dialogsapi.MessageDeliveryRequest{sent(id, "1001")}, env.reports.got())
+}
+
+func TestOutboundSendLargePhotoAsDocument(t *testing.T) {
+	env := newPollersEnv(t)
+	serviceID := uuid.New()
+	channelID, _ := env.serviceChannel(t, serviceID, "token-1")
+	dialogID := env.dialog(channelID, 100)
+	photo := env.files.add(serviceID, filesapi.FILEKIND_PHOTO, "plan.jpg", 11<<20)
+	env.run(t)
+
+	_, d := env.fileReply(t, dialogID, "", photo)
+
+	require.Eventually(t, d.isAcked, waitFor, tick)
+	require.Equal(t, []sendFileCall{{chatID: 100, kind: "document", name: "plan.jpg", content: "plan.jpg"}}, env.tg.sentFileCalls())
+}
+
+func TestOutboundReportFailedWhenFileCannotBeSent(t *testing.T) {
+	serviceID := uuid.New()
+	for name, fileID := range map[string]func(env *pollersEnv) uuid.UUID{
+		"файла нет": func(_ *pollersEnv) uuid.UUID { return uuid.New() },
+		"файл другого сервиса": func(env *pollersEnv) uuid.UUID {
+			return env.files.add(uuid.New(), filesapi.FILEKIND_DOCUMENT, "a.pdf", 10)
+		},
+		"файл больше 50 МБ": func(env *pollersEnv) uuid.UUID {
+			return env.files.add(serviceID, filesapi.FILEKIND_VIDEO, "a.mp4", 51<<20)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newPollersEnv(t)
+			channelID, _ := env.serviceChannel(t, serviceID, "token-1")
+			dialogID := env.dialog(channelID, 100)
+			file := fileID(env)
+			env.run(t)
+
+			id, d := env.fileReply(t, dialogID, "Файл", file)
+
+			require.Eventually(t, d.isAcked, waitFor, tick)
+			require.Empty(t, env.tg.sentFileCalls())
+			require.Equal(t, []dialogsapi.MessageDeliveryRequest{failed(id)}, env.reports.got())
+		})
+	}
 }

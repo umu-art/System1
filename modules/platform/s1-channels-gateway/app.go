@@ -56,7 +56,7 @@ func run() error {
 	q := sqlc.New(pool)
 	oc := owners.New(cfg.OwnersURL, log)
 	e := newServer(cfg, log, pool, tg, dc, oc, box)
-	out := service.NewOutbound(q, tg, dc, rabbit, log, service.PollRetry)
+	out := service.NewOutbound(q, tg, dc, fc, rabbit, log, service.PollRetry)
 	remove := service.NewChannel(q, tg, dc, oc, box).Delete
 	pollers := service.NewPollers(q, tg, box, service.NewInbound(q, dc, tg, fc, log).Handle, out, oc, remove, lockConn(pool), log,
 		service.PollInterval, service.PollRetry, cfg.ChannelWorkers)
