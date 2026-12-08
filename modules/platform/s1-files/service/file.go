@@ -12,6 +12,7 @@ import (
 
 	dialogsapi "s1_dialogs_api/models"
 	filesapi "s1_files_api/models"
+	ownersapi "s1_owners_api/models"
 	"system1/platform/internal/apperr"
 	"system1/platform/s1-files/storage"
 	"system1/platform/s1-files/store/sqlc"
@@ -23,6 +24,11 @@ const cleanupTimeout = 10 * time.Second
 // Dialogs — сервис диалогов, через него service узнаёт, что диалог есть в сервисе.
 type Dialogs interface {
 	GetDialog(ctx context.Context, id, serviceID uuid.UUID) (dialogsapi.DialogDto, error)
+}
+
+// Owners — сервис владельцев, через него service узнаёт, что сервис существует.
+type Owners interface {
+	GetService(ctx context.Context, id uuid.UUID) (ownersapi.ServiceDto, error)
 }
 
 // Storage — хранилище содержимого файлов.
@@ -43,11 +49,12 @@ type File struct {
 	limiter       *Limiter
 	streamTimeout time.Duration
 	dialogs       Dialogs
+	owners        Owners
 	source        Source
 }
 
-func NewFile(q sqlc.Querier, storage Storage, limiter *Limiter, streamTimeout time.Duration, dialogs Dialogs, source Source) *File {
-	return &File{q: q, storage: storage, limiter: limiter, streamTimeout: streamTimeout, dialogs: dialogs, source: source}
+func NewFile(q sqlc.Querier, storage Storage, limiter *Limiter, streamTimeout time.Duration, dialogs Dialogs, owners Owners, source Source) *File {
+	return &File{q: q, storage: storage, limiter: limiter, streamTimeout: streamTimeout, dialogs: dialogs, owners: owners, source: source}
 }
 
 // fileMeta — данные нового файла из запроса.
@@ -94,6 +101,35 @@ func (s *File) checkDialog(ctx context.Context, dialogID, serviceID uuid.UUID) e
 	}
 	if err != nil {
 		return fmt.Errorf("get dialog: %w", err)
+	}
+	return nil
+}
+
+// ImportService скачивает общий файл сервиса по ссылке и сохраняет его.
+func (s *File) ImportService(ctx context.Context, serviceID uuid.UUID, req filesapi.ImportServiceFileRequest) (filesapi.FileDto, error) {
+	if err := s.checkService(ctx, serviceID); err != nil {
+		return filesapi.FileDto{}, err
+	}
+	m := fileMeta{serviceID: serviceID, kind: req.Kind, mimeType: req.MimeType, name: req.Name}
+	return s.importFrom(ctx, m, req.Source)
+}
+
+// UploadService сохраняет общий файл сервиса из тела запроса.
+func (s *File) UploadService(ctx context.Context, serviceID uuid.UUID, up Upload) (filesapi.FileDto, error) {
+	if err := s.checkService(ctx, serviceID); err != nil {
+		return filesapi.FileDto{}, err
+	}
+	m := fileMeta{serviceID: serviceID, kind: up.Kind, mimeType: up.MimeType, name: up.Name}
+	return s.upload(ctx, m, up)
+}
+
+func (s *File) checkService(ctx context.Context, serviceID uuid.UUID) error {
+	_, err := s.owners.GetService(ctx, serviceID)
+	if ae, ok := apperr.As(err); ok && ae.Kind == apperr.KindNotFound {
+		return apperr.Unprocessable("service not found")
+	}
+	if err != nil {
+		return fmt.Errorf("get service: %w", err)
 	}
 	return nil
 }

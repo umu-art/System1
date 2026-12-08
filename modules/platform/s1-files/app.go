@@ -13,6 +13,7 @@ import (
 	"system1/platform/internal/logx"
 	"system1/platform/internal/pg"
 	"system1/platform/s1-files/dialogs"
+	"system1/platform/s1-files/owners"
 	"system1/platform/s1-files/storage"
 )
 
@@ -45,7 +46,7 @@ func run() error {
 		SecretKey: cfg.S3SecretKey,
 	})
 
-	e := newServer(cfg, log, pool, store, dialogs.New(cfg.DialogsURL, log))
+	e := newServer(cfg, log, pool, store, dialogs.New(cfg.DialogsURL, log), owners.New(cfg.OwnersURL, log))
 	log.Info("service started", "server.port", cfg.Port)
 	if err := httpx.Serve(ctx, e, cfg.Port); err != nil {
 		return err

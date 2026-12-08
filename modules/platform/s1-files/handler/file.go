@@ -35,13 +35,7 @@ func (h *File) ImportFile(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := checkSource(req.Source); err != nil {
-		return err
-	}
-	if err := checkKind(req.Kind); err != nil {
-		return err
-	}
-	if err := checkMeta(req.MimeType, req.Name); err != nil {
+	if err := checkImport(req.Source, req.Kind, req.MimeType, req.Name); err != nil {
 		return err
 	}
 	dto, err := h.svc.Import(c.Request().Context(), serviceID, dialogID, req)

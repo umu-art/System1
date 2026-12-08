@@ -10,8 +10,10 @@ import (
 	"system1/platform/s1-files/store/sqlc"
 )
 
-func registerRoutes(e *echo.Echo, cfg Config, pool *pgxpool.Pool, storage service.Storage, dialogs service.Dialogs, source service.Source) {
+func registerRoutes(e *echo.Echo, cfg Config, pool *pgxpool.Pool, storage service.Storage, dialogs service.Dialogs, owners service.Owners, source service.Source) {
 	q := sqlc.New(pool)
 	limiter := service.NewLimiter(cfg.MaxUploads, cfg.UploadQueueTimeout)
-	filesroutes.RouteFileAPI(e, handler.NewFile(service.NewFile(q, storage, limiter, cfg.StreamTimeout, dialogs, source)))
+	files := service.NewFile(q, storage, limiter, cfg.StreamTimeout, dialogs, owners, source)
+	filesroutes.RouteFileAPI(e, handler.NewFile(files))
+	filesroutes.RouteServiceFileAPI(e, handler.NewServiceFile(files))
 }

@@ -28,6 +28,17 @@ func parseUUID(name, value string) (uuid.UUID, error) {
 	return id, nil
 }
 
+// checkImport проверяет поля запроса на импорт файла по ссылке.
+func checkImport(src filesapi.FileSource, kind filesapi.FileKind, mimeType, name string) error {
+	if err := checkSource(src); err != nil {
+		return err
+	}
+	if err := checkKind(kind); err != nil {
+		return err
+	}
+	return checkMeta(mimeType, name)
+}
+
 func checkKind(kind filesapi.FileKind) error {
 	switch kind {
 	case filesapi.FILEKIND_PHOTO, filesapi.FILEKIND_VIDEO, filesapi.FILEKIND_AUDIO, filesapi.FILEKIND_DOCUMENT:

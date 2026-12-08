@@ -22,12 +22,12 @@ const (
 )
 
 // newServer собирает Echo со всеми маршрутами сервиса, но не запускает его.
-func newServer(cfg Config, log *slog.Logger, pool *pgxpool.Pool, store *storage.Client, dialogs service.Dialogs) *echo.Echo {
+func newServer(cfg Config, log *slog.Logger, pool *pgxpool.Pool, store *storage.Client, dialogs service.Dialogs, owners service.Owners) *echo.Echo {
 	e := httpx.New(log,
 		httpx.WithoutTimeout(fileImportPath, fileUploadPath, fileContentPath, serviceFileImportPath, serviceFileUploadPath),
 		httpx.WithoutBodyLimit(fileUploadPath, serviceFileUploadPath),
 	)
 	httpx.Health(e, serviceName, cfg.Env, pool.Ping, store.Ping)
-	registerRoutes(e, cfg, pool, store, dialogs, source.New(log))
+	registerRoutes(e, cfg, pool, store, dialogs, owners, source.New(log))
 	return e
 }

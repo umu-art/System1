@@ -15,6 +15,7 @@ import (
 
 	dialogsapi "s1_dialogs_api/models"
 	filesroutes "s1_files_api/handlers"
+	ownersapi "s1_owners_api/models"
 	"system1/platform/internal/apperr"
 	"system1/platform/internal/httpx"
 	"system1/platform/s1-files/handler"
@@ -119,10 +120,23 @@ func (f *fakeDialogs) GetDialog(_ context.Context, id, serviceID uuid.UUID) (dia
 	return dialogsapi.DialogDto{Id: id.String(), ServiceId: serviceID.String()}, nil
 }
 
+// fakeOwners знает сервисы из services.
+type fakeOwners struct {
+	services map[uuid.UUID]bool
+}
+
+func (f *fakeOwners) GetService(_ context.Context, id uuid.UUID) (ownersapi.ServiceDto, error) {
+	if !f.services[id] {
+		return ownersapi.ServiceDto{}, apperr.NotFound("service not found")
+	}
+	return ownersapi.ServiceDto{Id: id.String()}, nil
+}
+
 type deps struct {
 	q       *fakeQueries
 	storage *fakeStorage
 	dialogs *fakeDialogs
+	owners  *fakeOwners
 	limiter *service.Limiter
 }
 
@@ -131,6 +145,7 @@ func newDeps() *deps {
 		q:       &fakeQueries{files: map[uuid.UUID]sqlc.FilesFile{}},
 		storage: &fakeStorage{objects: map[string][]byte{}, types: map[string]string{}},
 		dialogs: &fakeDialogs{dialogs: map[uuid.UUID]uuid.UUID{}},
+		owners:  &fakeOwners{services: map[uuid.UUID]bool{}},
 		limiter: service.NewLimiter(1, 50*time.Millisecond),
 	}
 }
@@ -142,11 +157,20 @@ func (d *deps) withDialog() (serviceID, dialogID uuid.UUID) {
 	return serviceID, dialogID
 }
 
+// withService задаёт существующий сервис и возвращает его id.
+func (d *deps) withService() uuid.UUID {
+	id := uuid.New()
+	d.owners.services[id] = true
+	return id
+}
+
 // server собирает Echo со всеми маршрутами files поверх фейков.
 func (d *deps) server() *echo.Echo {
 	log := slog.New(slog.DiscardHandler)
 	e := httpx.New(log)
-	filesroutes.RouteFileAPI(e, handler.NewFile(service.NewFile(d.q, d.storage, d.limiter, streamTimeout, d.dialogs, source.New(log))))
+	files := service.NewFile(d.q, d.storage, d.limiter, streamTimeout, d.dialogs, d.owners, source.New(log))
+	filesroutes.RouteFileAPI(e, handler.NewFile(files))
+	filesroutes.RouteServiceFileAPI(e, handler.NewServiceFile(files))
 	return e
 }
 
