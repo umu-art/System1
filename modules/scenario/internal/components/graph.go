@@ -213,6 +213,11 @@ func expand(out Graph, id string, b Block, depth int, validate func(string, Bloc
 					return fmt.Errorf("%s: connect nested port %s to a block or return port", n.ID, port)
 				}
 			}
+		case n.Type == "http" || n.Type == "poll_http":
+			on, _ := n.Metadata["on"].(map[string]any)
+			if next, _ := on["success"].(string); next == "" {
+				return fmt.Errorf("%s: connect on.success to a block or return port", n.ID)
+			}
 		case n.Type != "condition" && n.Type != "wait_payment" && n.Type != "handoff_support":
 			if next, _ := n.Metadata["next"].(string); next == "" {
 				return fmt.Errorf("%s: connect next to a block or return port", n.ID)

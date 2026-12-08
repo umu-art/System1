@@ -25,7 +25,7 @@ type handler struct {
 }
 
 func NewServer(db *pgxpool.Pool, messaging *Messaging) *echo.Echo {
-	e := workflowhttp.NewServer(db, `SELECT r.current_block_id, r.status, r.variables, r.state,
+	e := workflowhttp.NewServer(db, `SELECT r.current_block_id, r.status, r.variables, r.state, r.next_http_poll_at,
 		r.dialog_id, r.client_id, s.owner_id, s.removed, w.service_id, b.workflow_id, b.id, b.type, b.metadata,
 		i.id, i.run_id, o.run_id, o.sequence, o.text, o.next_attempt
 		FROM workflow.runs r
@@ -125,7 +125,6 @@ func (h *handler) start(ctx context.Context, runID, workflowID, entry string, re
 
 	current := newRun(runID, workflowID, entry, snapshot)
 	current.Recipient = recipient
-	current.advance("")
 	err = pgx.BeginFunc(ctx, h.db, func(tx pgx.Tx) error {
 		ownerID := workflowhttp.TemporaryUserID(ctx)
 		inserted, err := insertRun(ctx, tx, current, serviceID, &ownerID)
@@ -134,8 +133,11 @@ func (h *handler) start(ctx context.Context, runID, workflowID, entry string, re
 		}
 		if !inserted {
 			current, err = loadRun(ctx, tx, runID, false)
+			return err
 		}
-		return err
+		// Claim the run ID in this transaction before executing outbound requests.
+		current.advance(ctx, "")
+		return saveProgress(ctx, tx, current, 0, &ownerID)
 	})
 	return current, err
 }
@@ -143,13 +145,13 @@ func (h *handler) start(ctx context.Context, runID, workflowID, entry string, re
 func insertRun(ctx context.Context, tx pgx.Tx, current *run, serviceID string, ownerID *string) (bool, error) {
 	tag, err := tx.Exec(ctx, `
 		INSERT INTO workflow.runs (id, workflow_id, entry_block_id, service_id, snapshot,
-			current_block_id, status, variables, state, dialog_id, client_id)
-		SELECT $1, $2, $3, s.id, $5, NULLIF($6, ''), $7, $8, $9, NULLIF($11, '')::uuid, NULLIF($12, '')::uuid
+			current_block_id, status, variables, state, dialog_id, client_id, next_http_poll_at)
+		SELECT $1, $2, $3, s.id, $5, NULLIF($6, ''), $7, $8, $9, NULLIF($11, '')::uuid, NULLIF($12, '')::uuid, $13
 		FROM owners.services s WHERE s.id = $4 AND ($10::uuid IS NULL OR s.owner_id = $10) AND NOT s.removed
 		ON CONFLICT (id) DO NOTHING`,
 		current.ID, current.WorkflowID, current.EntryBlock, serviceID, current.Graph,
 		current.BlockID, current.Status, current.Variables, current.Data, ownerID,
-		current.Recipient.DialogID, current.Recipient.ClientID)
+		current.Recipient.DialogID, current.Recipient.ClientID, current.NextHTTPPollAt)
 	if err != nil || tag.RowsAffected() == 0 {
 		return false, err
 	}
@@ -252,7 +254,7 @@ func (h *handler) AcceptWorkflowRunEvent(c echo.Context) error {
 			return err
 		}
 		sent := len(current.Data.Messages)
-		if err := current.acceptAt(waitKey, body); err != nil {
+		if err := current.acceptAt(ctx, waitKey, body); err != nil {
 			return echo.NewHTTPError(http.StatusConflict, err.Error())
 		}
 		ownerID := workflowhttp.TemporaryUserID(ctx)
@@ -270,7 +272,7 @@ type rowQuerier interface {
 
 const runColumns = `r.id::text, r.workflow_id::text, r.entry_block_id, r.snapshot,
 	COALESCE(r.current_block_id, ''), r.status, r.variables, r.state,
-	COALESCE(r.dialog_id::text, ''), COALESCE(r.client_id::text, ''), COALESCE(r.updated, r.created)`
+	COALESCE(r.dialog_id::text, ''), COALESCE(r.client_id::text, ''), COALESCE(r.updated, r.created), r.next_http_poll_at`
 
 func loadRun(ctx context.Context, db rowQuerier, id string, lock bool) (*run, error) {
 	query := `SELECT ` + runColumns + `
@@ -291,7 +293,7 @@ func scanRun(row pgx.Row) (*run, error) {
 	var opened time.Time
 	err := row.Scan(&current.ID, &current.WorkflowID, &current.EntryBlock, &current.Graph,
 		&current.BlockID, &current.Status, &current.Variables, &current.Data,
-		&current.Recipient.DialogID, &current.Recipient.ClientID, &opened)
+		&current.Recipient.DialogID, &current.Recipient.ClientID, &opened, &current.NextHTTPPollAt)
 	if err != nil {
 		return nil, err
 	}
@@ -308,11 +310,11 @@ func scanRun(row pgx.Row) (*run, error) {
 func saveProgress(ctx context.Context, tx pgx.Tx, current *run, sent int, ownerID *string) error {
 	tag, err := tx.Exec(ctx, `
 		UPDATE workflow.runs r
-		SET current_block_id = NULLIF($2, ''), status = $3, variables = $4, state = $5, updated = now()
+		SET current_block_id = NULLIF($2, ''), status = $3, variables = $4, state = $5, next_http_poll_at = $7, updated = now()
 		FROM owners.services s
 		WHERE r.id = $1 AND s.id = r.service_id AND NOT s.removed
 		  AND ($6::uuid IS NULL OR s.owner_id = $6)`,
-		current.ID, current.BlockID, current.Status, current.Variables, current.Data, ownerID)
+		current.ID, current.BlockID, current.Status, current.Variables, current.Data, ownerID, current.NextHTTPPollAt)
 	if err != nil {
 		return err
 	}

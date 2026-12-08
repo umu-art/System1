@@ -212,7 +212,7 @@ components:
           format: uuid
         status:
           type: string
-          description: waiting_message, waiting_payment, completed или failed.
+          description: waiting_message, waiting_payment, waiting_http, completed или failed.
         blockId:
           type: string
           description: ID текущего блока ожидания или блока, завершившегося ошибкой.

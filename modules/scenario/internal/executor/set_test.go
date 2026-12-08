@@ -1,6 +1,7 @@
 package executor
 
 import (
+	"context"
 	"encoding/json"
 	"reflect"
 	"testing"
@@ -41,7 +42,7 @@ func TestAtomicSetCEL(t *testing.T) {
 
 func TestSupportStubFailsWithoutHandler(t *testing.T) {
 	r := newRun("run", "wf", "transfer", graph{"transfer": {Type: "handoff_support", Metadata: json.RawMessage(`{}`)}})
-	r.advance("")
+	r.advance(context.Background(), "")
 	if r.Status != failed || r.Data.Error == "" {
 		t.Fatalf("stub reported success: %+v", r)
 	}

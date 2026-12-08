@@ -1,6 +1,7 @@
 package executor
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 const (
 	waitingMessage = "waiting_message"
 	waitingPayment = "waiting_payment"
+	waitingHTTP    = "waiting_http"
 	completed      = "completed"
 	failed         = "failed"
 )
@@ -30,15 +32,16 @@ type participant struct {
 }
 
 type run struct {
-	ID         string
-	WorkflowID string
-	EntryBlock string
-	BlockID    string
-	Status     string
-	Variables  runVariables
-	Graph      graph
-	Recipient  participant
-	Data       runState
+	ID             string
+	WorkflowID     string
+	EntryBlock     string
+	BlockID        string
+	Status         string
+	Variables      runVariables
+	Graph          graph
+	Recipient      participant
+	Data           runState
+	NextHTTPPollAt *time.Time
 }
 
 type runVariables struct {
@@ -55,6 +58,7 @@ type waitRegistration struct {
 }
 
 type runState struct {
+	HTTPPoll  *httpPollState                            `json:"httpPoll,omitempty"`
 	Frames    map[string]components.Frame               `json:"frames,omitempty"`
 	Waits     map[string]waitRegistration               `json:"waits,omitempty"`
 	Error     string                                    `json:"error,omitempty"`
@@ -116,7 +120,11 @@ type storedMessage struct {
 	DialogsStatus string          `json:"dialogsStatus,omitempty"`
 }
 
-func (r *run) advance(eventText string) {
+// Limit how long one continuous run segment spends before issuing more outbound requests.
+const inlineHTTPBudget = 20 * time.Second
+
+func (r *run) advance(ctx context.Context, eventText string) {
+	var httpCtx context.Context
 	if r.Status == failed {
 		return
 	}
@@ -139,13 +147,25 @@ func (r *run) advance(eventText string) {
 
 		r.Data.Steps++
 		r.Status = ""
-		next, err := r.execute(id, current.Type, params, eventText)
+		stepCtx := ctx
+		if current.Type == "http" {
+			if httpCtx == nil {
+				var cancel context.CancelFunc
+				httpCtx, cancel = context.WithTimeout(ctx, inlineHTTPBudget)
+				defer cancel()
+			}
+			stepCtx = httpCtx
+		}
+		next, err := r.execute(stepCtx, id, current.Type, params, eventText)
 		if err != nil {
 			if params.OnError == "" {
 				r.fail(err)
 				return
 			}
 			next = params.OnError
+		}
+		if r.Status == waitingHTTP {
+			return
 		}
 		if r.Status != "" {
 			r.registerWait(id, params, time.Now().UTC())
@@ -199,7 +219,7 @@ func (r *run) finishBranch() {
 	r.Data.Waits = nil
 }
 
-func (r *run) execute(id, kind string, p parameters, eventText string) (string, error) {
+func (r *run) execute(ctx context.Context, id, kind string, p parameters, eventText string) (string, error) {
 	next := p.Next
 	switch kind {
 	case "command":
@@ -235,6 +255,10 @@ func (r *run) execute(id, kind string, p parameters, eventText string) (string, 
 		err := errors.New("Передача в поддержку ещё не подключена")
 		r.Data.Results[id] = map[string]any{"error": err.Error(), "code": "handoff_unavailable"}
 		return "", err
+	case "poll_http":
+		return "", r.beginHTTPPoll(id, eventText)
+	case "http":
+		return r.executeHTTP(ctx, id, eventText)
 	case "condition":
 		return r.choose(p, eventText)
 	case "set_value", "add_value":
@@ -260,7 +284,7 @@ func (r *run) addMessage(message storedMessage) {
 	r.Data.Messages = append(r.Data.Messages, message)
 }
 
-func (r *run) acceptAt(key string, event models.WorkflowRunEventRequest) error {
+func (r *run) acceptAt(ctx context.Context, key string, event models.WorkflowRunEventRequest) error {
 	wait, exists := r.Data.Waits[key]
 	if !exists {
 		return errors.New("Run is not waiting for this event")
@@ -299,12 +323,13 @@ func (r *run) acceptAt(key string, event models.WorkflowRunEventRequest) error {
 	}
 	r.Data.PaymentID = ""
 	r.Data.Events[event.EventId] = event
-	r.advance(event.Text)
+	r.advance(ctx, event.Text)
 	return nil
 }
 
 func (r *run) fail(err error) {
 	r.Status = failed
+	r.NextHTTPPollAt, r.Data.HTTPPoll = nil, nil
 	r.Data.PaymentID = ""
 	r.Data.Waits = nil
 	r.Data.Error = err.Error()

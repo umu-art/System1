@@ -38,6 +38,7 @@ func start() error {
 		}
 		group.Go(func() error { return messaging.Run(ctx) })
 	}
+	group.Go(func() error { return executor.RunHTTPPoller(ctx, db) })
 	server := executor.NewServer(db, messaging)
 	group.Go(func() error { return workflowhttp.ServeContext(ctx, server) })
 	return group.Wait()
