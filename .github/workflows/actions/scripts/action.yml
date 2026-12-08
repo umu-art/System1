@@ -58,7 +58,9 @@ runs:
       if: inputs.script == 'node'
       shell: bash
       working-directory: ${{ inputs.module }}
-      run: npm ci
+      run: |
+        npm --prefix "$GITHUB_WORKSPACE/api/build/ts-s1-ui-api" install
+        npm ci
 
     - name: Test (Node)
       if: inputs.script == 'node'
