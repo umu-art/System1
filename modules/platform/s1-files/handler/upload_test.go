@@ -62,7 +62,7 @@ func TestUploadFileErrors(t *testing.T) {
 		{"no kind", http.StatusBadRequest, func(_ *testing.T, _ *deps, q url.Values) { q.Del("kind") }},
 		{"bad service id", http.StatusBadRequest, func(_ *testing.T, _ *deps, q url.Values) { q.Set("serviceId", "x") }},
 		{"queue full", http.StatusServiceUnavailable, func(t *testing.T, d *deps, _ url.Values) {
-			_, release, err := d.limiter.Acquire(t.Context())
+			release, err := d.limiter.Acquire(t.Context())
 			require.NoError(t, err)
 			t.Cleanup(release)
 		}},
@@ -102,7 +102,7 @@ func TestUploadFileStalledClientReleasesSlot(t *testing.T) {
 
 	require.Less(t, time.Since(start), 5*streamTimeout)
 	require.Nil(t, d.q.newFile)
-	_, release, err := d.limiter.Acquire(t.Context())
+	release, err := d.limiter.Acquire(t.Context())
 	require.NoError(t, err)
 	release()
 }

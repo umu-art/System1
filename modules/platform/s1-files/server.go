@@ -28,7 +28,6 @@ func newServer(cfg Config, log *slog.Logger, pool *pgxpool.Pool, store *storage.
 		httpx.WithoutBodyLimit(fileUploadPath, serviceFileUploadPath),
 	)
 	httpx.Health(e, serviceName, cfg.Env, pool.Ping, store.Ping)
-	limiter := service.NewLimiter(cfg.MaxUploads, cfg.UploadQueueTimeout, cfg.StreamTimeout)
-	registerRoutes(e, pool, store, limiter, dialogs, source.New(log))
+	registerRoutes(e, cfg, pool, store, dialogs, source.New(log))
 	return e
 }

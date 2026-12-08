@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v4"
 
 	dialogsapi "s1_dialogs_api/models"
@@ -27,11 +28,12 @@ var created = time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
 // streamTimeout — STREAM_TIMEOUT в тестах.
 const streamTimeout = 300 * time.Millisecond
 
-// fakeQueries подменяет базу: запоминает новые файлы, err возвращает каждый запрос.
+// fakeQueries подменяет базу: хранит файлы в памяти, err возвращает каждый запрос.
 type fakeQueries struct {
 	sqlc.Querier
 	err     error
 	newFile *sqlc.InsertFileParams
+	files   map[uuid.UUID]sqlc.FilesFile
 }
 
 func (f *fakeQueries) InsertFile(_ context.Context, arg sqlc.InsertFileParams) (sqlc.FilesFile, error) {
@@ -39,10 +41,36 @@ func (f *fakeQueries) InsertFile(_ context.Context, arg sqlc.InsertFileParams) (
 		return sqlc.FilesFile{}, f.err
 	}
 	f.newFile = &arg
-	return sqlc.FilesFile{
+	row := sqlc.FilesFile{
 		ID: arg.ID, Created: created, Name: arg.Name, ServiceID: arg.ServiceID, DialogID: arg.DialogID,
 		Kind: arg.Kind, MimeType: arg.MimeType, Size: arg.Size,
-	}, nil
+	}
+	f.files[row.ID] = row
+	return row, nil
+}
+
+func (f *fakeQueries) GetFile(_ context.Context, arg sqlc.GetFileParams) (sqlc.FilesFile, error) {
+	if f.err != nil {
+		return sqlc.FilesFile{}, f.err
+	}
+	row, ok := f.files[arg.ID]
+	if !ok || row.ServiceID != arg.ServiceID || row.Removed {
+		return sqlc.FilesFile{}, pgx.ErrNoRows
+	}
+	return row, nil
+}
+
+func (f *fakeQueries) RemoveFile(_ context.Context, arg sqlc.RemoveFileParams) (int64, error) {
+	if f.err != nil {
+		return 0, f.err
+	}
+	row, ok := f.files[arg.ID]
+	if !ok || row.ServiceID != arg.ServiceID || row.Removed {
+		return 0, nil
+	}
+	row.Removed = true
+	f.files[arg.ID] = row
+	return 1, nil
 }
 
 // fakeStorage хранит объекты в памяти.
@@ -59,6 +87,14 @@ func (f *fakeStorage) Put(_ context.Context, key string, body io.Reader, content
 	}
 	f.objects[key], f.types[key] = b, contentType
 	return int64(len(b)), nil
+}
+
+func (f *fakeStorage) Get(_ context.Context, key string) (io.ReadCloser, error) {
+	b, ok := f.objects[key]
+	if !ok {
+		return nil, errors.New("get object: no such key")
+	}
+	return io.NopCloser(bytes.NewReader(b)), nil
 }
 
 func (f *fakeStorage) Delete(_ context.Context, key string) error {
@@ -92,10 +128,10 @@ type deps struct {
 
 func newDeps() *deps {
 	return &deps{
-		q:       &fakeQueries{},
+		q:       &fakeQueries{files: map[uuid.UUID]sqlc.FilesFile{}},
 		storage: &fakeStorage{objects: map[string][]byte{}, types: map[string]string{}},
 		dialogs: &fakeDialogs{dialogs: map[uuid.UUID]uuid.UUID{}},
-		limiter: service.NewLimiter(1, 50*time.Millisecond, streamTimeout),
+		limiter: service.NewLimiter(1, 50*time.Millisecond),
 	}
 }
 
@@ -110,7 +146,7 @@ func (d *deps) withDialog() (serviceID, dialogID uuid.UUID) {
 func (d *deps) server() *echo.Echo {
 	log := slog.New(slog.DiscardHandler)
 	e := httpx.New(log)
-	filesroutes.RouteFileAPI(e, handler.NewFile(service.NewFile(d.q, d.storage, d.limiter, d.dialogs, source.New(log))))
+	filesroutes.RouteFileAPI(e, handler.NewFile(service.NewFile(d.q, d.storage, d.limiter, streamTimeout, d.dialogs, source.New(log))))
 	return e
 }
 

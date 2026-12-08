@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	dialogsapi "s1_dialogs_api/models"
 	filesapi "s1_files_api/models"
@@ -27,6 +28,7 @@ type Dialogs interface {
 // Storage — хранилище содержимого файлов.
 type Storage interface {
 	Put(ctx context.Context, key string, body io.Reader, contentType string) (int64, error)
+	Get(ctx context.Context, key string) (io.ReadCloser, error)
 	Delete(ctx context.Context, key string) error
 }
 
@@ -36,15 +38,16 @@ type Source interface {
 }
 
 type File struct {
-	q       sqlc.Querier
-	storage Storage
-	limiter *Limiter
-	dialogs Dialogs
-	source  Source
+	q             sqlc.Querier
+	storage       Storage
+	limiter       *Limiter
+	streamTimeout time.Duration
+	dialogs       Dialogs
+	source        Source
 }
 
-func NewFile(q sqlc.Querier, storage Storage, limiter *Limiter, dialogs Dialogs, source Source) *File {
-	return &File{q: q, storage: storage, limiter: limiter, dialogs: dialogs, source: source}
+func NewFile(q sqlc.Querier, storage Storage, limiter *Limiter, streamTimeout time.Duration, dialogs Dialogs, source Source) *File {
+	return &File{q: q, storage: storage, limiter: limiter, streamTimeout: streamTimeout, dialogs: dialogs, source: source}
 }
 
 // fileMeta — данные нового файла из запроса.
@@ -97,11 +100,13 @@ func (s *File) checkDialog(ctx context.Context, dialogID, serviceID uuid.UUID) e
 
 // importFrom скачивает файл из src в S3 и сохраняет запись о нём, ошибка чтения источника даёт 502.
 func (s *File) importFrom(ctx context.Context, m fileMeta, src filesapi.FileSource) (filesapi.FileDto, error) {
-	streamCtx, release, err := s.limiter.Acquire(ctx)
+	release, err := s.limiter.Acquire(ctx)
 	if err != nil {
 		return filesapi.FileDto{}, err
 	}
 	defer release()
+	streamCtx, cancel := context.WithTimeout(ctx, s.streamTimeout)
+	defer cancel()
 
 	body, sourceType, err := s.source.Open(streamCtx, src.Url, src.Headers)
 	if err != nil {
@@ -122,14 +127,15 @@ func (s *File) importFrom(ctx context.Context, m fileMeta, src filesapi.FileSour
 
 // upload пишет тело запроса в S3 и сохраняет запись о файле.
 func (s *File) upload(ctx context.Context, m fileMeta, up Upload) (filesapi.FileDto, error) {
-	streamCtx, release, err := s.limiter.Acquire(ctx)
+	release, err := s.limiter.Acquire(ctx)
 	if err != nil {
 		return filesapi.FileDto{}, err
 	}
 	defer release()
-	if deadline, ok := streamCtx.Deadline(); ok {
-		up.SetReadDeadline(deadline)
-	}
+	streamCtx, cancel := context.WithTimeout(ctx, s.streamTimeout)
+	defer cancel()
+	deadline, _ := streamCtx.Deadline()
+	up.SetReadDeadline(deadline)
 	return s.save(ctx, streamCtx, m, up.Body)
 }
 
@@ -156,6 +162,66 @@ func (s *File) save(ctx, streamCtx context.Context, m fileMeta, body io.Reader) 
 		return filesapi.FileDto{}, errors.Join(fmt.Errorf("insert file: %w", err), s.storage.Delete(cleanupCtx, key))
 	}
 	return fileDto(row), nil
+}
+
+// Get возвращает неудалённый файл сервиса.
+func (s *File) Get(ctx context.Context, id, serviceID uuid.UUID) (filesapi.FileDto, error) {
+	row, err := s.get(ctx, id, serviceID)
+	if err != nil {
+		return filesapi.FileDto{}, err
+	}
+	return fileDto(row), nil
+}
+
+// Content открывает содержимое файла на STREAM_TIMEOUT, setWriteDeadline ограничивает тем же сроком отправку клиенту, тело закрывает вызывающий.
+func (s *File) Content(ctx context.Context, id, serviceID uuid.UUID, setWriteDeadline func(time.Time)) (filesapi.FileDto, io.ReadCloser, error) {
+	row, err := s.get(ctx, id, serviceID)
+	if err != nil {
+		return filesapi.FileDto{}, nil, err
+	}
+	streamCtx, cancel := context.WithTimeout(ctx, s.streamTimeout)
+	body, err := s.storage.Get(streamCtx, storage.Key(row.ServiceID, row.DialogID, row.ID))
+	if err != nil {
+		cancel()
+		return filesapi.FileDto{}, nil, fmt.Errorf("get content: %w", err)
+	}
+	deadline, _ := streamCtx.Deadline()
+	setWriteDeadline(deadline)
+	return fileDto(row), cancelOnClose{ReadCloser: body, cancel: cancel}, nil
+}
+
+// Delete помечает файл удалённым, содержимое в S3 остаётся.
+func (s *File) Delete(ctx context.Context, id, serviceID uuid.UUID) error {
+	n, err := s.q.RemoveFile(ctx, sqlc.RemoveFileParams{ID: id, ServiceID: serviceID})
+	if err != nil {
+		return fmt.Errorf("remove file: %w", err)
+	}
+	if n == 0 {
+		return apperr.NotFound("file not found")
+	}
+	return nil
+}
+
+func (s *File) get(ctx context.Context, id, serviceID uuid.UUID) (sqlc.FilesFile, error) {
+	row, err := s.q.GetFile(ctx, sqlc.GetFileParams{ID: id, ServiceID: serviceID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return sqlc.FilesFile{}, apperr.NotFound("file not found")
+	}
+	if err != nil {
+		return sqlc.FilesFile{}, fmt.Errorf("get file: %w", err)
+	}
+	return row, nil
+}
+
+// cancelOnClose отменяет контекст скачивания, когда тело закрыто.
+type cancelOnClose struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (c cancelOnClose) Close() error {
+	defer c.cancel()
+	return c.ReadCloser.Close()
 }
 
 // readTracker запоминает ошибку чтения, чтобы отличить сбой источника от сбоя S3.
