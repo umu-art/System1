@@ -249,7 +249,12 @@ func (s *Message) publish(ctx context.Context, msg sqlc.DialogsMessage) {
 	switch {
 	case deref(msg.DeliveryStatus) == string(dialogsapi.MESSAGEDELIVERYSTATUS_PENDING):
 		queue = mq.QueueOutbound
-		body = mq.OutboundMessage{MessageID: msg.ID.String(), DialogID: msg.DialogID.String(), Text: deref(msg.Text)}
+		body = mq.OutboundMessage{
+			MessageID: msg.ID.String(),
+			DialogID:  msg.DialogID.String(),
+			Text:      deref(msg.Text),
+			FileIDs:   fileIDs(msg.FileIds),
+		}
 	case deref(msg.ProcessingStatus) == string(dialogsapi.MESSAGEPROCESSINGSTATUS_PENDING):
 		queue = mq.QueueInbound
 		body = mq.InboundMessage{MessageID: msg.ID.String()}
@@ -317,10 +322,16 @@ func messageDto(row sqlc.DialogsMessage) dialogsapi.MessageDto {
 	if row.ClientID != nil {
 		dto.ClientId = row.ClientID.String()
 	}
-	for _, id := range row.FileIds {
-		dto.FileIds = append(dto.FileIds, id.String())
-	}
+	dto.FileIds = fileIDs(row.FileIds)
 	return dto
+}
+
+func fileIDs(ids []uuid.UUID) []string {
+	var out []string
+	for _, id := range ids {
+		out = append(out, id.String())
+	}
+	return out
 }
 
 func ptr[T any](v T) *T {

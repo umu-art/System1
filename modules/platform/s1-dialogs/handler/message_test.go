@@ -95,6 +95,20 @@ func TestCreateMessageOutbound(t *testing.T) {
 	}}, d.publisher.msgs)
 }
 
+func TestCreateMessageOutboundFiles(t *testing.T) {
+	d := newDeps()
+	_, dialogID := withDialog(d)
+	fileID := uuid.New()
+
+	code, got := postMessage(t, d, map[string]any{"dialogId": dialogID, "direction": "outbound", "fileIds": []uuid.UUID{fileID}})
+
+	require.Equal(t, http.StatusCreated, code)
+	require.Equal(t, []published{{
+		queue: "s1.dialogs.outbound",
+		body:  `{"messageId":"` + got.Id + `","dialogId":"` + dialogID.String() + `","fileIds":["` + fileID.String() + `"]}`,
+	}}, d.publisher.msgs)
+}
+
 func TestCreateMessageOutboundNotServed(t *testing.T) {
 	for name, set := range map[string]func(d *deps){
 		"клиент заблокирован или тариф не позволяет": func(d *deps) { d.q.unserved = true },
