@@ -3,3 +3,5 @@ resources:
   - gateway.yaml
   - pull-secret.yaml
   - flyway-secret.yaml
+  - authorization-policy.yaml
+  - sidecar.yaml

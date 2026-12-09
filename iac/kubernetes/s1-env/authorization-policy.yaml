@@ -1,0 +1,12 @@
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: deny-external-fetch-internal
+spec:
+  action: DENY
+  rules:
+    - when:
+        - key: request.headers[X-S1-External-Fetch]
+          values:
+            - s1-files
+            - s1-workflow-engine

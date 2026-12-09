@@ -22,6 +22,7 @@ func TestHTTPBlockSendsConfiguredRequestAndBranches(t *testing.T) {
 			if req.Method != "POST" || req.URL.Query().Get("fixed") != "1" ||
 				req.URL.Query().Get("message") != "Привет & мир" ||
 				req.Header.Get("Authorization") != "Bearer demo-token" ||
+				req.Header.Get(externalFetchHeader) != externalFetchValue ||
 				req.Header.Get("Content-Type") != "application/json" || body["text"] != "Привет & мир" {
 				t.Error("request did not match the HTTP block configuration")
 			}
@@ -101,5 +102,24 @@ func TestHTTPBlocksNonPublicAddresses(t *testing.T) {
 		if !isPublicHTTPAddress(netip.MustParseAddr(ip)) {
 			t.Errorf("rejected public address %s", ip)
 		}
+	}
+}
+
+func TestHTTPBlockRejectsExternalFetchHeaderOverride(t *testing.T) {
+	meta := `{
+	  "method": "GET",
+	  "url": "https://example.org/test",
+	  "headers": {"X-S1-External-Fetch": "spoofed"},
+	  "response": {"type": "json"},
+	  "on": {"success": "done", "error": "failed"}
+	}`
+	r := newRun("test", "", "request", graph{"request": {Type: "http", Metadata: json.RawMessage(meta)}})
+	next, err := r.executeHTTP(context.Background(), "request", "")
+	if err != nil || next != "failed" {
+		t.Fatalf("expected error branch, got next=%q err=%v", next, err)
+	}
+	result := r.Data.Results["request"].(map[string]any)
+	if result["error"] != "HTTP block cannot set a transport header" {
+		t.Fatalf("unexpected error: %v", result["error"])
 	}
 }
