@@ -15,6 +15,7 @@ spec:
       labels:
         app: s1-sales
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: s1-sales
           image: ghcr.io/umu-art/s1-sales

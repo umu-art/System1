@@ -15,6 +15,7 @@ spec:
       labels:
         app: s1-files
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: s1-files
           image: ghcr.io/umu-art/s1-files
