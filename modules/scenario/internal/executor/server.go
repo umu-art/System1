@@ -27,7 +27,7 @@ type handler struct {
 }
 
 func NewServer(db *pgxpool.Pool, messaging *Messaging) *echo.Echo {
-	e := workflowhttp.NewServer(db, `SELECT r.current_block_id, r.status, r.variables, r.state, r.next_http_poll_at, q.run_id, q.ready_at,
+	e := workflowhttp.NewServer(db, `SELECT r.current_block_id, r.status, r.variables, r.state, r.next_http_poll_at, q.run_id, q.sequence_number, q.ready_at, q.completed_at,
 		r.dialog_id, r.client_id, s.owner_id, s.removed, w.service_id, b.workflow_id, b.id, b.type, b.metadata,
 		i.id, i.run_id, o.run_id, o.sequence, o.text, o.next_attempt
 		FROM workflow.runs r

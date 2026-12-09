@@ -39,7 +39,7 @@ func TestHTTPRetriesTransientResponseAndReplaysPost(t *testing.T) {
 		"body":{"type":"json","value":{"text":"hello"}},"response":{"type":"json"},
 		"retry":{"max_attempts":2,"delay_ms":0,"allow_non_idempotent":true},"on":{"success":"done"}}`, api.URL)
 	r := newRun("test", "", "request", graph{"request": {Type: "http", Metadata: json.RawMessage(meta)}})
-	target, err := r.executeHTTP(context.Background(), "request", "", false)
+	target, _, err := r.executeHTTP(context.Background(), "request", "", false)
 	if err != nil || target != "done" || calls.Load() != 2 || r.Data.Results["request"].(map[string]any)["attempts"] != 2 {
 		t.Fatalf("target=%q calls=%d outcome=%v err=%v", target, calls.Load(), r.Data.Results, err)
 	}

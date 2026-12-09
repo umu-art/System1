@@ -67,7 +67,7 @@ func TestHTTPBlockSendsConfiguredRequestAndBranches(t *testing.T) {
 			  "on":{"success":"done","error":"failed","timeout":"timed_out"}
 			}`, server.URL+tc.path+"?fixed=1", timeout)
 			r := newRun("test", "", "request", graph{"request": {Type: "http", Metadata: json.RawMessage(meta)}})
-			next, err := r.executeHTTP(context.Background(), "request", "Привет & мир", false)
+			next, _, err := r.executeHTTP(context.Background(), "request", "Привет & мир", false)
 			if err != nil || next != tc.target {
 				t.Fatalf("next=%q err=%v", next, err)
 			}

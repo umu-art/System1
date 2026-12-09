@@ -136,6 +136,12 @@ func TestHTTPCommitsProgressBeforeRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Register the follow-up with an earlier ready_at to verify that readiness cannot invert sequence.
+	exec(`INSERT INTO workflow.http_requests
+		(run_id, sequence_number, block_id, ready_at, event_text, segment_steps)
+		SELECT run_id, sequence_number + 2, 'follow', now() - interval '1 minute', '', 0
+		FROM workflow.http_requests WHERE run_id=$1`, runID)
+
 	unblock := sync.OnceFunc(func() { close(release) })
 	workerDone := make(chan struct{})
 	var worked bool
@@ -206,6 +212,19 @@ func TestHTTPCommitsProgressBeforeRequest(t *testing.T) {
 		t.Fatalf("unexpected continuation: status=%q generating=%q reply=%q %q err=%v", status, generating, replyStatus, replyText, err)
 	}
 
+	var historyCount int
+	var finishedInOrder bool
+	err = db.QueryRow(ctx, `SELECT count(*),
+		coalesce(bool_and(completed_at IS NOT NULL AND started_at IS NOT NULL AND event_text IS NULL AND attempts = 1), false)
+		AND count(*) FILTER (WHERE block_id='http' AND outcome='error' AND http_status=404) = 1
+		AND count(*) FILTER (WHERE block_id='follow' AND outcome='success' AND http_status=200) = 1
+		AND max(sequence_number) FILTER (WHERE block_id='http') < min(sequence_number) FILTER (WHERE block_id='follow')
+		AND max(completed_at) FILTER (WHERE block_id='http') <= min(started_at) FILTER (WHERE block_id='follow')
+		FROM workflow.http_requests WHERE run_id=$1`, runID).Scan(&historyCount, &finishedInOrder)
+	if err != nil || historyCount != 2 || !finishedInOrder {
+		t.Fatalf("history did not retain both requests in order: count=%d in_order=%v err=%v", historyCount, finishedInOrder, err)
+	}
+
 	// Simulate lease expiry after a worker reserved a POST and lost its result.
 	message.Id, message.Text = expiredID, "expired"
 	if err := m.applyMessage(ctx, message, service, expiredEventID); err != nil {
@@ -215,12 +234,20 @@ func TestHTTPCommitsProgressBeforeRequest(t *testing.T) {
 	if err != nil || claimed == nil || request.AlreadyStarted {
 		t.Fatalf("could not reserve new request: claimed=%v request=%+v err=%v", claimed != nil, request, err)
 	}
-	exec("UPDATE workflow.http_requests SET ready_at=now() WHERE run_id=$1", claimed.ID)
+	exec("UPDATE workflow.http_requests SET ready_at=now() WHERE run_id=$1 AND sequence_number=$2", claimed.ID, request.SequenceNumber)
 	if found, err := workOneHTTPRequest(ctx, db); err != nil || !found || requests.Load() != 2 {
 		t.Fatalf("could not recover expired lease without resending: found=%v requests=%d err=%v", found, requests.Load(), err)
 	}
 	err = db.QueryRow(ctx, `SELECT status, state #>> '{messages,1,text}' FROM workflow.runs WHERE id=$1`, claimed.ID).Scan(&status, &replyText)
 	if err != nil || status != completed || replyText != "Результат запроса неизвестен" {
 		t.Fatalf("expired lease took the wrong branch: status=%q reply=%q err=%v", status, replyText, err)
+	}
+	var outcome, requestError string
+	var attempts int
+	err = db.QueryRow(ctx, `SELECT outcome, error_message, attempts FROM workflow.http_requests
+		WHERE run_id=$1 AND sequence_number=$2 AND completed_at IS NOT NULL`, claimed.ID, request.SequenceNumber).
+		Scan(&outcome, &requestError, &attempts)
+	if err != nil || outcome != "error" || requestError != "HTTP attempt was interrupted before its result was saved" || attempts != 0 {
+		t.Fatalf("missing expired request history: outcome=%q error=%q attempts=%d err=%v", outcome, requestError, attempts, err)
 	}
 }

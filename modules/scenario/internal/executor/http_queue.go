@@ -4,20 +4,23 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strconv"
 	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"system1/scenario/internal/workflowhttp"
 )
 
 const (
-	httpRequestWorkers    = 4
 	httpRequestWorkBudget = inlineHTTPBudget + 15*time.Second
 	httpRequestLease      = httpRequestWorkBudget + 10*time.Second
 )
 
 type queuedHTTPRequest struct {
+	SequenceNumber int
 	EventText      string
 	SegmentSteps   int
 	Deadline       *time.Time
@@ -38,15 +41,30 @@ func enqueueRunWork(ctx context.Context, tx pgx.Tx, current *run, sent int) erro
 	if request == nil {
 		return nil
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO workflow.http_requests (run_id, event_text, segment_steps, deadline)
-		VALUES ($1, $2, $3, $4)`, current.ID, request.EventText, request.SegmentSteps, request.Deadline)
-	return err
+	tag, err := tx.Exec(ctx, `INSERT INTO workflow.http_requests AS q
+		(run_id, sequence_number, block_id, event_text, segment_steps, deadline)
+		VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (run_id, sequence_number) DO UPDATE
+		SET event_text = excluded.event_text, segment_steps = excluded.segment_steps, deadline = excluded.deadline
+		WHERE q.block_id = excluded.block_id AND q.started_at IS NULL AND q.completed_at IS NULL`,
+		current.ID, current.Data.Steps, current.BlockID, request.EventText, request.SegmentSteps, request.Deadline)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return errors.New("cannot queue HTTP request with an existing incompatible step")
+	}
+	return nil
 }
 
 // RunHTTPRequests runs queued HTTP steps independently of the poll_http worker.
 func RunHTTPRequests(ctx context.Context, db *pgxpool.Pool) error {
+	count, err := strconv.Atoi(workflowhttp.Env("WORKFLOW_HTTP_REQUEST_WORKERS", "4"))
+	if err != nil || count < 1 {
+		return errors.New("WORKFLOW_HTTP_REQUEST_WORKERS must be a positive integer")
+	}
 	var workers sync.WaitGroup
-	for range httpRequestWorkers {
+	for range count {
 		workers.Go(func() {
 			for ctx.Err() == nil {
 				found, err := workOneHTTPRequest(ctx, db)
@@ -67,18 +85,30 @@ func claimHTTPRequest(ctx context.Context, db *pgxpool.Pool) (*run, queuedHTTPRe
 	var request queuedHTTPRequest
 	// Only the queue row is locked, and the lease commits before any external call.
 	current, err := scanRun(db.QueryRow(ctx, `WITH due AS (
-		SELECT q.run_id, q.started FROM workflow.http_requests q
-		JOIN workflow.runs r ON r.id = q.run_id
-		JOIN owners.services s ON s.id = r.service_id
-		WHERE q.ready_at <= now() AND r.status = 'waiting_http' AND NOT s.removed
-		ORDER BY q.ready_at, q.run_id LIMIT 1 FOR UPDATE OF q SKIP LOCKED
+		SELECT q.run_id, q.sequence_number, q.started_at IS NOT NULL AS already_started
+		FROM workflow.http_requests q
+		WHERE q.completed_at IS NULL AND q.ready_at <= now()
+		  AND q.sequence_number = (
+			SELECT pending.sequence_number FROM workflow.http_requests pending
+			WHERE pending.run_id = q.run_id AND pending.completed_at IS NULL
+			ORDER BY pending.sequence_number LIMIT 1
+		  )
+		  AND (
+			SELECT r.status = 'waiting_http' AND NOT s.removed AND r.current_block_id = q.block_id
+			    AND (r.state->>'steps')::integer = q.sequence_number
+			FROM workflow.runs r JOIN owners.services s ON s.id = r.service_id
+			WHERE r.id = q.run_id
+		  )
+		ORDER BY q.ready_at, q.run_id, q.sequence_number LIMIT 1 FOR UPDATE OF q SKIP LOCKED
 	)
 	UPDATE workflow.http_requests q
-	SET ready_at = clock_timestamp() + $1::integer * interval '1 second', started = true
-	FROM due, workflow.runs r WHERE q.run_id = due.run_id AND r.id = q.run_id
-	RETURNING `+runColumns+`, q.event_text, q.segment_steps, q.deadline, q.ready_at, due.started`,
+	SET ready_at = clock_timestamp() + $1::integer * interval '1 second',
+	    started_at = COALESCE(q.started_at, clock_timestamp())
+	FROM due, workflow.runs r
+	WHERE q.run_id = due.run_id AND q.sequence_number = due.sequence_number AND r.id = q.run_id
+	RETURNING `+runColumns+`, q.sequence_number, q.event_text, q.segment_steps, q.deadline, q.ready_at, due.already_started`,
 		int(httpRequestLease/time.Second)),
-		&request.EventText, &request.SegmentSteps, &request.Deadline, &request.LeaseUntil, &request.AlreadyStarted)
+		&request.SequenceNumber, &request.EventText, &request.SegmentSteps, &request.Deadline, &request.LeaseUntil, &request.AlreadyStarted)
 	return current, request, err
 }
 
@@ -98,20 +128,21 @@ func workOneHTTPRequest(ctx context.Context, db *pgxpool.Pool) (bool, error) {
 		request.Deadline = &deadline
 	}
 	requestCtx, cancelRequest := context.WithDeadline(workCtx, *request.Deadline)
-	next, stepErr := current.executeHTTP(requestCtx, current.BlockID, request.EventText, request.AlreadyStarted)
+	next, outcome, stepErr := current.executeHTTP(requestCtx, current.BlockID, request.EventText, request.AlreadyStarted)
 	cancelRequest()
 	if err := workCtx.Err(); err != nil {
 		return true, err
 	}
-	return true, finishQueuedHTTPRequest(workCtx, db, current, request, next, stepErr)
+	return true, finishQueuedHTTPRequest(workCtx, db, current, request, next, outcome, stepErr)
 }
 
-func finishQueuedHTTPRequest(ctx context.Context, db *pgxpool.Pool, prepared *run, request queuedHTTPRequest, next string, stepErr error) error {
+func finishQueuedHTTPRequest(ctx context.Context, db *pgxpool.Pool, prepared *run, request queuedHTTPRequest, next, outcome string, stepErr error) error {
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		current, err := scanRun(tx.QueryRow(ctx, `SELECT `+runColumns+`
 			FROM workflow.runs r JOIN owners.services s ON s.id = r.service_id
-			WHERE r.id = $1 AND r.current_block_id = $2 AND r.status = 'waiting_http' AND NOT s.removed
-			FOR UPDATE OF r`, prepared.ID, prepared.BlockID))
+			WHERE r.id = $1 AND r.current_block_id = $2 AND (r.state->>'steps')::integer = $3
+			  AND r.status = 'waiting_http' AND NOT s.removed
+			FOR UPDATE OF r`, prepared.ID, prepared.BlockID, request.SequenceNumber))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -119,17 +150,26 @@ func finishQueuedHTTPRequest(ctx context.Context, db *pgxpool.Pool, prepared *ru
 			return err
 		}
 
-		// Dequeue the leased step in the same transaction that saves its result and schedules the next one.
-		tag, err := tx.Exec(ctx, `DELETE FROM workflow.http_requests
-			WHERE run_id = $1 AND ready_at = $2 AND ready_at > clock_timestamp()`, prepared.ID, request.LeaseUntil)
+		result := prepared.Data.Results[prepared.BlockID].(map[string]any)
+		var status *int
+		if value, ok := result["status"].(float64); ok {
+			code := int(value)
+			status = &code
+		}
+		attempts, _ := result["attempts"].(int)
+		message, _ := result["error"].(string)
+		tag, err := tx.Exec(ctx, `UPDATE workflow.http_requests
+			SET completed_at = clock_timestamp(), outcome = $4, http_status = $5, attempts = $6,
+			    error_message = NULLIF($7, ''), event_text = NULL
+			WHERE run_id = $1 AND sequence_number = $2 AND ready_at = $3
+			  AND ready_at > clock_timestamp() AND completed_at IS NULL`,
+			prepared.ID, request.SequenceNumber, request.LeaseUntil, outcome, status, attempts, message)
 		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
 
 		sent := len(current.Data.Messages)
-		if result, exists := prepared.Data.Results[prepared.BlockID]; exists {
-			current.Data.Results[prepared.BlockID] = result
-		}
+		current.Data.Results[prepared.BlockID] = result
 		if stepErr != nil {
 			current.fail(stepErr)
 		} else {

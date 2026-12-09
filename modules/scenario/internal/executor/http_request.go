@@ -54,13 +54,17 @@ var workflowHTTPClient = &http.Client{
 	},
 }
 
-func (r *run) executeHTTP(ctx context.Context, id, eventText string, alreadyStarted bool) (string, error) {
+func (r *run) executeHTTP(ctx context.Context, id, eventText string, alreadyStarted bool) (string, string, error) {
 	var params httpParameters
 	if err := json.Unmarshal(r.Graph[id].Metadata, &params); err != nil {
+		err := errors.New("Invalid HTTP block metadata")
+		result := emptyHTTPResult()
+		result["error"] = err.Error()
+		r.Data.Results[id] = result
 		if params.OnError != "" {
-			return params.OnError, nil
+			return params.OnError, "error", nil
 		}
-		return "", errors.New("Invalid HTTP block metadata")
+		return "", "error", err
 	}
 
 	// An expired lease cannot tell us whether the provider already accepted the request.
@@ -76,9 +80,9 @@ func (r *run) executeHTTP(ctx context.Context, id, eventText string, alreadyStar
 	}
 	next, err := r.finishHTTP(id, params.On, result, outcome.port, outcome.err)
 	if err != nil && params.OnError != "" {
-		return params.OnError, nil
+		return params.OnError, outcome.port, nil
 	}
-	return next, err
+	return next, outcome.port, err
 }
 
 type httpOutcome struct {
