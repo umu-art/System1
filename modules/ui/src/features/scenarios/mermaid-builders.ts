@@ -255,13 +255,15 @@ export function buildWorkflowMermaid({
     parsedByBlockId.set(block.id, parseBlockMetadata(block.metadata).parsed)
   })
 
-  const commandNodes = new Map<string, string>()
+  const commandNodes = new Map<string, string[]>()
   if (showButtonTransitions) {
     for (const block of ordered) {
       const command = parsedByBlockId.get(block.id)?.command
       const nodeId = idToMermaid.get(block.id)
       if (block.type === 'command' && typeof command === 'string' && nodeId) {
-        commandNodes.set(command, nodeId)
+        const destinations = commandNodes.get(command) ?? []
+        destinations.push(nodeId)
+        commandNodes.set(command, destinations)
       }
     }
   }
@@ -292,10 +294,10 @@ export function buildWorkflowMermaid({
     if (showButtonTransitions && Array.isArray(meta?.buttons)) {
       for (const button of meta.buttons) {
         if (!button || typeof button.command !== 'string') continue
-        const destination = commandNodes.get(button.command)
-        if (!destination) continue
         const label = typeof button.text === 'string' ? button.text : button.command
-        lines.push(`  ${srcId} -->|${sanitizeEdgeLabel(label)}| ${destination}`)
+        for (const destination of commandNodes.get(button.command) ?? []) {
+          lines.push(`  ${srcId} -->|${sanitizeEdgeLabel(label)}| ${destination}`)
+        }
       }
     }
   }

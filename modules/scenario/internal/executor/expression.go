@@ -32,7 +32,7 @@ func (r *run) bindings(text string) map[string]any {
 		}
 	}
 	frame := r.Data.Frames[scope]
-	ctx := map[string]any{"input": r.Variables.Input, "state": r.Variables.State, "steps": steps, "event": map[string]any{"text": text}, "args": frame.Args, "config": frame.Config, "local": frame.Local}
+	ctx := map[string]any{"input": r.Variables.Input, "state": r.Variables.State, "dialog": r.Dialog.values, "steps": steps, "event": map[string]any{"text": text}, "args": frame.Args, "config": frame.Config, "local": frame.Local}
 	return expressions.Numbers(ctx).(map[string]any)
 }
 func (r *run) predicate(src, text string, extra map[string]any) (bool, error) {

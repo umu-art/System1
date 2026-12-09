@@ -1,11 +1,15 @@
 import json
+import os
 import unittest
 from unittest.mock import patch
 
+import httpx
+
 from jsonschema import Draft202012Validator
 
-from agent import Agent, BLOCK_BUILDER_INSTRUCTIONS, Specification, VALIDATION_INSTRUCTIONS
+from agent import Timeweb, Agent, BLOCK_BUILDER_INSTRUCTIONS, Specification, VALIDATION_INSTRUCTIONS
 from workflow_blocks import BEHAVIOR_CATALOG, TYPE_SCHEMAS, block_issues, workflow_behavior_blocks
+from workflow_checks import block_expression_issues
 
 
 def specification(trigger="/voice"):
@@ -50,6 +54,136 @@ class Model:
 
 
 class AgentTest(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch("agent.block_expression_issues", return_value=[]))
+
+    def test_workflow_expression_tool_passes_runtime_result_back_to_model(self):
+        requests = []
+        turns = []
+        expression = "dialog.balance > 0"
+        variables = {"dialog": {}}
+        final = message("{}")
+
+        def evaluator(request):
+            requests.append(request)
+            self.assertEqual(request.method, "POST")
+            self.assertEqual(request.url.path, "/internal/workflow-validator/cel/preview")
+            self.assertEqual(json.loads(request.content), [{"expression": expression, "variables": variables}])
+            return httpx.Response(200, json=[{"error": "no such key: balance"}])
+
+        def respond(messages, instructions, **options):
+            turns.append(list(messages))
+            self.assertEqual([item["name"] for item in options["tools"]], ["check_expressions"])
+            if len(turns) == 1:
+                return tool("check_expressions", cases=[
+                    {"label": "first visit", "expression": expression, "variables_json": json.dumps(variables)},
+                ])
+            return final
+
+        client = httpx.Client(transport=httpx.MockTransport(evaluator))
+        with patch.dict(os.environ, {"WORKFLOW_VALIDATOR_URL": "http://validator/"}), patch(
+            "workflow_checks.httpx.Client", return_value=client,
+        ):
+            result = Agent(respond).respond_to_workflow({}, BLOCK_BUILDER_INSTRUCTIONS, {})
+
+        self.assertEqual(result, final)
+        self.assertEqual(len(requests), 1)
+        result_message = turns[1][-1]
+        self.assertEqual(result_message["call_id"], "call_check_expressions")
+        self.assertEqual(result_message["type"], "function_call_output")
+        self.assertEqual(json.loads(result_message["output"]), {
+            "cases": [{
+                "label": "first visit", "expression": expression, "variables": variables, "error": "no such key: balance",
+            }],
+        })
+
+    def test_builder_repairs_a_final_expression_rejected_by_engine(self):
+        def candidate(expression):
+            return message(json.dumps({"blocks": [
+                {"id": "entry", "type": "command",
+                 "metadata_json": '{"command":"/voice","scope":"entry","next":"reply"}'},
+                {"id": "reply", "type": "send_message",
+                 "metadata_json": json.dumps({"syntaxVersion": 2, "text": "{{" + expression + "}}"})},
+            ], "findings": []}))
+
+        model = Model(
+            message('{"specification_issues":[],"blocking_questions":[]}'),
+            candidate("input.key.split('/')"), candidate("input.key"),
+        )
+        agent = Agent(model)
+        agent.save_specification(Specification.model_validate(specification()))
+        checks = []
+
+        def validator(request):
+            self.assertEqual(request.url.path, "/internal/workflow-validator/cel/validate-blocks")
+            checks.append(json.loads(request.content))
+            if len(checks) == 1:
+                raise httpx.ReadTimeout("validator timed out", request=request)
+            return httpx.Response(200, json=["reply: undeclared reference to split"] if len(checks) == 2 else [])
+
+        client_class = httpx.Client
+        with patch.dict(os.environ, {"WORKFLOW_VALIDATOR_URL": "http://validator"}), patch(
+            "workflow_checks.httpx.Client",
+            side_effect=lambda **_: client_class(transport=httpx.MockTransport(validator)),
+        ), patch("agent.block_expression_issues", block_expression_issues):
+            agent.validate_specification()
+            built = agent.build_workflow_blocks(0)
+        self.assertEqual(len(checks), 3)
+        self.assertEqual(checks[0], checks[1])
+        self.assertEqual(model.builds[-1]["validation_issues"], ["reply: undeclared reference to split"])
+        self.assertEqual(built["block_issues"], [])
+
+    def test_outage_rechecks_the_same_graph_when_work_resumes(self):
+        model = Model(
+            message('{"specification_issues":[],"blocking_questions":[]}'),
+            message(json.dumps({"blocks": [
+                {"id": "entry", "type": "command",
+                 "metadata_json": '{"command":"/voice","scope":"entry","next":"reply"}'},
+                {"id": "reply", "type": "send_message", "metadata_json": '{"text":"Ready"}'},
+            ], "findings": []})),
+            message('{"checks":[]}'),
+        )
+        agent = Agent(model)
+        saved = agent.save_specification(Specification.model_validate(specification()))
+        workflow_id = saved["workflows"][0]["workflow_id"]
+        requests = []
+
+        def validator(request):
+            requests.append(request.content)
+            return httpx.Response(503) if len(requests) <= 2 else httpx.Response(200, json=[])
+
+        client_class = httpx.Client
+        with patch.dict(os.environ, {"WORKFLOW_VALIDATOR_URL": "http://validator"}), patch(
+            "workflow_checks.httpx.Client",
+            side_effect=lambda **_: client_class(transport=httpx.MockTransport(validator)),
+        ), patch("agent.block_expression_issues", block_expression_issues):
+            agent.validate_specification()
+            pending = agent.build_workflow_blocks(0)
+            original = agent.workflow_builds[workflow_id]
+            self.assertEqual(pending["status"], "draft")
+            self.assertTrue(pending["expression_check_pending"])
+            self.assertEqual(pending["block_issues"], [])
+            self.assertIsNone(pending["workflow_issues"])
+            self.assertEqual(agent.validate_workflow_blocks(0), pending)
+            self.assertEqual(agent.workflow_progress()["workflows_to_validate"], [])
+            self.assertEqual(agent.workflow_progress()["workflows_without_blocks"], [])
+            self.assertEqual(len(requests), 2)
+
+            agent.dialog.append({"role": "user", "content": "Retry the check."})
+            self.assertEqual(agent.validate_specification()["workflows_to_validate"], [
+                {"workflow_index": 0, "title": original["title"]},
+            ])
+            self.assertEqual(agent.build_workflow_blocks(0), pending)
+            checked = agent.validate_workflow_blocks(0)
+
+        self.assertEqual(checked["status"], "ready")
+        self.assertNotIn("expression_check_pending", checked)
+        self.assertEqual(agent.workflow_builds[workflow_id]["id"], original["id"])
+        self.assertEqual(agent.workflow_builds[workflow_id]["blocks"], original["blocks"])
+        self.assertEqual(len(requests), 3)
+        self.assertEqual(requests[1:], requests[:1] * 2)
+        self.assertEqual(len(model.builds), 1)
+
     def test_workflow_id_survives_rename_and_reordering(self):
         agent = Agent(Model())
         original = specification()
@@ -71,6 +205,55 @@ class AgentTest(unittest.TestCase):
         changed["workflows"][2]["workflow_id"] = "4cb33c5f-d79b-4858-a433-8e72520e7f2e"
         with self.assertRaises(ValueError):
             agent.save_specification(Specification.model_validate(changed))
+
+    def test_requirement_change_keeps_previous_blocks_until_rebuild_succeeds(self):
+        def candidate(text, target="reply"):
+            return message(json.dumps({"blocks": [
+                {"id": "entry", "type": "command",
+                 "metadata_json": json.dumps({"command": "/voice", "scope": "entry", "next": target})},
+                {"id": "reply", "type": "send_message", "metadata_json": json.dumps({"text": text})},
+            ], "findings": []}))
+
+        clean = message('{"specification_issues":[],"blocking_questions":[]}')
+        reviewed = message('{"checks":[]}')
+        model = Model(clean, candidate("Old message"), reviewed, clean,
+                      candidate("Broken", "missing"), candidate("Still broken", "missing"),
+                      candidate("Revised message"), reviewed)
+        agent = Agent(model)
+        agent.save_specification(Specification.model_validate(specification()))
+        workflow_id = agent.specification.workflows[0].workflow_id
+        with patch.dict(os.environ, {"WORKFLOW_VALIDATOR_URL": ""}):
+            agent.validate_specification()
+            agent.build_workflow_blocks(0)
+            self.assertEqual(agent.validate_workflow_blocks(0)["status"], "ready")
+            previous = agent.workflow_builds[workflow_id]
+
+            changed = agent.specification.model_dump()
+            changed["prd"]["requirements"][0]["text"] = "Read the revised message"
+            agent.save_specification(Specification.model_validate(changed))
+            self.assertEqual(agent.specification.workflows[0].workflow_id, workflow_id)
+            self.assertEqual(agent.workflow_builds[workflow_id]["blocks"], previous["blocks"])
+            progress = agent.validate_specification()
+            self.assertEqual([card["workflow_index"] for card in progress["workflows_without_blocks"]], [0])
+            self.assertEqual(progress["workflows_to_validate"], [])
+            with self.assertRaisesRegex(ValueError, "latest requirements"):
+                agent.validate_workflow_blocks(0)
+
+            failed = agent.build_workflow_blocks(0)
+            self.assertEqual(model.builds[1]["previous_blocks"], previous["blocks"])
+            self.assertEqual(failed["status"], "draft")
+            self.assertTrue(failed["needs_rebuild"])
+            self.assertTrue(any("missing" in issue for issue in failed["rebuild_issues"]))
+            self.assertEqual(agent.workflow_builds[workflow_id]["id"], previous["id"])
+            self.assertEqual(agent.workflow_builds[workflow_id]["blocks"], previous["blocks"])
+            self.assertEqual(agent.build_workflow_blocks(0), failed)
+
+            agent.dialog.append({"role": "user", "content": "Try the update again"})
+            updated = agent.build_workflow_blocks(0)
+            self.assertEqual(model.builds[-1]["previous_blocks"], previous["blocks"])
+            self.assertNotIn("needs_rebuild", updated)
+            self.assertEqual(agent.workflow_builds[workflow_id]["blocks"][-1]["metadata"]["text"], "Revised message")
+            self.assertEqual(agent.validate_workflow_blocks(0)["status"], "ready")
 
     def test_interview_and_revision_after_clarification(self):
         model = Model(
@@ -144,48 +327,33 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(json.loads(result["output"])["specification_issues"], ["The /audio command was lost."])
 
 
-    def test_integration_finding_keeps_draft_without_retrying_configuration(self):
-        blocks = [
-            {"id": "entry", "type": "command", "metadata_json": '{"command":"/voice","scope":"entry","next":"audio"}'},
-            {"id": "audio", "type": "generate_audio", "metadata_json": '{"input":[{"type":"text","value":"fixture"}],"next":"done"}'},
-            {"id": "done", "type": "send_message", "metadata_json": '{"media":{"ref":"audio.result"}}'},
-        ]
-        configured = [blocks[0], {**blocks[1], "metadata_json": json.dumps({
-            **json.loads(blocks[1]["metadata_json"]), "model": "tts-fixture",
-        })}, blocks[2]]
-        finding = {
-            "kind": "integration_configuration",
-            "requirement_id": "r1",
-            "message": "Choose the audio model.",
-            "catalog_block_types": ["generate_audio"],
-            "missing_block_type": None,
-            "configuration_fields": ["model"],
-        }
+    def test_builder_repairs_a_provider_specific_block_using_the_current_catalog(self):
+        entry = {"id": "entry", "type": "command",
+                 "metadata_json": '{"command":"/voice","scope":"entry","next":"call"}'}
+        outdated = {"id": "call", "type": "generate_audio",
+                    "metadata_json": '{"model":"fixture","input":[{"type":"text","value":"hello"}]}'}
+        request = {"id": "call", "type": "http", "metadata_json": json.dumps({
+            "method": "POST", "url": "https://example.org/speech", "response": {"type": "json"},
+            "body": {"type": "json", "value": {"model": "chosen-model", "text": "hello"}},
+        })}
         model = Model(
             message('{"specification_issues":[],"blocking_questions":[]}'),
-            message(json.dumps({"blocks": blocks, "findings": [finding]})),
-            message(json.dumps({"blocks": configured, "findings": []})),
-            message('{"checks":[]}'),
+            message(json.dumps({"blocks": [entry, outdated], "findings": []})),
+            message(json.dumps({"blocks": [entry, request], "findings": []})),
         )
         agent = Agent(model)
         agent.save_specification(Specification.model_validate(specification()))
         agent.validate_specification()
 
         draft = agent.build_workflow_blocks(0)
-        workflow = agent.specification.workflows[0]
-        key = agent.workflow_key(workflow)
-        self.assertEqual(draft["status"], "draft")
-        self.assertEqual(draft["findings"], [finding])
+        first, repair = model.builds
+        exposed_types = {entry["type"] for entry in first["catalog"]}
+        self.assertIn("http", exposed_types)
+        self.assertFalse({"generate_audio", "generate_video"} & exposed_types)
+        self.assertTrue({"http", "poll_http"} <= exposed_types)
+        self.assertTrue(any("unavailable in new Copilot graphs" in issue for issue in repair["validation_issues"]))
         self.assertEqual(draft["block_issues"], [])
-        self.assertEqual([block["id"] for block in agent.workflow_builds[key]["blocks"]], ["entry", "audio", "done"])
-        self.assertEqual(len(agent.validate_specification()["workflows_to_validate"]), 1)
-        self.assertEqual(agent.build_workflow_blocks(0), draft)
-        self.assertEqual(len(model.builds), 1)
-
-        agent.dialog.append({"role": "user", "content": "Use tts-fixture."})
-        self.assertEqual(agent.build_workflow_blocks(0)["status"], "draft")
-        self.assertEqual(agent.validate_workflow_blocks(0)["status"], "ready")
-        self.assertEqual(agent.validate_specification()["workflows_without_blocks"], [])
+        self.assertEqual(draft["configuration_pending"], 0)
 
     def test_false_missing_type_is_sent_to_builder_once_with_catalog_and_draft(self):
         fixture = {
@@ -205,10 +373,10 @@ class AgentTest(unittest.TestCase):
         corrected = {**fixture, "findings": [{
             "kind": "integration_configuration",
             "requirement_id": "r1",
-            "message": "Configure the invoice.",
+            "message": "Enable payments in the service settings.",
             "catalog_block_types": ["create_invoice"],
             "missing_block_type": None,
-            "configuration_fields": ["shopId", "returnUrl", "secretKey"],
+            "configuration_fields": [],
         }]}
         model = Model(
             message('{"specification_issues":[],"blocking_questions":[]}'),
@@ -331,25 +499,79 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(len(model.validations), 2)
         self.assertFalse(model.responses)
 
-    def test_empty_integration_field_leaves_graph_available_for_review(self):
+    def test_legacy_build_does_not_prompt_the_owner_to_choose_a_model(self):
         fixture = {"blocks": [
             {"id": "entry", "type": "command", "metadata_json": '{"command":"/voice","scope":"entry","next":"audio"}'},
-            {"id": "audio", "type": "generate_audio", "metadata_json": '{"model":"","input":[{"type":"text","value":"hello"}]}'},
+            {"id": "audio", "type": "generate_audio", "metadata_json": '{"model":"fixture","input":[{"type":"text","value":"hello"}]}'},
         ], "findings": []}
         model = Model(
             message('{"specification_issues":[],"blocking_questions":[]}'),
             message(json.dumps(fixture)),
-            message('{"checks":[]}'),
+            message(json.dumps(fixture)),
         )
         agent = Agent(model)
         agent.save_specification(Specification.model_validate(specification()))
         agent.validate_specification()
         draft = agent.build_workflow_blocks(0)
-        self.assertEqual(draft["block_issues"], [])
-        self.assertEqual(draft["configuration_pending"], 1)
-        checked = agent.validate_workflow_blocks(0)
-        self.assertEqual(checked["workflow_issues"], [])
-        self.assertEqual(checked["status"], "draft")
+        self.assertEqual(draft["status"], "draft")
+        self.assertEqual(draft["configuration_pending"], 0)
+        self.assertTrue(any("unavailable in new Copilot graphs" in issue for issue in draft["block_issues"]))
+
+    def test_workflow_review_receives_related_graph_and_refreshes_when_it_is_added(self):
+        def graph(command, steps):
+            blocks = [("entry", "command", {"command": command, "scope": "entry", "next": steps[0][0]}), *steps]
+            return message(json.dumps({"blocks": [
+                {"id": block_id, "type": kind, "metadata_json": json.dumps(metadata)}
+                for block_id, kind, metadata in blocks
+            ], "findings": []}))
+
+        clean = message('{"checks":[]}')
+        model = Model(
+            message('{"specification_issues":[],"blocking_questions":[]}'),
+            graph("/more_video", [("read", "condition", {
+                "cases": [{"predicate": "gt", "ref": "state.attempts", "value": 0, "next": "reply"}],
+                "default": "reply",
+            }), ("reply", "send_message", {"text": "Send a new greeting."})]),
+            clean,
+            graph("/start", [("credit", "set_value", {"ref": "state.attempts", "value": 3})]),
+            message(json.dumps({"checks": [{
+                "requirement_id": "r1", "block_ids": ["read"], "verdict": "violated", "event": "/more_video",
+                "expected_behavior": "Read the paid balance.", "observed_behavior": "Read a key that is populated only in the purchase run.",
+                "message": "Purchase writes state.attempts in its run; this graph has no local producer.",
+            }]})),
+        )
+        agent = Agent(model)
+        spec = specification("/more_video")
+        spec["workflows"].append({**spec["workflows"][0], "title": "Purchase", "trigger": "/start"})
+        agent.save_specification(Specification.model_validate(spec))
+        agent.validate_specification()
+        agent.build_workflow_blocks(0)
+        self.assertEqual(agent.validate_workflow_blocks(0)["status"], "ready")
+        self.assertEqual(model.builds[-1]["related_workflows"], [])
+
+        call, = tool("build_workflow_blocks", workflow_index=1)
+        agent.execute(call)
+        result = json.loads(agent.history[-1]["output"])
+        self.assertEqual([card["workflow_index"] for card in result["workflows_to_validate"]], [0, 1])
+        purchase_build = model.builds[-1]
+        self.assertEqual(purchase_build["workflow"]["trigger"], "/start")
+        follow_up, = purchase_build["related_workflows"]
+        self.assertEqual(follow_up["workflow"]["trigger"], "/more_video")
+        self.assertEqual(follow_up["blocks"][1]["metadata"]["cases"][0]["ref"], "state.attempts")
+        self.assertEqual(agent.validate_specification()["workflows_to_validate"][0]["workflow_index"], 0)
+        with patch.object(agent, "respond", wraps=model) as respond:
+            checked = agent.validate_workflow_blocks(0)
+        context = json.loads(respond.call_args.args[0][0]["content"])
+        self.assertEqual(context["workflow"]["trigger"], "/more_video")
+        self.assertEqual([block["id"] for block in context["blocks"]], ["entry", "read", "reply"])
+        purchase, = context["related_workflows"]
+        self.assertEqual(purchase["workflow"]["trigger"], "/start")
+        self.assertTrue(purchase["structure_valid"])
+        self.assertEqual(purchase["blocks"][1]["metadata"]["ref"], "state.attempts")
+        self.assertIn("set_value", {entry["type"] for entry in context["catalog"]})
+        self.assertEqual(checked["workflow_issues"][0]["block_ids"], ["read"])
+        self.assertEqual(agent.validate_workflow_blocks(0), checked)
+        self.assertFalse(model.responses)
 
     def test_review_uses_catalogue_description_and_original_block_metadata(self):
         blocks = [
@@ -393,6 +615,74 @@ class AgentTest(unittest.TestCase):
         agent.turn("Build the workflow.")
         result = next(item for item in agent.history if item.get("type") == "function_call_output")
         self.assertEqual(json.loads(result["output"]), {"error": "Arguments do not match the tool schema"})
+
+
+class ApiDocumentationTest(unittest.TestCase):
+    def test_explicit_documentation_url_takes_precedence_over_search_filters(self):
+        from api_documentation import ApiResearchRequest, research_api
+
+        url = "https://docs.example.org/operations"
+        request = ApiResearchRequest(query="GET operation", library="/old/library", version="v1", url=url)
+        response = httpx.Response(200, json={"url": url, "content": "GET /v2/records"},
+                                  request=httpx.Request("GET", "https://context7.com/api/v3/fetch"))
+        with patch.dict(os.environ, {"CONTEXT7_API_KEY": "test-key"}), patch(
+            "api_documentation.httpx.get", return_value=response,
+        ) as get:
+            result = research_api(request)
+        self.assertTrue(get.call_args.args[0].endswith("/fetch"))
+        self.assertEqual(get.call_args.kwargs["params"]["url"], url)
+        self.assertNotIn("library", get.call_args.kwargs["params"])
+        self.assertNotIn("version", get.call_args.kwargs["params"])
+        self.assertEqual(result["sources"][0]["excerpt"], "GET /v2/records")
+
+
+class TimewebConnectionTest(unittest.TestCase):
+    def test_connection_errors_allow_at_most_five_attempts(self):
+        for recovers in (True, False):
+            with self.subTest(recovers=recovers):
+                attempts = []
+
+                def handle(request):
+                    attempts.append(request.content)
+                    if len(attempts) == 5 and recovers:
+                        return httpx.Response(200, json={"status": "completed"})
+                    error = httpx.ConnectTimeout if len(attempts) % 2 else httpx.ConnectError
+                    raise error("test connection failed", request=request)
+
+                with (
+                    httpx.Client(base_url="https://timeweb.test/v1/", transport=httpx.MockTransport(handle)) as client,
+                    patch("agent.sleep") as wait,
+                    self.assertLogs("scenario_builder.timeweb", level="WARNING"),
+                ):
+                    provider = Timeweb(client, "test-model")
+                    if recovers:
+                        response, body = provider.post_json("responses", "agent_turn", json={"input": "test"})
+                        self.assertEqual(response.status_code, 200)
+                        self.assertEqual(body["status"], "completed")
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "Timeweb request failed"):
+                            provider.post_json("responses", "agent_turn", json={"input": "test"})
+                    self.assertEqual(len(attempts), 5)
+                    self.assertEqual(len(set(attempts)), 1)
+                    self.assertEqual([call.args[0] for call in wait.call_args_list], [0.5, 1, 2, 4])
+
+    def test_read_timeout_does_not_send_the_request_again(self):
+        attempts = 0
+
+        def handle(request):
+            nonlocal attempts
+            attempts += 1
+            raise httpx.ReadTimeout("test response timed out", request=request)
+
+        with (
+            httpx.Client(base_url="https://timeweb.test/v1/", transport=httpx.MockTransport(handle)) as client,
+            patch("agent.sleep") as wait,
+            self.assertLogs("scenario_builder.timeweb", level="ERROR"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Timeweb request failed"):
+                Timeweb(client, "test-model").post_json("responses", "agent_turn", json={"input": "test"})
+            self.assertEqual(attempts, 1)
+            wait.assert_not_called()
 
 
 if __name__ == "__main__":

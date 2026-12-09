@@ -38,6 +38,7 @@ function shortPath(input: RequestInfo | URL): string {
 interface LoggedFetchOptions {
   silentStatuses?: number[]
   omitRequestBody?: boolean
+  omitResponseBody?: boolean
 }
 
 async function loggedFetch(
@@ -62,8 +63,9 @@ async function loggedFetch(
     let responseBody: unknown
     let errorMessage: string | undefined
     try {
-      const text = await res.clone().text()
-      responseBody = parseJsonSafe(text)
+      if (!opts?.omitResponseBody) {
+        responseBody = parseJsonSafe(await res.clone().text())
+      }
       if (!res.ok) {
         if (responseBody && typeof responseBody === 'object' && 'message' in responseBody) {
           errorMessage = String((responseBody as { message: unknown }).message)
@@ -148,7 +150,11 @@ const authConfig = new Configuration({
 
 export const salesApi = new SalesApi(new Configuration({
   basePath: '',
-  fetchApi: (input, init) => loggedFetch(input, init, { silentStatuses: [404], omitRequestBody: true }),
+  fetchApi: (input, init) => loggedFetch(input, init, {
+    silentStatuses: [404],
+    omitRequestBody: true,
+    omitResponseBody: init?.method?.toUpperCase() === 'PUT',
+  }),
 }))
 
 export const authApi = new AuthApi(authConfig)
@@ -201,6 +207,9 @@ export interface CopilotBlock {
 export interface CopilotBuild {
   status: 'ready' | 'draft' | 'blocked'
   block_count: number
+  needs_rebuild?: boolean
+  rebuild_issues?: string[]
+  expression_check_pending?: boolean
   block_issues: string[]
   workflow_issues: { requirement_id: string; block_ids: string[]; message: string }[] | null
   findings: { kind: string; requirement_id: string; message: string }[]
@@ -212,7 +221,7 @@ export interface CopilotConfiguration {
   blocks: {
     block_id: string
     block_type: string
-    fields: { name: string; secret: boolean; editable: boolean; confirmed: boolean; value: string | null }[]
+    fields: { name: string; secret: boolean; editable: boolean; confirmed: boolean; value: string | null; origin?: string }[]
   }[]
 }
 
@@ -239,6 +248,7 @@ export interface CopilotSessionSnapshot {
   workflow_blocks?: (CopilotBlock[] | null)[]
   workflow_builds?: (CopilotBuild | null)[]
   workflow_configuration?: (CopilotConfiguration | null)[]
+  service_settings?: string[]
 }
 
 async function copilotResponse<T>(response: Response): Promise<T> {
@@ -269,7 +279,7 @@ export const copilotApi = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ build_id: buildId, block_id: blockId, values }),
       },
-      { omitRequestBody: true },
+      { omitRequestBody: true, omitResponseBody: true },
     )
     return copilotResponse(response)
   },

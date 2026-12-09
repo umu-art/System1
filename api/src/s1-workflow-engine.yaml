@@ -126,6 +126,57 @@ paths:
         '200':
           $ref: '#/components/responses/WorkflowRun'
 
+  /api/workflow-engine/services/{serviceId}/http-credentials:
+    parameters:
+      - name: serviceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags:
+        - workflow
+      operationId: listHttpCredentials
+      summary: Получить имена настроенных ключей HTTP для своего сервиса
+      responses:
+        '200':
+          description: Адреса и имена ключей без значений.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/HttpCredentialReference'
+        '401':
+          description: Требуется сессия владельца.
+        '404':
+          description: Сервис недоступен владельцу.
+        '503':
+          description: Хранилище ключей недоступно.
+    put:
+      tags:
+        - workflow
+      operationId: saveHttpCredentials
+      summary: Сохранить ключи для HTTPS-адреса своего сервиса
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HttpCredentialSettings'
+      responses:
+        '204':
+          description: Ключи сохранены.
+        '400':
+          description: Некорректный адрес или значение ключа.
+        '401':
+          description: Требуется сессия владельца.
+        '404':
+          description: Сервис недоступен владельцу.
+        '503':
+          description: Хранилище ключей недоступно.
+
 components:
   responses:
     WorkflowRun:
@@ -136,6 +187,38 @@ components:
             $ref: '#/components/schemas/WorkflowRunDto'
 
   schemas:
+    HttpCredentialReference:
+      type: object
+      required:
+        - origin
+        - name
+      properties:
+        origin:
+          type: string
+          format: uri
+        name:
+          type: string
+          pattern: '^[a-z][a-z0-9_-]{0,63}$'
+
+    HttpCredentialSettings:
+      type: object
+      required:
+        - origin
+        - values
+      properties:
+        origin:
+          type: string
+          format: uri
+        values:
+          type: object
+          minProperties: 1
+          maxProperties: 64
+          additionalProperties:
+            type: string
+            writeOnly: true
+            minLength: 1
+            maxLength: 2048
+
 
     SalesWorkflowEvent:
       type: object

@@ -1,4 +1,6 @@
 import json
+import re
+from copy import deepcopy
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
@@ -29,6 +31,11 @@ CONFIGURATION_FIELDS = {
     block_type: tuple(fields)
     for block_type, validator in TYPE_SCHEMAS.items()
     if (fields := validator.schema.get("x-s1-copilot-form-fields"))
+}
+SERVICE_SETTINGS = {
+    block_type: settings
+    for block_type, validator in TYPE_SCHEMAS.items()
+    if (settings := validator.schema.get("x-s1-copilot-service-settings"))
 }
 GRAPH_ROUTING = BLOCK_SCHEMA.schema["x-s1-routing"]
 
@@ -67,10 +74,67 @@ def workflow_behavior_blocks(blocks):
 
 
 def is_secret_setting(block_type, field):
-    return TYPE_SCHEMAS[block_type].schema["properties"][field].get("writeOnly", False)
+    return TYPE_SCHEMAS[block_type].schema["properties"].get(field, {}).get("writeOnly", False)
 
 
-def configuration_form(build, allow_secrets):
+def metadata_value(metadata, path):
+    value = metadata
+    for part in path:
+        if not isinstance(value, dict):
+            return None
+        value = value.get(part)
+    return value
+
+
+def configuration_fields(block):
+    block_type = block["type"]
+    fields = {name: (name,) for name in CONFIGURATION_FIELDS.get(block_type, ())}
+    validator = TYPE_SCHEMAS.get(block_type)
+    if validator is not None:
+        for name, paths in validator.schema.get("x-s1-copilot-form-bindings", {}).items():
+            for path in paths:
+                value = metadata_value(block["metadata"], path)
+                if isinstance(value, str) and value:
+                    fields.setdefault(name, tuple(path))
+                    break
+    return fields
+
+
+def credential_fields(block):
+    validator = TYPE_SCHEMAS.get(block["type"])
+    groups = validator.schema.get("x-s1-copilot-secret-bindings", ()) if validator else ()
+    fields = {}
+    for group in groups:
+        path = group.split(".")
+        request = metadata_value(block["metadata"], path[:-1])
+        if not isinstance(request, dict) or not isinstance(headers := request.get(path[-1]), dict):
+            continue
+        try:
+            url = urlsplit(request.get("url", ""))
+            host, port = url.hostname, url.port
+            if url.scheme != "https" or not host or url.username is not None or url.fragment:
+                continue
+        except (AttributeError, ValueError):
+            continue
+        authority = f"[{host}]" if ":" in host else host
+        origin = f"https://{authority}" + (f":{port}" if port is not None and port != 443 else "")
+        fields.update({
+            f"credential:{name}": (origin, name)
+            for binding in headers.values()
+            if isinstance(binding, dict) and isinstance(name := binding.get("$secret"), str)
+            and re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", name)
+        })
+    return fields
+
+
+def configured_field(block, field, path, saved):
+    return field in saved or (
+        not is_secret_setting(block["type"], field)
+        and bool(metadata_value(block["metadata"], path))
+    )
+
+
+def configuration_form(build, allow_secrets, has_service=False):
     sections = []
     for block in build["blocks"]:
         block_id, block_type = block["id"], block["type"]
@@ -78,22 +142,29 @@ def configuration_form(build, allow_secrets):
             continue
         entered = build["settings"].get(block_id, {})
         fields = []
-        for field in CONFIGURATION_FIELDS[block_type]:
+        for field, path in configuration_fields(block).items():
             secret = is_secret_setting(block_type, field)
             fields.append({
                 "name": field,
                 "secret": secret,
                 "editable": allow_secrets or not secret,
-                "confirmed": field in entered,
-                "value": None if secret else block["metadata"].get(field, ""),
+                "confirmed": configured_field(block, field, path, entered),
+                "value": None if secret else metadata_value(block["metadata"], path),
+            })
+        for field, (origin, name) in credential_fields(block).items():
+            fields.append({
+                "name": field, "secret": True, "editable": has_service,
+                "confirmed": (origin, name) in build.get("http_credentials", ()),
+                "value": None, "origin": origin,
             })
         sections.append({"block_id": block_id, "block_type": block_type, "fields": fields})
     return sections
 
 
-def validate_settings(block_type, values, allow_secrets):
+def validate_settings(block, values, allow_secrets):
     settings, errors = {}, {}
-    allowed = CONFIGURATION_FIELDS.get(block_type, ())
+    block_type = block["type"]
+    allowed = configuration_fields(block)
     for field, value in values.items():
         if field not in allowed:
             errors[field] = "Это поле нельзя менять через настройки интеграции."
@@ -105,7 +176,7 @@ def validate_settings(block_type, values, allow_secrets):
         if secret and not allow_secrets:
             errors[field] = "Ключ можно ввести в локальном чате."
             continue
-        schema = TYPE_SCHEMAS[block_type].schema["properties"][field]
+        schema = TYPE_SCHEMAS[block_type].schema["properties"].get(field, {}) if allowed[field] == (field,) else {}
         if len(value) > 2048 or not TYPE_SCHEMAS[block_type].evolve(schema=schema).is_valid(value):
             errors[field] = "Проверьте формат значения."
             continue
@@ -124,12 +195,28 @@ def validate_settings(block_type, values, allow_secrets):
 
 def update_build_settings(build, block_id, settings):
     entered = {**build["settings"].get(block_id, {}), **settings}
-    public = {name: value for name, value in settings.items() if not isinstance(value, SecretStr)}
-    blocks = [
-        {**block, "metadata": {**block["metadata"], **public}} if block["id"] == block_id else block
-        for block in build["blocks"]
-    ]
-    return review_build({**build, "blocks": blocks, "settings": {**build["settings"], block_id: entered}})
+    blocks = []
+    review_needed = False
+    for block in build["blocks"]:
+        if block["id"] == block_id:
+            paths = configuration_fields(block)
+            metadata = deepcopy(block["metadata"])
+            for name, value in settings.items():
+                if isinstance(value, SecretStr):
+                    continue
+                target = metadata
+                for part in paths[name][:-1]:
+                    target = target[part]
+                leaf = paths[name][-1]
+                if len(paths[name]) > 1 and target[leaf] != value:
+                    review_needed = True
+                target[leaf] = value
+            block = {**block, "metadata": metadata}
+        blocks.append(block)
+    updated = {**build, "blocks": blocks, "settings": {**build["settings"], block_id: entered}}
+    if review_needed:
+        updated.pop("workflow_issues", None)
+    return review_build(updated)
 
 
 def review_build(build):
@@ -140,7 +227,11 @@ def review_build(build):
         block_id, block_type = block["id"], block["type"]
         settings = build["settings"].get(block_id, {})
         if block_id in build["configuration"]:
-            remaining = len(set(CONFIGURATION_FIELDS[block_type]) - settings.keys())
+            remaining = sum(
+                not configured_field(block, field, path, settings)
+                for field, path in configuration_fields(block).items()
+            )
+            remaining += sum(ref not in build.get("http_credentials", ()) for ref in credential_fields(block).values())
             if remaining:
                 pending[block_id] = (block_type, remaining)
         # The validator only needs to know a write-only string was provided.
@@ -150,14 +241,16 @@ def review_build(build):
 
     findings = []
     for finding in build["findings"]:
-        settings_needed = {
-            (block["id"], field)
+        if finding["kind"] != "integration_configuration":
+            findings.append(finding)
+            continue
+        required_fields = [
+            configured_field(block, field, path, build["settings"].get(block["id"], {}))
             for block in blocks if block["type"] in finding["catalog_block_types"]
-            for field in finding["configuration_fields"] if field in CONFIGURATION_FIELDS.get(block["type"], ())
-        }
-        if finding["kind"] != "integration_configuration" or not settings_needed or any(
-            field not in build["settings"].get(block_id, {}) for block_id, field in settings_needed
-        ):
+            for field, path in configuration_fields(block).items()
+            if field in finding["configuration_fields"]
+        ]
+        if not required_fields or not all(required_fields):
             findings.append(finding)
 
     issues = list(build["source_issues"])
@@ -166,10 +259,12 @@ def review_build(build):
     elif not issues and not findings:
         issues.append("The builder returned neither blocks nor an explanation.")
     workflow_issues = build.get("workflow_issues")
+    needs_rebuild = build.get("needs_rebuild", False)
+    expression_check_pending = build.get("expression_check_pending", False)
     status = "ready"
-    if issues or findings or pending or workflow_issues is None or workflow_issues:
+    if needs_rebuild or expression_check_pending or issues or findings or pending or workflow_issues is None or workflow_issues:
         status = "draft" if blocks else "blocked"
-    return {**build, "summary": {
+    summary = {
         "workflow": build["title"],
         "status": status,
         "block_count": len(blocks),
@@ -177,7 +272,17 @@ def review_build(build):
         "block_issues": issues,
         "workflow_issues": workflow_issues,
         "configuration_pending": sum(remaining for _, remaining in pending.values()),
-    }}
+    }
+    if expression_check_pending:
+        summary["expression_check_pending"] = True
+    if needs_rebuild:
+        summary["needs_rebuild"] = True
+        if build.get("rebuild_issues"):
+            summary["rebuild_issues"] = build["rebuild_issues"]
+    sources = dict.fromkeys(source["url"] for result in build.get("api_research", []) for source in result["sources"])
+    if sources:
+        summary["api_sources"] = list(sources)
+    return {**build, "summary": summary}
 
 
 class GeneratedBlock(BaseModel):
@@ -191,7 +296,7 @@ class GeneratedBlock(BaseModel):
 class BuildFinding(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    kind: Literal["owner_decision", "integration_configuration", "missing_capability"]
+    kind: Literal["owner_decision", "integration_configuration", "missing_capability", "api_documentation"]
     requirement_id: str
     message: str
     catalog_block_types: list[str]
@@ -253,7 +358,12 @@ def _metadata_strings(metadata, path):
     values = [metadata]
     for part in path.split("."):
         if part == "*":
-            values = [item for value in values if isinstance(value, list) for item in value]
+            values = [
+                item
+                for value in values
+                if isinstance(value, (list, dict))
+                for item in (value.values() if isinstance(value, dict) else value)
+            ]
         else:
             values = [value[part] for value in values if isinstance(value, dict) and part in value]
     return (value for value in values if isinstance(value, str))
@@ -294,9 +404,7 @@ def block_issues(blocks, unconfigured_types=()):
         if (entry := routing.get("entry")) and metadata.get(entry["field"]) == entry["value"]:
             entries.append(block_id)
         if (field := routing.get("commandField")) and (name := metadata.get(field)):
-            if name in commands:
-                issues.append(f"Duplicate command {name!r}.")
-            commands[name] = block_id
+            commands.setdefault(name, set()).add(block_id)
 
     if len(entries) != 1:
         issues.append("The selected workflow needs exactly one explicit entry block.")
@@ -314,7 +422,7 @@ def block_issues(blocks, unconfigured_types=()):
                 if command not in commands:
                     issues.append(f"{block_id}: button refers to unknown command {command!r}.")
                 else:
-                    targets.add(commands[command])
+                    targets.update(commands[command])
         issues.extend(f"{block_id}: transition refers to unknown block {target!r}." for target in sorted(targets - by_id.keys()))
         links[block_id] = targets
     if issues:

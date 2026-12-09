@@ -17,7 +17,10 @@
   h1,h2,h3,p{margin:0;overflow-wrap:anywhere}
   h1,h2{font-size:20px;letter-spacing:-.03em}
   .chat{display:flex;flex-direction:column;min-height:540px;height:calc(100dvh - 120px)}
-  #messages{flex:1;overflow:auto;padding:20px 3px;display:flex;flex-direction:column;gap:14px}
+  #chat-settings{flex:none;margin:0 0 8px;border:1px solid #e3e6d9;border-radius:10px;background:#f7f8f3}
+  #chat-settings>summary{padding:9px 12px;font-weight:600}
+  #chat-settings-content{max-height:35dvh;overflow:auto;padding:0 8px}
+  #messages{min-height:0;flex:1;overflow:auto;padding:20px 3px;display:flex;flex-direction:column;gap:14px}
   .bubble{align-self:flex-start;max-width:92%;padding:10px 14px;border-radius:12px;background:#f0f1eb;white-space:pre-wrap}
   .user{align-self:flex-end;background:#e4eedb}
   form{display:grid;gap:8px;grid-template-columns:minmax(0,1fr) auto;align-items:end}
@@ -78,6 +81,10 @@
     <h1 id="chat-title">Чат с копилотом</h1>
     <div id="messages" role="log" aria-label="Переписка"></div>
     <p id="status" class="muted" role="status"></p>
+    <details id="chat-settings" hidden>
+      <summary>Настройки интеграций</summary>
+      <div id="chat-settings-content"></div>
+    </details>
     <form id="composer">
       <textarea id="input" aria-label="Сообщение" placeholder="Опиши, что должен делать сервис" required></textarea>
       <div class="composer-actions">
@@ -143,6 +150,21 @@
     messages.replaceChildren(...(state?.dialog ?? []).map(item =>
       text("p", item.content, "bubble " + item.role)));
     if (!messages.childElementCount) messages.append(text("p", "Расскажи, кто пользуется сервисом и что должен получить.", "muted"));
+    const settings = el("chat-settings");
+    const settingsContent = el("chat-settings-content");
+    if (settings.dataset.session !== state?.id) {
+      settings.open = false;
+      settings.dataset.session = state?.id ?? "";
+    }
+    settingsContent.replaceChildren();
+    for (const [index, configuration] of (state?.workflow_configuration ?? []).entries()) {
+      if (!configuration?.blocks.length) continue;
+      const title = state.specification?.workflows?.[index]?.title ?? "Сценарий " + (index + 1);
+      const panel = text("section", "", "card");
+      panel.append(text("h3", title), renderConfiguration(index, configuration, state.workflow_builds?.[index]));
+      settingsContent.append(panel);
+    }
+    settings.hidden = !settingsContent.childElementCount;
     messages.scrollTop = messages.scrollHeight;
     el("views").hidden = !Array.isArray(state?.trace);
     selectView(el("views").hidden ? "map" : activeView);
@@ -177,24 +199,31 @@
         graph.append(renderWorkflowGraph(blocks, workflow.title));
         card.append(graph);
       }
-      const configuration = state.workflow_configuration?.[index];
-      if (configuration?.blocks.length) card.append(renderConfiguration(index, configuration, build));
       const workflowIssues = build?.workflow_issues ?? [];
-      if (build?.block_count && build.workflow_issues === null && !build.block_issues.length) {
+      const rebuildIssues = build?.rebuild_issues ?? [];
+      if (build?.needs_rebuild) {
+        card.append(text("p", "Требования обновились. Граф ждёт пересборки.", "muted"));
+      } else if (build?.expression_check_pending) {
+        card.append(text("p", "Проверка CEL не выполнена. Граф ждёт повторной проверки.", "muted"));
+      } else if (build?.block_count && build.workflow_issues === null && !build.block_issues.length) {
         card.append(text("p", "Граф ждёт проверки на соответствие требованиям.", "muted"));
       }
-      if (build && build.status !== "ready" && (build.findings.length || build.block_issues.length || workflowIssues.length)) {
+      if (build && build.status !== "ready" && (build.findings.length || build.block_issues.length || workflowIssues.length || rebuildIssues.length)) {
         const notes = text("section", "");
         notes.append(text("h4", build.status === "draft" ? "Что мешает запуску" : "Почему блоки пока не собраны"));
         const headings = {
           owner_decision: "Решение владельца",
           integration_configuration: "Настройка интеграции",
           missing_capability: "Ограничение движка",
+          api_documentation: "Документация API",
         };
         const list = text("ul", "");
         for (const finding of build.findings) {
           const label = headings[finding.kind];
           list.append(text("li", `${label}. ${finding.message}`));
+        }
+        for (const issue of rebuildIssues) {
+          list.append(text("li", `Последняя пересборка: ${issue}`));
         }
         for (const issue of build.block_issues) {
           list.append(text("li", `Проверка графа. ${issue}`));
@@ -247,7 +276,11 @@
     for (const node of nodes) {
       if (!byId.has(node.block.id)) byId.set(node.block.id, node);
       const command = node.block.metadata?.command;
-      if (node.block.type === "command" && command && !commands.has(command)) commands.set(command, node);
+      if (node.block.type === "command" && command) {
+        const destinations = commands.get(command) ?? [];
+        destinations.push(node);
+        commands.set(command, destinations);
+      }
     }
 
     function connect(from, target, label, tone, lookup = byId) {
@@ -263,9 +296,11 @@
           to = missing.get(key);
         }
       }
-      const edge = {from, to, label, tone: to.missing ? "error" : tone};
-      from.edges.push(edge);
-      edges.push(edge);
+      for (const destination of Array.isArray(to) ? to : [to]) {
+        const edge = {from, to: destination, label, tone: destination.missing ? "error" : tone};
+        from.edges.push(edge);
+        edges.push(edge);
+      }
     }
 
     for (const node of [...nodes]) {
@@ -276,6 +311,11 @@
         meta.cases.forEach((item, index) => connect(node, item?.next, "Условие " + (index + 1), "choice"));
       }
       connect(node, meta.default, "Иначе", "choice");
+      for (const [port, target] of Object.entries(meta.on ?? {})) {
+        connect(node, target, port, "choice");
+      }
+      connect(node, meta.conflict, "Конфликт", "choice");
+      connect(node, meta.invalid, "Ошибка", "error");
       if (Array.isArray(meta.buttons)) {
         for (const button of meta.buttons) {
           connect(node, button?.command, button?.text ? "Кнопка " + button.text : "По кнопке", "choice", commands);
@@ -378,7 +418,7 @@
 
   function renderConfiguration(workflowIndex, configuration, build) {
     const panel = text("details", "", "integration-settings");
-    panel.open = Boolean(build?.configuration_pending);
+    panel.open = Boolean(build?.configuration_pending) || configuration.blocks.length === 1;
     const title = build?.configuration_pending
       ? `Настройки интеграций · осталось ${build.configuration_pending}`
       : "Настройки интеграций · заполнены";
@@ -388,22 +428,25 @@
       const form = text("form", "", "integration-form");
       form.id = `integration-${workflowIndex}-${blockIndex}`;
       const fields = text("fieldset", "");
-      fields.append(text("legend", `${integrationLabels[block.block_type]} · ${block.block_id}`));
+      fields.append(text("legend", integrationLabels[block.block_type] ?? block.block_type));
       const inputs = new Map();
       for (const field of block.fields) {
         const id = `${form.id}-${field.name}`;
-        const label = text("label", settingLabels[field.name]);
+        const label = text("label", field.origin ? `Ключ API · ${field.name.slice("credential:".length)} · ${field.origin}`
+          : settingLabels[field.name] ?? field.name);
         label.htmlFor = id;
         const input = text("input", "");
         input.id = id;
         input.name = field.name;
         input.type = field.secret ? "password" : field.name === "returnUrl" ? "url" : "text";
         input.autocomplete = field.secret ? "new-password" : "off";
-        input.value = field.value ?? "";
+        input.value = field.secret ? "" : field.value ?? "";
         input.disabled = !field.editable;
         input.maxLength = 2048;
         input.dataset.pending = String(!field.confirmed);
-        const hint = text("small", !field.editable ? "Ключ можно ввести в локальном чате."
+        const hint = text("small", field.origin ? (!field.editable ? "Выберите сервис в интерфейсе System1."
+          : field.confirmed ? "Ключ сохранён для сервиса." : "Ключ хранится отдельно от сценария.")
+          : !field.editable ? "Ключ можно ввести в локальном чате."
           : field.secret ? (field.confirmed ? "Ключ сохранён для этой сессии." : "Хранится в этой сессии отдельно от переписки.")
           : field.confirmed ? "Сохранено" : "Проверь и сохрани значение.");
         hint.id = `${id}-hint`;
@@ -506,7 +549,9 @@
         summary = args?.workflows?.map(item => item.title).join(", ");
       } else if (tool === "validate_workflow_blocks") {
         title = "Сверка блоков с требованиями";
-        if (result && !result.error) {
+        if (result?.expression_check_pending) {
+          summary = "Проверка CEL не выполнена";
+        } else if (Array.isArray(result?.workflow_issues)) {
           const count = result.workflow_issues.length;
           summary = count ? "Замечаний к графу — " + count : "Граф покрывает требования.";
         }
@@ -696,7 +741,7 @@
     }
   }
 
-  const create = () => request(base, {});
+  const create = () => request(base, null);
   el("new").onclick = () => update(async () => {
     const session = await create();
     el("input").value = "";

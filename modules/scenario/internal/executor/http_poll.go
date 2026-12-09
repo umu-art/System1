@@ -190,7 +190,10 @@ func pollOneHTTPRun(ctx context.Context, db *pgxpool.Pool) (bool, error) {
 	sent := len(current.Data.Messages)
 	workCtx, cancel := context.WithTimeout(ctx, httpPollWorkBudget)
 	defer cancel()
-	if err := current.resumeHTTPPoll(workCtx); err != nil {
+	if err := current.loadDialogVariables(workCtx, db); err != nil {
+		return true, err
+	}
+	if err := current.resumeHTTPPoll(withCredentialDB(workCtx, db)); err != nil {
 		return true, err
 	}
 	if err := workCtx.Err(); err != nil {

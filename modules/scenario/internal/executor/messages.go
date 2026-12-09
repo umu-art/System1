@@ -217,7 +217,7 @@ func (m *Messaging) applyMessage(ctx context.Context, message dialogsapi.Message
 		if err != nil || tag.RowsAffected() == 0 || !member {
 			return err
 		}
-		current, err := routeMessage(ctx, tx, message, serviceID, eventID)
+		current, err := routeMessage(withCredentialDB(ctx, tx), tx, message, serviceID, eventID)
 		if errors.Is(err, pgx.ErrNoRows) || current == nil && err == nil {
 			return nil
 		}
