@@ -193,3 +193,91 @@ spec:
                             prefix_len: 8
                       principals:
                         - any: true
+    - applyTo: NETWORK_FILTER
+      match:
+        context: SIDECAR_OUTBOUND
+        listener:
+          filterChain:
+            name: PassthroughFilterChain
+            filter:
+              name: envoy.filters.network.tcp_proxy
+      patch:
+        operation: INSERT_BEFORE
+        value:
+          name: envoy.filters.network.rbac
+          typed_config:
+            "@type": type.googleapis.com/envoy.extensions.filters.network.rbac.v3.RBAC
+            stat_prefix: passthrough_private_deny
+            rules:
+              action: DENY
+              policies:
+                deny-non-public-egress:
+                  permissions:
+                    - destination_ip:
+                        address_prefix: 0.0.0.0
+                        prefix_len: 8
+                    - destination_ip:
+                        address_prefix: 10.0.0.0
+                        prefix_len: 8
+                    - destination_ip:
+                        address_prefix: 100.64.0.0
+                        prefix_len: 10
+                    - destination_ip:
+                        address_prefix: 127.0.0.0
+                        prefix_len: 8
+                    - destination_ip:
+                        address_prefix: 169.254.0.0
+                        prefix_len: 16
+                    - destination_ip:
+                        address_prefix: 172.16.0.0
+                        prefix_len: 12
+                    - destination_ip:
+                        address_prefix: 192.0.0.0
+                        prefix_len: 24
+                    - destination_ip:
+                        address_prefix: 192.0.2.0
+                        prefix_len: 24
+                    - destination_ip:
+                        address_prefix: 192.88.99.0
+                        prefix_len: 24
+                    - destination_ip:
+                        address_prefix: 192.168.0.0
+                        prefix_len: 16
+                    - destination_ip:
+                        address_prefix: 198.18.0.0
+                        prefix_len: 15
+                    - destination_ip:
+                        address_prefix: 198.51.100.0
+                        prefix_len: 24
+                    - destination_ip:
+                        address_prefix: 203.0.113.0
+                        prefix_len: 24
+                    - destination_ip:
+                        address_prefix: 224.0.0.0
+                        prefix_len: 4
+                    - destination_ip:
+                        address_prefix: 240.0.0.0
+                        prefix_len: 4
+                    - destination_ip:
+                        address_prefix: "::"
+                        prefix_len: 128
+                    - destination_ip:
+                        address_prefix: "::1"
+                        prefix_len: 128
+                    - destination_ip:
+                        address_prefix: "100::"
+                        prefix_len: 64
+                    - destination_ip:
+                        address_prefix: "2001:db8::"
+                        prefix_len: 32
+                    - destination_ip:
+                        address_prefix: "fc00::"
+                        prefix_len: 7
+                    - destination_ip:
+                        address_prefix: "fe80::"
+                        prefix_len: 10
+                    - destination_ip:
+                        address_prefix: "ff00::"
+                        prefix_len: 8
+                  principals:
+                    - any: true
