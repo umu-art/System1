@@ -43,6 +43,10 @@ spec:
                   valueFrom:
                     fieldRef:
                       fieldPath: metadata.uid
+                - name: K8S_MEM_LIMIT
+                  valueFrom:
+                    resourceFieldRef:
+                      resource: limits.memory
               resources:
                 requests:
                   cpu: 50m

@@ -24,6 +24,12 @@ spec:
             - name: http
               containerPort: 8080
 
+          env:
+            - name: K8S_MEM_LIMIT
+              valueFrom:
+                resourceFieldRef:
+                  resource: limits.memory
+
           envFrom:
             - configMapRef:
                 name: s1-env
