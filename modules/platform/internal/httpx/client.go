@@ -22,9 +22,17 @@ func NewClient(peer string, timeout time.Duration, log *slog.Logger) *http.Clien
 
 // NewExternalClient создаёт HTTP-клиент для внешнего API peer, он не передаёт X-Request-ID и пишет в лог только последний сегмент пути.
 func NewExternalClient(peer string, timeout time.Duration, log *slog.Logger) *http.Client {
+	return NewExternalClientWithTransport(peer, timeout, log, http.DefaultTransport)
+}
+
+// NewExternalClientWithTransport создаёт внешний HTTP-клиент с указанным базовым транспортом.
+func NewExternalClientWithTransport(peer string, timeout time.Duration, log *slog.Logger, base http.RoundTripper) *http.Client {
+	if base == nil {
+		base = http.DefaultTransport
+	}
 	return &http.Client{
 		Timeout:   timeout,
-		Transport: logTransport{peer: peer, log: log, lastSegment: true, base: http.DefaultTransport},
+		Transport: logTransport{peer: peer, log: log, lastSegment: true, base: base},
 	}
 }
 

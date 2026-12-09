@@ -15,6 +15,7 @@ spec:
       labels:
         app: s1-dialogs
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: s1-dialogs
           image: ghcr.io/umu-art/s1-dialogs

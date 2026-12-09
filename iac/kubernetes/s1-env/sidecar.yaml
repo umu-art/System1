@@ -1,0 +1,16 @@
+apiVersion: networking.istio.io/v1
+kind: Sidecar
+metadata:
+  name: default
+spec:
+  outboundTrafficPolicy:
+    mode: ALLOW_ANY
+  egress:
+    - hosts:
+        - ./*
+        - istio-system/*
+        - default/kubernetes.default.svc.cluster.local
+        - rabbitmq/rabbitmq.rabbitmq.svc.cluster.local
+        - redis/redis.redis.svc.cluster.local
+        - redis/redis-master.redis.svc.cluster.local
+        - tailscale/*

@@ -53,6 +53,9 @@ func TestGetFileContent(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	require.Equal(t, "application/pdf", resp.Header.Get("Content-Type"))
+	require.Equal(t, "nosniff", resp.Header.Get("X-Content-Type-Options"))
+	require.Equal(t, "sandbox", resp.Header.Get("Content-Security-Policy"))
+	require.Equal(t, "attachment; filename=doc.pdf", resp.Header.Get("Content-Disposition"))
 	require.Equal(t, int64(8), resp.ContentLength)
 	require.Equal(t, []byte("%PDF-1.7"), body)
 }

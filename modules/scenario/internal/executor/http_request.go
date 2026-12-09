@@ -21,6 +21,8 @@ import (
 const (
 	maxHTTPBody          = 1 << 20
 	defaultHTTPTimeoutMS = 10000
+	externalFetchHeader  = "X-S1-External-Fetch"
+	externalFetchValue   = "s1-workflow-engine"
 )
 
 type httpParameters struct {
@@ -198,7 +200,7 @@ func makeHTTPRequest(ctx context.Context, p httpParameters, serviceID string, ev
 	for name, binding := range p.Headers {
 		key := http.CanonicalHeaderKey(name)
 		switch key {
-		case "Host", "Content-Length", "Transfer-Encoding", "Connection", "Upgrade", "Trailer", "Proxy-Authorization":
+		case "Host", "Content-Length", "Transfer-Encoding", "Connection", "Upgrade", "Trailer", "Proxy-Authorization", externalFetchHeader:
 			return nil, errors.New("HTTP block cannot set a transport header")
 		}
 		if _, exists := req.Header[key]; exists {
@@ -231,6 +233,7 @@ func makeHTTPRequest(ctx context.Context, p httpParameters, serviceID string, ev
 	if body != nil && req.Header.Get("Content-Type") == "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	req.Header.Set(externalFetchHeader, externalFetchValue)
 	return req, nil
 }
 

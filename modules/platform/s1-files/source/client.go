@@ -11,13 +11,29 @@ import (
 	"system1/platform/internal/httpx"
 )
 
+const (
+	// ExternalFetchHeader помечает исходящие запросы импорта файлов для фильтрации на уровне Istio.
+	ExternalFetchHeader = "X-S1-External-Fetch"
+	ExternalFetchValue  = "s1-files"
+)
+
 // Client скачивает файлы по ссылкам из запросов на импорт, время скачивания ограничивает контекст.
 type Client struct {
 	http *http.Client
 }
 
 func New(log *slog.Logger) *Client {
-	return &Client{http: httpx.NewExternalClient("source", 0, log)}
+	return &Client{http: httpx.NewExternalClientWithTransport("source", 0, log, markerTransport{base: http.DefaultTransport})}
+}
+
+type markerTransport struct {
+	base http.RoundTripper
+}
+
+func (t markerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set(ExternalFetchHeader, ExternalFetchValue)
+	return t.base.RoundTrip(r)
 }
 
 // Open начинает скачивание и возвращает тело ответа и его Content-Type, тело закрывает вызывающий.

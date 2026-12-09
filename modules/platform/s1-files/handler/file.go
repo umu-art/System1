@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"mime"
 	"net/http"
 	"strconv"
 	"time"
@@ -90,8 +91,21 @@ func (h *File) GetFileContent(c echo.Context) error {
 		return err
 	}
 	defer func() { _ = body.Close() }()
-	c.Response().Header().Set(echo.HeaderContentLength, strconv.FormatInt(dto.Size, 10))
+	headers := c.Response().Header()
+	headers.Set(echo.HeaderContentLength, strconv.FormatInt(dto.Size, 10))
+	headers.Set(echo.HeaderXContentTypeOptions, "nosniff")
+	headers.Set(echo.HeaderContentSecurityPolicy, "sandbox")
+	headers.Set(echo.HeaderContentDisposition, contentDisposition(dto.Name))
 	return c.Stream(http.StatusOK, dto.MimeType, body)
+}
+
+func contentDisposition(name string) string {
+	if name != "" {
+		if v := mime.FormatMediaType("attachment", map[string]string{"filename": name}); v != "" {
+			return v
+		}
+	}
+	return "attachment"
 }
 
 func (h *File) DeleteFile(c echo.Context) error {
