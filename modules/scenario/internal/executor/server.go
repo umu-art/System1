@@ -69,7 +69,9 @@ func (h *handler) StartWorkflowRun(c echo.Context) error {
 	ctx := c.Request().Context()
 	current, err := loadRun(ctx, h.db, runID, false)
 	if errors.Is(err, pgx.ErrNoRows) {
-		current, err = h.start(ctx, runID, workflowID, body.EntryBlockId, recipient)
+		current, err = h.start(c.Request(), runID, workflowID, body.EntryBlockId, recipient)
+	} else if err == nil {
+		err = authorizeCredentialGraph(c.Request(), current.Graph)
 	}
 	if err != nil {
 		return runError(err)
@@ -95,9 +97,13 @@ func readParticipant(dialogID, clientID string) (participant, error) {
 	return participant{DialogID: dialogID, ClientID: clientID}, nil
 }
 
-func (h *handler) start(ctx context.Context, runID, workflowID, entry string, recipient participant) (*run, error) {
+func (h *handler) start(request *http.Request, runID, workflowID, entry string, recipient participant) (*run, error) {
+	ctx := request.Context()
 	snapshot, serviceID, err := h.loadSnapshot(ctx, workflowID)
 	if err != nil {
+		return nil, err
+	}
+	if err := authorizeCredentialGraph(request, snapshot); err != nil {
 		return nil, err
 	}
 	first, exists := snapshot[entry]
@@ -138,6 +144,10 @@ func (h *handler) start(ctx context.Context, runID, workflowID, entry string, re
 	current.ServiceID = serviceID
 	current.Recipient = recipient
 	err = pgx.BeginFunc(ctx, h.db, func(tx pgx.Tx) error {
+		ctx := withCredentialDB(ctx, tx)
+		if err := current.loadDialogVariables(ctx, tx); err != nil {
+			return err
+		}
 		ownerID := workflowhttp.TemporaryUserID(ctx)
 		inserted, err := insertRun(ctx, tx, current, serviceID, &ownerID)
 		if err != nil {
@@ -202,6 +212,9 @@ func (h *handler) GetWorkflowRun(c echo.Context) error {
 	if err != nil {
 		return runError(err)
 	}
+	if err := authorizeCredentialGraph(c.Request(), current.Graph); err != nil {
+		return err
+	}
 	return writeRun(c, current)
 }
 
@@ -218,6 +231,9 @@ func (h *handler) GetMessageWorkflowRun(c echo.Context) error {
 		WHERE i.id = $1 AND s.owner_id = $2 AND NOT s.removed`, id, workflowhttp.TemporaryUserID(ctx)))
 	if err != nil {
 		return runError(err)
+	}
+	if err := authorizeCredentialGraph(c.Request(), current.Graph); err != nil {
+		return err
 	}
 	return writeRun(c, current)
 }
@@ -278,6 +294,11 @@ func (h *handler) acceptEvent(c echo.Context, body runEvent, serviceID string) e
 		if err != nil {
 			return err
 		}
+		if serviceID == "" {
+			if err := authorizeCredentialGraph(c.Request(), current.Graph); err != nil {
+				return err
+			}
+		}
 		if serviceID == "" && current.Recipient.DialogID != "" {
 			return echo.NewHTTPError(http.StatusConflict, "Dialog text must come from s1-dialogs")
 		}
@@ -294,8 +315,11 @@ func (h *handler) acceptEvent(c echo.Context, body runEvent, serviceID string) e
 		if err != nil {
 			return err
 		}
+		if err := current.loadDialogVariables(ctx, tx); err != nil {
+			return err
+		}
 		sent := len(current.Data.Messages)
-		if err := current.acceptAt(ctx, waitKey, body); err != nil {
+		if err := current.acceptAt(withCredentialDB(ctx, tx), waitKey, body); err != nil {
 			return echo.NewHTTPError(http.StatusConflict, err.Error())
 		}
 		if serviceID != "" {
@@ -357,6 +381,9 @@ func saveProgress(ctx context.Context, tx pgx.Tx, current *run, sent int, ownerI
 }
 
 func persistProgress(ctx context.Context, tx pgx.Tx, current *run, sent int, scope string, scopeID any) error {
+	if err := current.saveDialogVariables(ctx, tx); err != nil {
+		return err
+	}
 	tag, err := tx.Exec(ctx, `UPDATE workflow.runs r
   SET current_block_id=NULLIF($2,''),status=$3,variables=$4,state=$5,next_http_poll_at=$7,updated=now()
   `+scope, current.ID, current.BlockID, current.Status, current.Variables, current.Data, scopeID, current.NextHTTPPollAt)

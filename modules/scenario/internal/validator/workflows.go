@@ -2,6 +2,7 @@ package validator
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -32,6 +33,7 @@ func NewServer(db *pgxpool.Pool, catalog *Catalog) *echo.Echo {
 	h := &handler{db: db, catalog: catalog}
 	handlers.RouteWorkflowAPI(e, h)
 	handlers.RouteBlockAPI(e, h)
+	handlers.RoutePreviewAPI(e, h)
 	return e
 }
 
@@ -70,7 +72,7 @@ func (h *handler) PublishWorkflowGraph(c echo.Context) error {
 	if err := h.validateBatch(body.Blocks); err != nil {
 		return blockResponse(c, err, http.StatusOK)
 	}
-	ctx := c.Request().Context()
+	ctx := workflowhttp.WithOwnerRequest(c.Request())
 	userID := workflowhttp.TemporaryUserID(ctx)
 	err = pgx.BeginFunc(ctx, h.db, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
@@ -152,7 +154,7 @@ func (h *handler) UpdateWorkflow(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	ctx := c.Request().Context()
+	ctx := workflowhttp.WithOwnerRequest(c.Request())
 	var workflow models.WorkflowDto
 	err = pgx.BeginFunc(ctx, h.db, func(tx pgx.Tx) error {
 		var err error
@@ -164,6 +166,15 @@ func (h *handler) UpdateWorkflow(c echo.Context) error {
 			RETURNING w.id::text, w.service_id::text`, workflowID, workflowhttp.TemporaryUserID(ctx), serviceID))
 		if err != nil {
 			return err
+		}
+		var plan json.RawMessage
+		if err := tx.QueryRow(ctx, "SELECT compiled_graph FROM workflow_validator.workflows WHERE id=$1", workflowID).Scan(&plan); err != nil {
+			return err
+		}
+		if workflowhttp.HasHTTPSecret(plan) {
+			if err := workflowhttp.RequireGraphOwner(ctx); err != nil {
+				return err
+			}
 		}
 		return checkEntryTriggers(ctx, tx, workflowID, serviceID)
 	})

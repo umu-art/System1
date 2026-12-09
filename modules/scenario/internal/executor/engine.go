@@ -47,6 +47,7 @@ type run struct {
 	BlockID        string
 	Status         string
 	Variables      runVariables
+	Dialog         dialogVariables
 	Graph          graph
 	Recipient      participant
 	Data           runState
@@ -415,6 +416,12 @@ func (r *run) read(path, eventText string) (any, error) {
 	}
 	if suffix, ok := strings.CutPrefix(path, "state."); ok {
 		return lookup(r.Variables.State, suffix, path)
+	}
+	if suffix, ok := strings.CutPrefix(path, "dialog."); ok {
+		value, err := lookup(r.Dialog.values, suffix, path)
+		if err == nil || (suffix != "result" && !strings.HasPrefix(suffix, "result.")) {
+			return value, err
+		}
 	}
 	for end := len(path); end > 0; {
 		index := strings.LastIndex(path[:end], ".result")

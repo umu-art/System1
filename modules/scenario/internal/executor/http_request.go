@@ -80,7 +80,7 @@ func (r *run) finishHTTP(id string, targets map[string]string, result map[string
 }
 
 func (r *run) requestHTTP(ctx context.Context, params httpParameters, eventText string) (map[string]any, httpOutcome) {
-	req, err := makeHTTPRequest(ctx, params, func(source string) (any, error) {
+	req, err := makeHTTPRequest(ctx, params, r.ServiceID, func(source string) (any, error) {
 		return r.evaluate(source, eventText, nil)
 	})
 	if err != nil {
@@ -144,7 +144,7 @@ func jsonbText(data []byte) bool {
 	return true
 }
 
-func makeHTTPRequest(ctx context.Context, p httpParameters, eval func(string) (any, error)) (*http.Request, error) {
+func makeHTTPRequest(ctx context.Context, p httpParameters, serviceID string, eval func(string) (any, error)) (*http.Request, error) {
 	u, err := url.Parse(p.URL)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
 		return nil, errors.New("HTTP URL must be an absolute HTTPS URL")
@@ -203,6 +203,23 @@ func makeHTTPRequest(ctx context.Context, p httpParameters, eval func(string) (a
 		}
 		if _, exists := req.Header[key]; exists {
 			return nil, errors.New("Duplicate HTTP header")
+		}
+		if ref, ok := binding.(map[string]any); ok {
+			if raw, exists := ref["$secret"]; exists {
+				name, ok := raw.(string)
+				prefix, hasPrefix := ref["prefix"].(string)
+				if !ok || !httpCredentialName.MatchString(name) || len(ref) > 2 ||
+					(len(ref) == 2 && !hasPrefix) || len(prefix) > 64 ||
+					strings.ContainsFunc(prefix, func(r rune) bool { return r < ' ' || r > '~' }) {
+					return nil, errors.New("Invalid HTTP credential reference")
+				}
+				value, err := resolveHTTPCredential(ctx, serviceID, credentialOrigin(u), name)
+				if err != nil {
+					return nil, err
+				}
+				req.Header.Set(key, prefix+value)
+				continue
+			}
 		}
 		value, err := expressions.BindJSON(binding, eval)
 		text, ok := value.(string)

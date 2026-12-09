@@ -10,7 +10,7 @@ import { cn, shortUuid } from '@/lib/utils'
 import { toast } from 'sonner'
 import { CopilotInspector, type InspectorTab } from './CopilotInspector'
 import { parseSpecification, parseValidation, STARTER_PROMPTS } from './copilot-spec'
-import type { SaveCopilotConfiguration } from './CopilotWorkflowGraph'
+import { CopilotIntegrationForms, type SaveCopilotConfiguration } from './CopilotIntegrationForms'
 import { useVoiceInput } from './useVoiceInput'
 
 type MobilePane = 'chat' | 'inspector'
@@ -195,7 +195,7 @@ export function CopilotPage() {
           </p>
         )}
 
-        <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto p-5">
+        <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
           {(!session || session.dialog.length === 0) && !pendingUserMessage ? (
             <div className="mx-auto flex h-full max-w-xl flex-col items-center justify-center text-center">
               <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-domain-copilot/30 bg-domain-copilot/10 text-domain-copilot">
@@ -272,44 +272,55 @@ export function CopilotPage() {
           )}
         </div>
 
-        <form onSubmit={handleSubmit} className="border-t border-border bg-sidebar p-4">
-          <div className="flex items-end gap-2">
-            <Textarea
-              value={input}
+        <div className="shrink-0 border-t border-border bg-sidebar">
+          {session && (
+            <CopilotIntegrationForms
+              key={session.id}
+              session={session}
+              workflowTitles={parsedSpec?.workflows.map((workflow) => workflow.title) ?? []}
               disabled={composerBusy}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault()
-                  if (input.trim() && !composerBusy) {
-                    sendMessageMutation.mutate(input.trim())
-                  }
-                }
-              }}
-              placeholder="Опишите задачу или ответьте на вопрос Копилота…"
-              className="min-h-[44px] max-h-36 resize-none py-2.5"
+              onSave={saveConfiguration}
             />
-            <div className="flex shrink-0 flex-col gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={!voice.enabled || chatBusy || voice.phase === 'connecting' || voice.phase === 'transcribing'}
-                aria-pressed={voice.phase === 'recording'}
-                onClick={() => void voice.toggle()}
-              >
-                {voice.phase === 'recording' ? <Square className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
-                {voice.phase === 'recording' ? 'Остановить' : 'Записать голос'}
-              </Button>
-              <Button type="submit" disabled={!input.trim() || composerBusy} className="h-[44px]">
-                <Send className="h-3.5 w-3.5" />
-                Отправить
-              </Button>
+          )}
+          <form onSubmit={handleSubmit} className="p-4">
+            <div className="flex items-end gap-2">
+              <Textarea
+                value={input}
+                disabled={composerBusy}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault()
+                    if (input.trim() && !composerBusy) {
+                      sendMessageMutation.mutate(input.trim())
+                    }
+                  }
+                }}
+                placeholder="Опишите задачу или ответьте на вопрос Копилота…"
+                className="min-h-[44px] max-h-36 resize-none py-2.5"
+              />
+              <div className="flex shrink-0 flex-col gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={!voice.enabled || chatBusy || voice.phase === 'connecting' || voice.phase === 'transcribing'}
+                  aria-pressed={voice.phase === 'recording'}
+                  onClick={() => void voice.toggle()}
+                >
+                  {voice.phase === 'recording' ? <Square className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+                  {voice.phase === 'recording' ? 'Остановить' : 'Записать голос'}
+                </Button>
+                <Button type="submit" disabled={!input.trim() || composerBusy} className="h-[44px]">
+                  <Send className="h-3.5 w-3.5" />
+                  Отправить
+                </Button>
+              </div>
             </div>
-          </div>
-          {voice.phase === 'connecting' && <p role="status" className="mt-2 text-xs text-muted">Подключаю микрофон…</p>}
-          {voice.phase === 'transcribing' && <p role="status" className="mt-2 text-xs text-muted">Распознаю речь…</p>}
-          {voice.error && <p role="alert" className="mt-2 text-xs text-domain-danger">{voice.error}</p>}
-        </form>
+            {voice.phase === 'connecting' && <p role="status" className="mt-2 text-xs text-muted">Подключаю микрофон…</p>}
+            {voice.phase === 'transcribing' && <p role="status" className="mt-2 text-xs text-muted">Распознаю речь…</p>}
+            {voice.error && <p role="alert" className="mt-2 text-xs text-domain-danger">{voice.error}</p>}
+          </form>
+        </div>
       </div>
 
       <CopilotInspector
@@ -323,8 +334,6 @@ export function CopilotPage() {
           setMobilePane('chat')
         }}
         visibleOnMobile={mobilePane === 'inspector'}
-        graphBusy={composerBusy}
-        onSaveConfiguration={saveConfiguration}
       />
     </div>
   )

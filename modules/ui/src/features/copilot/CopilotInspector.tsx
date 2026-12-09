@@ -10,7 +10,7 @@ import { useState } from 'react'
 import { Badge, Card, ErrorBoundary, JsonViewer, SegmentedTabs } from '@/components/ui'
 import type { CopilotSessionSnapshot } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { CopilotWorkflowGraph, type SaveCopilotConfiguration } from './CopilotWorkflowGraph'
+import { CopilotWorkflowGraph } from './CopilotWorkflowGraph'
 import {
   isRecord,
   type ParsedSpecification,
@@ -29,8 +29,6 @@ export function CopilotInspector({
   onTabChange,
   onPickQuestion,
   visibleOnMobile,
-  graphBusy,
-  onSaveConfiguration,
 }: {
   session: CopilotSessionSnapshot | null
   parsedSpec: ParsedSpecification | null
@@ -39,8 +37,6 @@ export function CopilotInspector({
   onTabChange: (tab: InspectorTab) => void
   onPickQuestion: (question: string) => void
   visibleOnMobile: boolean
-  graphBusy: boolean
-  onSaveConfiguration: SaveCopilotConfiguration
 }) {
   const reqMap = new Map<string, RequirementItem>(
     (parsedSpec?.prd?.requirements ?? []).map((r) => [r.id, r]),
@@ -99,8 +95,6 @@ export function CopilotInspector({
               workflows={parsedSpec?.workflows ?? []}
               reqMap={reqMap}
               session={session}
-              busy={graphBusy}
-              onSaveConfiguration={onSaveConfiguration}
             />
           </ErrorBoundary>
         )}
@@ -294,14 +288,10 @@ function WorkflowMapView({
   workflows,
   reqMap,
   session,
-  busy,
-  onSaveConfiguration,
 }: {
   workflows: ParsedWorkflow[]
   reqMap: Map<string, RequirementItem>
   session: CopilotSessionSnapshot | null
-  busy: boolean
-  onSaveConfiguration: SaveCopilotConfiguration
 }) {
   const [expandedReqKey, setExpandedReqKey] = useState<string | null>(null)
 
@@ -387,10 +377,7 @@ function WorkflowMapView({
               <CopilotWorkflowGraph
                 blocks={session?.workflow_blocks?.[idx] ?? []}
                 build={build}
-                configuration={session?.workflow_configuration?.[idx]}
                 workflowIndex={idx}
-                busy={busy}
-                onSave={onSaveConfiguration}
               />
             )}
           </Card>
@@ -487,7 +474,9 @@ function TraceTimelineView({ session }: { session: CopilotSessionSnapshot | null
                 summary = typeof res?.block_count === 'number' ? 'Блоки · ' + res.block_count : ''
               } else if (normalizedTool === 'validate_workflow_blocks') {
                 title = 'Сверка блоков с требованиями'
-                if (Array.isArray(res?.workflow_issues)) {
+                if (res?.expression_check_pending === true) {
+                  summary = 'Проверка CEL не выполнена'
+                } else if (Array.isArray(res?.workflow_issues)) {
                   summary = res.workflow_issues.length
                     ? 'Замечаний · ' + res.workflow_issues.length
                     : 'Сверка прошла без замечаний'

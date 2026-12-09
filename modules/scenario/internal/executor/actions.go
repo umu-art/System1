@@ -18,10 +18,18 @@ func (r *run) writeVariable(kind, path string, value any) error {
 	case "input":
 	case "state":
 		target = r.Variables.State
+	case "dialog":
+		if r.Recipient.DialogID == "" {
+			return errors.New("dialog variables require a dialog")
+		}
+		target = r.Dialog.values
 	default:
 		return fmt.Errorf("Invalid variable path %q", path)
 	}
 	root := maps.Clone(target)
+	if root == nil {
+		root = map[string]any{}
+	}
 	target = root
 	keys := strings.Split(suffix, ".")
 	for _, key := range keys[:len(keys)-1] {
@@ -56,10 +64,13 @@ func (r *run) writeVariable(kind, path string, value any) error {
 		value = delta
 	}
 	target[key] = value
-	if namespace == "input" {
+	switch namespace {
+	case "input":
 		r.Variables.Input = root
-	} else {
+	case "state":
 		r.Variables.State = root
+	case "dialog":
+		r.Dialog.values, r.Dialog.dirty = root, true
 	}
 	return nil
 }

@@ -379,6 +379,64 @@ paths:
               schema:
                 $ref: '#/components/schemas/WorkflowManifestDto'
 
+  /internal/workflow-validator/cel/preview:
+    post:
+      tags:
+        - preview
+      operationId: previewWorkflowExpressions
+      summary: Вычислить выражения CEL с переданными значениями
+      description: Внутренний метод для проверки выражений без запуска сценария.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              minItems: 1
+              maxItems: 6
+              items:
+                $ref: '#/components/schemas/WorkflowExpressionCase'
+      responses:
+        '200':
+          description: Результат или ошибка каждого выражения в том же порядке.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/WorkflowExpressionResult'
+        '400':
+          description: Некорректный набор проверок.
+
+  /internal/workflow-validator/cel/validate-blocks:
+    post:
+      tags:
+        - preview
+      operationId: validateWorkflowBlockExpressions
+      summary: Проверить синтаксис выражений CEL в блоках
+      description: Внутренний метод проверки черновика без сохранения и запуска.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              minItems: 1
+              maxItems: 200
+              items:
+                $ref: 'workflow-blocks.schema.yaml#/components/schemas/WorkflowBlockDto'
+      responses:
+        '200':
+          description: Замечания к выражениям с идентификаторами блоков.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+        '400':
+          description: Некорректный набор блоков.
+
 components:
   parameters:
     WorkflowId:
@@ -402,6 +460,28 @@ components:
       example: voice.wait_text
 
   schemas:
+    WorkflowExpressionCase:
+      type: object
+      required:
+        - expression
+        - variables
+      properties:
+        expression:
+          type: string
+          minLength: 1
+          maxLength: 2048
+        variables:
+          type: object
+          additionalProperties: true
+    WorkflowExpressionResult:
+      type: object
+      properties:
+        result:
+          description: Значение выражения при успешном вычислении.
+        error:
+          type: string
+          description: Ошибка компиляции или вычисления выражения.
+
     WorkflowManifestDto:
       type: object
       required:

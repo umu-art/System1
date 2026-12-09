@@ -64,6 +64,7 @@ func (r *run) changeVariables(id string, p parameters, text string) (string, err
 		}
 	}
 	r.Variables = draft.Variables
+	r.Dialog = draft.Dialog
 	r.Data.Frames = draft.Data.Frames
 	r.Data.Results[id] = map[string]any{"changed": changed, "before": before}
 	return p.Next, nil
@@ -80,6 +81,11 @@ func (r *run) applyAssignment(a assignment, text string) (bool, error) {
 		root = r.Variables.State
 	case "input":
 		root = r.Variables.Input
+	case "dialog":
+		if r.Recipient.DialogID == "" {
+			return false, fmt.Errorf("dialog variables require a dialog")
+		}
+		root = r.Dialog.values
 	case "local":
 		if scope == "" {
 			return false, fmt.Errorf("local requires component scope")
@@ -138,6 +144,8 @@ func (r *run) applyAssignment(a assignment, text string) (bool, error) {
 		r.Variables.State = root
 	case "input":
 		r.Variables.Input = root
+	case "dialog":
+		r.Dialog.values, r.Dialog.dirty = root, true
 	case "local":
 		f := r.Data.Frames[scope]
 		f.Local = root

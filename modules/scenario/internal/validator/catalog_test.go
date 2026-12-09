@@ -26,7 +26,7 @@ func TestCatalogExamples(t *testing.T) {
 		t.Fatal(err)
 	}
 	examples := map[string][]string{
-		"poll_http":       {`{"request":{"url":"https://example.org/api/jobs/{id}","path_params":{"id":{"$cel":"steps.submit.result.body.id"}},"response":{"type":"json"}},"success_when":"response.body.done == true","on":{"success":"done"}}`},
+		"poll_http":       {`{"request":{"url":"https://example.org/api/jobs/{id}","path_params":{"id":{"$cel":"steps.submit.result.body.id"}},"headers":{"Authorization":{"$secret":"job_api_key","prefix":"Bearer "}},"response":{"type":"json"}},"success_when":"response.body.done == true","on":{"success":"done"}}`},
 		"http":            {`{"method":"GET","url":"https://example.org","query":{"search":{"$cel":"input.text"}},"response":{"type":"json"},"on":{"success":"done"}}`},
 		"set":             {`{"assign":[{"var":"state.count","op":"increment","value":1}]}`},
 		"handoff_support": {`{"onError":"fallback"}`},

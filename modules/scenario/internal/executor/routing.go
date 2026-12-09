@@ -39,6 +39,9 @@ func routeMessage(ctx context.Context, tx pgx.Tx, message dialogsapi.MessageDto,
 		next, _, err := enterWorkflow(ctx, tx, serviceID, recipient, event, "wait_message")
 		return next, err
 	}
+	if err := current.loadDialogVariables(ctx, tx); err != nil {
+		return nil, err
+	}
 	sent := len(current.Data.Messages)
 	if err := current.acceptAt(ctx, key, event); err != nil {
 		return nil, err
@@ -104,6 +107,9 @@ func enterWorkflow(ctx context.Context, tx pgx.Tx, serviceID string, recipient p
 	current := newRun(uuid.NewSHA1(uuid.NameSpaceOID, []byte(serviceID+"/"+workflowID+"/"+event.EventId)).String(), workflowID, entryID, snapshot)
 	current.ServiceID = serviceID
 	current.Recipient = recipient
+	if err := current.loadDialogVariables(ctx, tx); err != nil {
+		return nil, false, err
+	}
 	current.advance(ctx, event.Text)
 	if entryType == "wait_message" {
 		if err := current.acceptAt(ctx, "block:"+entryID, event); err != nil {
@@ -119,7 +125,7 @@ func enterWorkflow(ctx context.Context, tx pgx.Tx, serviceID string, recipient p
 	if !inserted {
 		return nil, true, nil
 	}
-	return current, true, nil
+	return current, true, current.saveDialogVariables(ctx, tx)
 }
 
 func remindActiveRun(ctx context.Context, tx pgx.Tx, workflowID, entryID, serviceID string, recipient participant, event runEvent) (*run, error) {

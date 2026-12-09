@@ -60,7 +60,7 @@ components:
                 "properties": {
                   "command": {"$ref": "#/$defs/commandName", "description": "Имя команды со слешем."},
                   "scope": {
-                    "description": "entry открывает запуск, run продолжает ожидающий запуск. Имя каждой внешней команды уникально в сервисе.",
+                    "description": "entry открывает запуск. В сервисе для каждого имени команды допускается один блок со scope entry. Блоки со scope run ждут команду в текущем запуске и могут использовать то же имя, что и внешний вход или другие ожидания.",
                     "$ref": "#/$defs/scope"
                   },
                   "next": {"$ref": "#/$defs/blockId", "description": "ID следующего блока после успешного шага."}
@@ -140,8 +140,8 @@ components:
                   },
                   "readPath": {
                     "type": "string",
-                    "pattern": "^(?:event\\.text|(?:input|state|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
-                    "description": "Путь в input или state, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
+                    "pattern": "^(?:event\\.text|(?:input|state|dialog|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
+                    "description": "Путь в input, state или dialog, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
                   },
                   "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."}
                 }
@@ -149,7 +149,11 @@ components:
 
           - type: send_message
             description: >-
-              Отправляет пользователю текст или медиа, при необходимости с кнопками. Ссылка в text доставляет всю строку, на которую указывает. Буквальный текст отправляется как задан, без подстановки переменных внутри строки. После отправки переходит в next, если он задан.
+              Отправляет пользователю текст или медиа, при необходимости с кнопками. Ссылка в text доставляет всю строку, на которую указывает.
+              В syntaxVersion 2 выражения в {{ ... }} вычисляются стандартным CEL. Внутри выражения результат блока без отдельного имени читается как steps.<id>.result, например steps.request.result.body. Путь <id>.result используется в поле ref, у него другой синтаксис.
+              Расширения CEL, включая join для списков строк, недоступны.
+              Результат шаблона, отличный от строки, подставляется в виде JSON. В syntaxVersion 1 строка отправляется как задана.
+              После отправки переходит в next, если он задан.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -188,8 +192,8 @@ components:
                   },
                   "readPath": {
                     "type": "string",
-                    "pattern": "^(?:event\\.text|(?:input|state|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
-                    "description": "Путь в input или state, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
+                    "pattern": "^(?:event\\.text|(?:input|state|dialog|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
+                    "description": "Путь в input, state или dialog, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
                   },
                   "button": {
                     "type": "object",
@@ -237,13 +241,14 @@ components:
 
           - type: set_value
             description: >-
-              Записывает значение в переменную запуска по пути ref.
+              Записывает значение по пути ref. input.* и state.* принадлежат запуску.
+              dialog.* принадлежит диалогу в текущем сервисе и доступен в следующих запусках этого диалога.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
                 "properties": {
-                  "ref": {"$ref": "#/$defs/writePath", "description": "Путь для записи в input или state."},
+                  "ref": {"$ref": "#/$defs/writePath", "description": "Путь для записи в input, state или dialog."},
                   "value": {
                     "description": "Скалярный литерал либо объект {ref}. Ссылка может вернуть объект, например результат генерации.",
                     "type": ["string", "number", "boolean", "null", "object"],
@@ -257,11 +262,11 @@ components:
                 },
                 "required": ["ref", "value"],
                 "$defs": {
-                  "writePath": {"type": "string", "pattern": "^(?:input|state)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*$"},
+                  "writePath": {"type": "string", "pattern": "^(?:input|state|dialog)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*$"},
                   "readPath": {
                     "type": "string",
-                    "pattern": "^(?:event\\.text|(?:input|state|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
-                    "description": "Путь в input или state, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
+                    "pattern": "^(?:event\\.text|(?:input|state|dialog|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
+                    "description": "Путь в input, state или dialog, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
                   },
                   "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."}
                 }
@@ -269,7 +274,7 @@ components:
 
           - type: add_value
             description: >-
-              Прибавляет value к числовой переменной по пути ref.
+              Прибавляет value к числовой переменной по пути ref. Для общей переменной диалога используйте dialog.*.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -281,7 +286,7 @@ components:
                 },
                 "required": ["ref", "value"],
                 "$defs": {
-                  "writePath": {"type": "string", "pattern": "^(?:input|state)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*$"},
+                  "writePath": {"type": "string", "pattern": "^(?:input|state|dialog)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*$"},
                   "numberValue": {
                     "type": ["number", "object"],
                     "properties": {
@@ -292,8 +297,8 @@ components:
                   },
                   "readPath": {
                     "type": "string",
-                    "pattern": "^(?:event\\.text|(?:input|state|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
-                    "description": "Путь в input или state, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
+                    "pattern": "^(?:event\\.text|(?:input|state|dialog|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
+                    "description": "Путь в input, state или dialog, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
                   },
                   "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."}
                 }
@@ -356,8 +361,8 @@ components:
                   }, {"type":"object","properties":{"expr":{"type":"string","minLength":1},"next":{"$ref":"#/$defs/blockId"}},"required":["expr","next"],"additionalProperties":false}]},
                   "readPath": {
                     "type": "string",
-                    "pattern": "^(?:event\\.text|(?:input|state|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
-                    "description": "Путь в input или state, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
+                    "pattern": "^(?:event\\.text|(?:input|state|dialog|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
+                    "description": "Путь в input, state или dialog, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
                   },
                   "scalar": {
                     "type": ["string", "number", "boolean", "null"]
@@ -377,6 +382,7 @@ components:
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
+                "x-s1-copilot-service-settings": "sales",
                 "properties": {
                   "amount": {"$ref": "#/$defs/amount", "description": "Положительная сумма десятичной строкой с двумя знаками в рублях и код валюты RUB."},
                   "description": {
@@ -415,6 +421,7 @@ components:
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
                 "x-s1-copilot-form-fields": ["model"],
+                "x-s1-copilot-new-build": false,
                 "properties": {
                   "model": {"type": "string", "minLength": 1, "description": "Идентификатор вызываемой модели."},
                   "token": {
@@ -453,8 +460,8 @@ components:
                   },
                   "readPath": {
                     "type": "string",
-                    "pattern": "^(?:event\\.text|(?:input|state|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
-                    "description": "Путь в input или state, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
+                    "pattern": "^(?:event\\.text|(?:input|state|dialog|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
+                    "description": "Путь в input, state или dialog, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
                   },
                   "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."}
                 }
@@ -468,6 +475,7 @@ components:
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
                 "x-s1-copilot-form-fields": ["model"],
+                "x-s1-copilot-new-build": false,
                 "properties": {
                   "model": {"type": "string", "minLength": 1, "description": "Идентификатор вызываемой модели."},
                   "token": {
@@ -498,8 +506,8 @@ components:
                   },
                   "readPath": {
                     "type": "string",
-                    "pattern": "^(?:event\\.text|(?:input|state|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
-                    "description": "Путь в input или state, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
+                    "pattern": "^(?:event\\.text|(?:input|state|dialog|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
+                    "description": "Путь в input, state или dialog, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
                   },
                   "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."},
                   "inputItem": {
@@ -534,7 +542,8 @@ components:
 
           - type: set
             description: >-
-              Атомарная последовательность изменений. Строковые value, expect, when, match и update — CEL без префикса. Строковый литерал CEL заключается в кавычки.
+              Атомарная последовательность изменений. dialog.* хранит значения между запусками того же диалога. input.* и state.* принадлежат запуску.
+              Строковые value, expect, when, match и update — CEL без префикса. Строковый литерал CEL заключается в кавычки.
             schema: |-
               {
                 "type": "object",
@@ -552,7 +561,7 @@ components:
                       "properties": {
                         "var": {
                           "type": "string",
-                          "pattern": "^(input|state|local)\\.[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$"
+                          "pattern": "^(input|state|dialog|local)\\.[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$"
                         },
                         "op": {
                           "enum": [
@@ -745,13 +754,25 @@ components:
           - type: http
             description: >-
               Выполняет один запрос к публичному HTTPS API. При ответе 2xx сохраняет result.status
-              и result.body. Пустой ответ JSON записывается как null. При ошибке сохраняет
-              result.error и HTTP-статус, если он получен. Выбирает переход on.success, on.error или on.timeout.
+              и result.body. Пустой ответ JSON записывается как null. При ошибке result.error —
+              строка с описанием, а result.status — отдельное поле с числовым HTTP-статусом
+              или null, если ответ не получен. Выбирает переход on.success, on.error или on.timeout.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
                 "additionalProperties": false,
+                "x-s1-copilot-secret-bindings": ["headers"],
+                "x-s1-copilot-form-bindings": {
+                  "model": [
+                    ["body", "value", "model"],
+                    ["body", "value", "model_id"],
+                    ["body", "value", "modelId"],
+                    ["query", "model"],
+                    ["query", "model_id"],
+                    ["path_params", "model"]
+                  ]
+                },
                 "required": [
                   "method",
                   "url",
@@ -807,10 +828,13 @@ components:
                         },
                         {
                           "$ref": "#/$defs/binding"
+                        },
+                        {
+                          "$ref": "#/$defs/secret_header"
                         }
                       ]
                     },
-                    "description": "Заголовки запроса. Значения литералов сохраняются в графе. Используйте в примерах только демонстрационные ключи."
+                    "description": "Заголовки запроса. Для учётных данных используйте ссылку $secret, например {\"$secret\":\"provider_api_key\",\"prefix\":\"Bearer \"}. Владелец вводит ключ отдельно для сервиса и адреса API. Значения литералов сохраняются в графе."
                   },
                   "body": {
                     "type": "object",
@@ -917,6 +941,21 @@ components:
                   }
                 },
                 "$defs": {
+                  "secret_header": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["$secret"],
+                    "properties": {
+                      "$secret": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                      },
+                      "prefix": {
+                        "type": "string",
+                        "pattern": "^[ -~]{0,64}$"
+                      }
+                    }
+                  },
                   "binding": {
                     "type": "object",
                     "additionalProperties": false,
@@ -959,6 +998,7 @@ components:
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
+                "x-s1-copilot-secret-bindings": ["request.headers"],
                 "additionalProperties": false,
                 "required": [
                   "request",
@@ -1015,10 +1055,13 @@ components:
                             },
                             {
                               "$ref": "#/$defs/binding"
+                            },
+                            {
+                              "$ref": "#/$defs/secret_header"
                             }
                           ]
                         },
-                        "description": "Заголовки запроса. Значения литералов сохраняются в графе. Используйте в примерах только демонстрационные ключи."
+                        "description": "Заголовки запроса. Для учётных данных используйте ссылку $secret, как в блоке http."
                       },
                       "response": {
                         "type": "object",
@@ -1107,6 +1150,21 @@ components:
                   }
                 },
                 "$defs": {
+                  "secret_header": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["$secret"],
+                    "properties": {
+                      "$secret": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                      },
+                      "prefix": {
+                        "type": "string",
+                        "pattern": "^[ -~]{0,64}$"
+                      }
+                    }
+                  },
                   "binding": {
                     "type": "object",
                     "additionalProperties": false,

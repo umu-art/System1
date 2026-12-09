@@ -5,6 +5,7 @@ import os
 from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
+from time import sleep
 from typing import Annotated, Literal
 from uuid import uuid4
 
@@ -12,11 +13,17 @@ import httpx
 from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
+from api_documentation import ApiResearchRequest, MAX_RESEARCH_CALLS, RESEARCH_API_TOOL, research_api
+from workflow_checks import (
+    CHECK_EXPRESSIONS_TOOL, EXPRESSION_CHECK_BATCHES, block_expression_issues, check_expressions, expression_checker_url,
+)
 from workflow_blocks import (
     BEHAVIOR_CATALOG,
     BuildResult,
     CATALOG,
-    CONFIGURATION_FIELDS,
+    TYPE_SCHEMAS,
+    configuration_fields,
+    credential_fields,
     review_build,
     update_build_settings,
     workflow_behavior_blocks,
@@ -24,6 +31,7 @@ from workflow_blocks import (
 
 
 logger = logging.getLogger("scenario_builder.timeweb")
+TIMEWEB_CONNECTION_ATTEMPTS = 5
 SENSITIVE_HEADERS = {"authorization", "proxy-authorization", "cookie", "set-cookie", "api-key", "x-api-key"}
 
 
@@ -134,21 +142,36 @@ class TimewebModerationError(RuntimeError):
     pass
 
 
-def log_timeweb_response(response, operation, reason):
-    authorization = response.request.headers.get("authorization", "")
+def log_timeweb_failure(request, operation, reason, response=None):
+    authorization = request.headers.get("authorization", "")
     credential = authorization.removeprefix("Bearer ")
 
     def redact(value):
         return value.replace(credential, "[redacted]") if credential else value
 
-    headers = [
-        (name, "[redacted]" if name in SENSITIVE_HEADERS else redact(value))
-        for name, value in response.headers.multi_items()
-    ]
+    def safe_headers(headers):
+        return [
+            (name, "[redacted]" if name in SENSITIVE_HEADERS else redact(value))
+            for name, value in headers.multi_items()
+        ]
+
+    if "multipart_log" in request.extensions:
+        request_body = redact(json.dumps(request.extensions["multipart_log"], ensure_ascii=False))
+    else:
+        request_body = redact(request.content.decode("utf-8", errors="replace"))
+
     logger.error(
-        "Timeweb operation=%s failure=%s status=%d headers=%s body=%r",
-        operation, reason, response.status_code, headers, redact(response.text),
+        "Timeweb operation=%s failure=%s method=%s url=%s request_headers=%s request_body=%r "
+        "status=%s response_headers=%s response_body=%r",
+        operation, reason, request.method, redact(str(request.url)), safe_headers(request.headers), request_body,
+        response.status_code if response is not None else "no HTTP response",
+        safe_headers(response.headers) if response is not None else None,
+        redact(response.text) if response is not None else None,
     )
+
+
+def log_timeweb_response(response, operation, reason):
+    log_timeweb_failure(response.request, operation, reason, response)
 
 
 class TimewebOutput(list):
@@ -168,11 +191,27 @@ class Timeweb:
         self.client = client
         self.model = model
 
-    def post_json(self, endpoint, operation, **request):
+    def post_json(self, endpoint, operation, **options):
+        request = None
         try:
-            result = self.client.post(endpoint, **request)
+            request = self.client.build_request("POST", endpoint, **options)
+            for attempt in range(1, TIMEWEB_CONNECTION_ATTEMPTS + 1):
+                try:
+                    result = self.client.send(request)
+                    break
+                except (httpx.ConnectError, httpx.ConnectTimeout) as error:
+                    if attempt == TIMEWEB_CONNECTION_ATTEMPTS:
+                        raise
+                    logger.warning(
+                        "Timeweb operation=%s failure=%s connection_attempt=%d/%d",
+                        operation, type(error).__name__, attempt, TIMEWEB_CONNECTION_ATTEMPTS,
+                    )
+                    sleep(0.5 * 2 ** (attempt - 1))
         except (httpx.RequestError, ValueError) as error:
-            logger.error("Timeweb operation=%s failure=%s (no HTTP response)", operation, type(error).__name__)
+            if request is None:
+                logger.error("Timeweb operation=%s failure=%s before request creation", operation, type(error).__name__)
+            else:
+                log_timeweb_failure(request, operation, type(error).__name__)
             raise RuntimeError("Timeweb request failed") from None
 
         try:
@@ -199,10 +238,14 @@ class Timeweb:
 
     def transcribe(self, audio, filename, content_type):
         operation = "audio_transcription"
+        fields = {"model": "timeweb/whisper-large-v3", "response_format": "json"}
         result, payload = self.post_json(
-            "audio/transcriptions", operation,
-            data={"model": "timeweb/whisper-large-v3", "response_format": "json"},
+            "audio/transcriptions", operation, data=fields,
             files={"file": (filename, audio, content_type)},
+            extensions={"multipart_log": {
+                **fields,
+                "file": {"filename": filename, "content_type": content_type, "bytes": len(audio)},
+            }},
         )
         transcript = payload.get("text") if isinstance(payload, dict) else None
         if not isinstance(transcript, str):
@@ -216,7 +259,7 @@ class Timeweb:
             "model": self.model,
             "input": messages,
             "instructions": instructions,
-            "reasoning": {"effort": "none"},
+            "reasoning": {"effort": "low"},
             "store": False,
             "max_output_tokens": 4000,
             **options,
@@ -240,6 +283,7 @@ class Timeweb:
 class Agent:
     def __init__(self, respond):
         self.respond = respond
+        self.http_credentials = frozenset()
         self.history = []
         self.dialog = []
         self.specification = None
@@ -311,9 +355,9 @@ class Agent:
             elif name == "validate_specification":
                 result = self.validate_specification()
             elif name == "build_workflow_blocks":
-                result = self.build_workflow_blocks(arguments.workflow_index)
+                result = {**self.build_workflow_blocks(arguments.workflow_index), **self.workflow_progress()}
             elif name == "validate_workflow_blocks":
-                result = self.validate_workflow_blocks(arguments.workflow_index)
+                result = {**self.validate_workflow_blocks(arguments.workflow_index), **self.workflow_progress()}
         except KeyError:
             log_output_failure(output, "unknown tool or missing tool field")
             result = {"error": "Unknown tool"}
@@ -364,15 +408,39 @@ class Agent:
         }
         if specification == self.specification:
             return {"revision": self.revision, **result}
-        ids = [item.id for item in specification.prd.requirements]
-        if len(set(ids)) != len(ids):
+        requirements = {item.id: item for item in specification.prd.requirements}
+        if len(requirements) != len(specification.prd.requirements):
             raise ValueError("Requirement IDs must be unique")
         for item in specification.workflows:
-            if not set(item.requirement_ids).issubset(ids):
+            if not requirements.keys() >= set(item.requirement_ids):
                 raise ValueError(f"Workflow {item.title!r} references an unknown requirement")
+
+        old_requirements = {item.id: item for item in self.specification.prd.requirements} if self.specification else {}
+        current_ids = {card.workflow_id for card in cards}
+        review_invalidated = any(
+            build["blocks"] for workflow_id, build in self.workflow_builds.items() if workflow_id not in current_ids
+        )
+        builds = {}
+        for card in cards:
+            workflow_id = card.workflow_id
+            build = self.workflow_builds.get(workflow_id)
+            if build is None:
+                continue
+            if previous.get(workflow_id) != card or any(
+                requirements[requirement_id] != old_requirements.get(requirement_id)
+                for requirement_id in card.requirement_ids
+            ):
+                review_invalidated = review_invalidated or bool(build["blocks"])
+                build = review_build({
+                    **build, "title": card.title, "needs_rebuild": True, "rebuild_issues": [],
+                    "workflow_issues": None, "dialog_size": None, "semantic_repair_turn": None,
+                })
+            builds[workflow_id] = build
+
         self.specification = specification
-        current_keys = {self.workflow_key(workflow) for workflow in specification.workflows}
-        self.workflow_builds = {key: graph for key, graph in self.workflow_builds.items() if key in current_keys}
+        self.workflow_builds = builds
+        if review_invalidated:
+            self.invalidate_workflow_reviews()
         self.validation = None
         self.revision += 1
         return {"revision": self.revision, **result}
@@ -383,11 +451,28 @@ class Agent:
             if rule.id in workflow.requirement_ids
         ]
 
-    def workflow_key(self, workflow):
-        return json.dumps(
-            [workflow.model_dump(), self.workflow_requirements(workflow)],
-            ensure_ascii=False, sort_keys=True,
-        )
+    def related_workflow_graphs(self, workflow_index):
+        graphs = []
+        for index, workflow in enumerate(self.specification.workflows):
+            if index == workflow_index:
+                continue
+            build = self.workflow_builds.get(workflow.workflow_id)
+            if not build or not build["blocks"] or build.get("needs_rebuild"):
+                continue
+            graphs.append({
+                "workflow": workflow.model_dump(),
+                "structure_valid": not build["summary"]["block_issues"],
+                "blocks": workflow_behavior_blocks([
+                    block for block in build["blocks"] if block["type"] in TYPE_SCHEMAS
+                ]),
+            })
+        return graphs
+
+    def invalidate_workflow_reviews(self):
+        self.workflow_builds = {
+            key: review_build({**build, "workflow_issues": None}) if build.get("workflow_issues") is not None else build
+            for key, build in self.workflow_builds.items()
+        }
 
     def build_workflow_blocks(self, workflow_index):
         if not self.ready:
@@ -396,7 +481,7 @@ class Agent:
         if not 0 <= workflow_index < len(workflows):
             raise ValueError("Use a workflow index from the latest validation result.")
         workflow = workflows[workflow_index]
-        key = self.workflow_key(workflow)
+        key = workflow.workflow_id
         previous = self.workflow_builds.get(key)
         dialogue_size = len(self.dialog)
         reported_issues = previous["summary"]["workflow_issues"] if previous else None
@@ -404,6 +489,10 @@ class Agent:
         if previous and (
             previous["summary"]["status"] == "ready"
             or (previous["dialog_size"] == dialogue_size and not repair_requested)
+            or (
+                previous.get("expression_check_pending") and not previous.get("needs_rebuild")
+                and not previous["summary"]["block_issues"]
+            )
         ):
             return previous["summary"]
         context = {
@@ -415,12 +504,17 @@ class Agent:
                 }}
                 for block in previous["blocks"]
             ] if previous else [],
+            "validation_issues": previous["summary"]["block_issues"] if previous else [],
             "previous_workflow_issues": reported_issues or [],
+            "related_workflows": self.related_workflow_graphs(workflow_index),
             "workflow": workflow.model_dump(),
             "requirements": self.workflow_requirements(workflow),
-            "catalog": CATALOG,
+            "catalog": [entry for entry in CATALOG if entry["schema"].get("x-s1-copilot-new-build", True)],
         }
-        candidate = self.generate_workflow_blocks(workflow, context)
+        if previous and previous.get("api_research"):
+            context["api_research"] = previous["api_research"]
+        research_calls = {}
+        candidate = self.generate_workflow_blocks(workflow, context, research_calls)
         issues = candidate["summary"]["block_issues"]
         if issues:
             repair_context = {
@@ -428,9 +522,10 @@ class Agent:
                 "previous_blocks": candidate["blocks"],
                 "previous_findings": candidate["summary"]["findings"],
                 "validation_issues": issues,
+                "api_research": candidate["api_research"],
             }
             try:
-                repaired = self.generate_workflow_blocks(workflow, repair_context)
+                repaired = self.generate_workflow_blocks(workflow, repair_context, research_calls)
             except RuntimeError as error:
                 note = f"The repair attempt failed: {error}"
                 issues.append(note)
@@ -439,17 +534,39 @@ class Agent:
                 repaired_issues = repaired["summary"]["block_issues"]
                 if (
                     (repaired["blocks"] or not candidate["blocks"])
-                    and len(repaired_issues) <= len(issues)
+                    and len(repaired_issues) < len(issues)
                 ):
                     candidate = repaired
         if previous:
-            previous_types = {block["id"]: block["type"] for block in previous["blocks"]}
+            old_blocks = {block["id"]: block for block in previous["blocks"]}
             for block in candidate["blocks"]:
                 block_id = block["id"]
-                settings = previous["settings"].get(block_id)
-                if settings and previous_types.get(block_id) == block["type"]:
-                    candidate["configuration"].add(block_id)
+                old_block = old_blocks.get(block_id)
+                if not old_block or old_block["type"] != block["type"]:
+                    continue
+                fields = configuration_fields(block)
+                same_endpoint = old_block["metadata"].get("url") == block["metadata"].get("url")
+                settings = {
+                    name: value for name, value in previous["settings"].get(block_id, {}).items()
+                    if name in fields and (len(fields[name]) == 1 or same_endpoint)
+                }
+                if settings:
                     candidate = update_build_settings(candidate, block_id, settings)
+        previous_blocks = previous["blocks"] if previous else []
+        was_stale = previous and previous.get("needs_rebuild")
+        if was_stale and previous_blocks and (not candidate["blocks"] or candidate["summary"]["block_issues"]):
+            rebuild_issues = candidate["summary"]["block_issues"] or [
+                finding["message"] for finding in candidate["summary"]["findings"]
+            ]
+            retained = review_build({**previous, "rebuild_issues": rebuild_issues, "dialog_size": dialogue_size})
+            self.workflow_builds = {**self.workflow_builds, key: retained}
+            return retained["summary"]
+
+        if candidate["blocks"] != previous_blocks or (
+            previous and candidate["blocks"] and
+            (was_stale or bool(candidate["summary"]["block_issues"]) != bool(previous["summary"]["block_issues"]))
+        ):
+            self.invalidate_workflow_reviews()
         self.workflow_builds = {
             **self.workflow_builds, key: {
                 **candidate, "id": str(uuid4()), "dialog_size": dialogue_size,
@@ -458,12 +575,55 @@ class Agent:
         }
         return candidate["summary"]
 
-    def generate_workflow_blocks(self, workflow, context):
-        output = self.respond(
-            [{"role": "user", "content": json.dumps(context, ensure_ascii=False)}],
-            BLOCK_BUILDER_INSTRUCTIONS,
-            text={"format": {"type": "json_schema", "name": "workflow_blocks", "strict": True,
-                             "schema": BuildResult.model_json_schema()}},
+    def respond_to_workflow(self, context, instructions, schema, research=None, research_budget=0,
+                            expression_evidence=None):
+        messages = [{"role": "user", "content": json.dumps(context, ensure_ascii=False)}]
+        check_budget = EXPRESSION_CHECK_BATCHES if expression_checker_url() else 0
+        tool_rounds = research_budget + check_budget
+        for attempt in range(tool_rounds + 1):
+            tools = []
+            if attempt < tool_rounds:
+                if research_budget:
+                    tools.append(RESEARCH_API_TOOL)
+                if check_budget:
+                    tools.append(CHECK_EXPRESSIONS_TOOL)
+            options = {"tools": tools, "parallel_tool_calls": False} if tools else {}
+            output = self.respond(messages, instructions, text={"format": schema}, **options)
+            calls = [item for item in output if item["type"] == "function_call"]
+            if not calls or not tools:
+                return output
+            messages.extend(output)
+            for call in calls:
+                if call["name"] == RESEARCH_API_TOOL["name"] and research_budget:
+                    research_budget -= 1
+                    result = research(call)
+                elif call["name"] == CHECK_EXPRESSIONS_TOOL["name"] and check_budget:
+                    check_budget -= 1
+                    result = check_expressions(call["arguments"])
+                    if expression_evidence is not None:
+                        expression_evidence.extend(result.get("cases", []))
+                else:
+                    result = {"error": "This tool is unavailable. Use the existing evidence and return your result."}
+                messages.append({
+                    "type": "function_call_output", "call_id": call["call_id"],
+                    "output": json.dumps(result, ensure_ascii=False),
+                })
+
+    def generate_workflow_blocks(self, workflow, context, research_calls):
+        evidence = list(context.get("api_research", []))
+
+        def research(call):
+            result = self.research_workflow_api(call, research_calls)
+            if result.get("sources") and result not in evidence:
+                evidence.append(result)
+            return result
+
+        schema = {"type": "json_schema", "name": "workflow_blocks", "strict": True,
+                  "schema": BuildResult.model_json_schema()}
+        expression_evidence = []
+        output = self.respond_to_workflow(
+            context, BLOCK_BUILDER_INSTRUCTIONS, schema, research, MAX_RESEARCH_CALLS - len(research_calls),
+            expression_evidence,
         )
         try:
             build = BuildResult.model_validate_json(output_text(output))
@@ -474,26 +634,45 @@ class Agent:
             blocks, decode_issues = build.decode_blocks()
             findings, finding_issues = build.check_findings(workflow.requirement_ids)
             source_issues = decode_issues + finding_issues
-        requested_types = {
-            block_type for finding in findings if finding["kind"] == "integration_configuration"
-            for block_type in finding["catalog_block_types"]
-            if set(finding["configuration_fields"]) & set(CONFIGURATION_FIELDS.get(block_type, ()))
-        }
+        available_types = {entry["type"] for entry in context["catalog"]}
+        source_issues.extend(
+            f"{block['id']}: {block['type']} is unavailable in new Copilot graphs. Use http for external calls."
+            for block in blocks
+            if block["type"] in TYPE_SCHEMAS and block["type"] not in available_types
+        )
+        expression_issues = block_expression_issues(blocks)
+        source_issues.extend(expression_issues or [])
         block_ids = Counter(block["id"] for block in blocks)
         configuration = {
             block["id"] for block in blocks
-            if block_ids[block["id"]] == 1 and block["type"] in CONFIGURATION_FIELDS and (
-                block["type"] in requested_types
-                or any(not block["metadata"].get(field) for field in CONFIGURATION_FIELDS[block["type"]])
-            )
+            if block_ids[block["id"]] == 1 and block["type"] in available_types
+            and (configuration_fields(block) or credential_fields(block))
         }
         candidate = review_build({
             "title": workflow.title, "blocks": blocks, "findings": findings, "source_issues": source_issues,
-            "configuration": configuration, "settings": {},
+            "configuration": configuration, "settings": {}, "api_research": evidence[-MAX_RESEARCH_CALLS:],
+            "expression_evidence": expression_evidence,
+            "expression_check_pending": expression_issues is None,
+            "expression_check_turn": len(self.dialog),
+            "http_credentials": self.http_credentials,
         })
         if candidate["summary"]["block_issues"]:
             log_output_failure(output, "workflow graph or findings failed validation")
         return candidate
+
+    def research_workflow_api(self, call, research_calls):
+        if call["name"] != RESEARCH_API_TOOL["name"]:
+            return {"error": "Unknown API documentation tool."}
+        try:
+            arguments = ApiResearchRequest.model_validate_json(call["arguments"])
+            cache_key = arguments.model_dump_json()
+            if cache_key not in research_calls:
+                if len(research_calls) >= MAX_RESEARCH_CALLS:
+                    return {"error": "The API documentation lookup limit for this build was reached."}
+                research_calls[cache_key] = research_api(arguments)
+            return research_calls[cache_key]
+        except ValueError:
+            return {"error": "Invalid documentation lookup. Use a short technical query and a public documentation URL or library/version."}
 
     def validate_workflow_blocks(self, workflow_index):
         if not self.ready:
@@ -502,25 +681,46 @@ class Agent:
         if not 0 <= workflow_index < len(workflows):
             raise ValueError("Use a workflow index from the latest validation result.")
         workflow = workflows[workflow_index]
-        key = self.workflow_key(workflow)
+        key = workflow.workflow_id
         build = self.workflow_builds.get(key)
+        if build and build.get("needs_rebuild"):
+            raise ValueError("Update the saved graph for the latest requirements before reviewing it.")
         if not build or not build["blocks"] or build["summary"]["block_issues"]:
             raise ValueError("Build a structurally valid block graph first.")
+        if build.get("expression_check_pending"):
+            dialogue_size = len(self.dialog)
+            if build["expression_check_turn"] == dialogue_size:
+                return build["summary"]
+            expression_issues = block_expression_issues(build["blocks"])
+            build = review_build({
+                **build, "expression_check_pending": expression_issues is None,
+                "expression_check_turn": dialogue_size,
+                "source_issues": [*build["source_issues"], *(expression_issues or [])],
+            })
+            self.workflow_builds = {**self.workflow_builds, key: build}
+            if expression_issues is None or build["summary"]["block_issues"]:
+                return build["summary"]
         if build.get("workflow_issues") is not None:
             return build["summary"]
         blocks = workflow_behavior_blocks(build["blocks"])
+        related_workflows = self.related_workflow_graphs(workflow_index)
         used_types = {block["type"] for block in blocks}
+        used_types.update(block["type"] for related in related_workflows for block in related["blocks"])
         context = {
             "workflow": workflow.model_dump(),
             "requirements": self.workflow_requirements(workflow),
             "catalog": [entry for entry in BEHAVIOR_CATALOG if entry["type"] in used_types],
             "blocks": blocks,
+            "related_workflows": related_workflows,
         }
-        output = self.respond(
-            [{"role": "user", "content": json.dumps(context, ensure_ascii=False)}],
-            WORKFLOW_VALIDATION_INSTRUCTIONS,
-            text={"format": {"type": "json_schema", "name": "workflow_validation", "strict": True,
-                             "schema": WorkflowValidation.model_json_schema()}},
+        if build.get("api_research"):
+            context["api_research"] = build["api_research"]
+        if build.get("expression_evidence"):
+            context["expression_evidence"] = build["expression_evidence"]
+        output = self.respond_to_workflow(
+            context, WORKFLOW_VALIDATION_INSTRUCTIONS,
+            {"type": "json_schema", "name": "workflow_validation", "strict": True,
+             "schema": WorkflowValidation.model_json_schema()},
         )
         try:
             validation = WorkflowValidation.model_validate_json(output_text(output))
@@ -562,19 +762,23 @@ class Agent:
                 log_output_failure(output, "invalid specification validation output")
                 raise RuntimeError("The validator returned invalid structured output.") from error
         result = {"revision": self.revision, **self.validation.model_dump()}
-        if self.ready:
-            pending = []
-            to_validate = []
-            for index, workflow in enumerate(self.specification.workflows):
-                build = self.workflow_builds.get(self.workflow_key(workflow))
-                item = {"workflow_index": index, "title": workflow.title}
-                if build and build["blocks"] and not build["summary"]["block_issues"] and build.get("workflow_issues") is None:
+        return {**result, **self.workflow_progress()} if self.ready else result
+
+    def workflow_progress(self):
+        pending = []
+        to_validate = []
+        for index, workflow in enumerate(self.specification.workflows):
+            build = self.workflow_builds.get(workflow.workflow_id)
+            item = {"workflow_index": index, "title": workflow.title}
+            if (
+                build and build["blocks"] and not build.get("needs_rebuild")
+                and not build["summary"]["block_issues"] and build.get("workflow_issues") is None
+            ):
+                if not build.get("expression_check_pending") or build["expression_check_turn"] != len(self.dialog):
                     to_validate.append(item)
-                elif not build or build["summary"]["status"] != "ready":
-                    pending.append(item)
-            result["workflows_without_blocks"] = pending
-            result["workflows_to_validate"] = to_validate
-        return result
+            elif not build or build["summary"]["status"] != "ready":
+                pending.append(item)
+        return {"workflows_without_blocks": pending, "workflows_to_validate": to_validate}
 
 
 @contextmanager
@@ -585,7 +789,8 @@ def timeweb_session():
     model = os.getenv("TIMEWEB_MODEL", "openai/gpt-6-luna")
     base_url = os.getenv("TIMEWEB_BASE_URL", "https://api.timeweb.ai/v1").rstrip("/")
     with httpx.Client(
-        base_url=base_url + "/", headers={"Authorization": f"Bearer {key}"}, timeout=60,
+        base_url=base_url + "/", headers={"Authorization": f"Bearer {key}"},
+        timeout=httpx.Timeout(60, connect=5),
     ) as client:
         yield Timeweb(client, model)
 

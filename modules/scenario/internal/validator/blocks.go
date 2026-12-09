@@ -102,7 +102,7 @@ func (h *handler) UpsertWorkflowBlockBatch(c echo.Context) error {
 	if err := workflowhttp.ReadJSON(c, &body); err != nil {
 		return err
 	}
-	err = h.saveBlocks(c.Request().Context(), workflowID, body.Blocks, false)
+	err = h.saveBlocks(workflowhttp.WithOwnerRequest(c.Request()), workflowID, body.Blocks, false)
 	return blockResponse(c, err, http.StatusNoContent)
 }
 
@@ -116,7 +116,7 @@ func (h *handler) UpdateWorkflowBlock(c echo.Context) error {
 		return err
 	}
 	block := models.WorkflowBlockDto{Id: blockID, Type: body.Type, Metadata: body.Metadata}
-	if err := h.saveBlocks(c.Request().Context(), workflowID, []models.WorkflowBlockDto{block}, true); err != nil {
+	if err := h.saveBlocks(workflowhttp.WithOwnerRequest(c.Request()), workflowID, []models.WorkflowBlockDto{block}, true); err != nil {
 		return blockResponse(c, err, http.StatusOK)
 	}
 	return c.JSON(http.StatusOK, block)
@@ -127,7 +127,7 @@ func (h *handler) DeleteWorkflowBlock(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	ctx := c.Request().Context()
+	ctx := workflowhttp.WithOwnerRequest(c.Request())
 	err = h.withWorkflow(ctx, workflowID, func(tx pgx.Tx, _ string) error {
 		tag, err := tx.Exec(ctx, "DELETE FROM workflow_validator.blocks WHERE workflow_id = $1 AND id = $2", workflowID, blockID)
 		if err != nil {
@@ -243,6 +243,14 @@ func (h *handler) compileWorkflow(ctx context.Context, tx pgx.Tx, workflowID str
 	plan, err := components.Expand(graph, h.catalog.validateNode)
 	if err != nil {
 		return validationError(err.Error())
+	}
+	for _, block := range plan {
+		if workflowhttp.HasHTTPSecret(block.Metadata) {
+			if err := workflowhttp.RequireGraphOwner(ctx); err != nil {
+				return err
+			}
+			break
+		}
 	}
 	_, err = tx.Exec(ctx, "UPDATE workflow_validator.workflows SET compiled_graph=$2 WHERE id=$1", workflowID, plan)
 	return err

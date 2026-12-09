@@ -1,0 +1,160 @@
+package executor
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"system1/scenario/internal/validator"
+)
+
+func TestWorkflowHTTPCredentialFromStorageToProvider(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("requires migrated TEST_DATABASE_URL")
+	}
+	t.Setenv(httpCredentialEncryptionKey, base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32)))
+	t.Setenv("AUTH_COOKIE_NAME", "s1_token")
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	db, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	owner, service, otherOwner, otherService, workflowID, runID := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+	for _, pair := range [][2]string{{owner, service}, {otherOwner, otherService}} {
+		if _, err := db.Exec(ctx, "INSERT INTO owners.owners (id, first_name, last_name, email) VALUES ($1,'HTTP','Test',$2)", pair[0], pair[0]+"@example.invalid"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(ctx, "INSERT INTO owners.services (id, owner_id, name) VALUES ($1,$2,'HTTP credential fixture')", pair[1], pair[0]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer func() {
+		for _, stmt := range []struct{ sql, arg string }{
+			{"DELETE FROM workflow.runs WHERE id=$1", runID},
+			{"DELETE FROM workflow_validator.workflows WHERE id=$1", workflowID},
+			{"DELETE FROM workflow.http_credentials WHERE service_id=$1", service},
+			{"DELETE FROM owners.owners WHERE id=$1", owner},
+			{"DELETE FROM owners.owners WHERE id=$1", otherOwner},
+		} {
+			if _, err := db.Exec(context.Background(), stmt.sql, stmt.arg); err != nil {
+				t.Error(err)
+			}
+		}
+	}()
+
+	owners := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cookie, err := r.Cookie("s1_token")
+		if r.URL.Path != "/api/owners/context" || err != nil {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		identity := map[string]string{"fixture-owner": owner, "fixture-other": otherOwner}[cookie.Value]
+		if identity == "" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"ownerId": identity})
+	}))
+	defer owners.Close()
+	t.Setenv("OWNERS_URL", owners.URL)
+
+	const secret = "provider-private-fixture-value"
+	authorization := make(chan string, 4)
+	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		authorization <- r.Header.Get("Authorization")
+		_, _ = io.WriteString(w, `{"ok":true}`)
+	}))
+	defer provider.Close()
+	setHTTPTestClient(t, provider.Client())
+	engine := NewServer(db, nil)
+	catalog, err := validator.LoadCatalog(filepath.Join("..", "..", "..", "..", "api", "src", "workflow-blocks.schema.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	workflows := validator.NewServer(db, catalog)
+	call := func(handler http.Handler, method, path, cookie string, body any, status int) string {
+		t.Helper()
+		data, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(method, path, bytes.NewReader(data))
+		req.Header.Set("Content-Type", "application/json")
+		if cookie != "" {
+			req.AddCookie(&http.Cookie{Name: "s1_token", Value: cookie})
+		}
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, req)
+		if response.Code != status || strings.Contains(response.Body.String(), secret) {
+			t.Fatalf("%s %s: got status %d, want %d, secret exposed: %t", method, path, response.Code, status, strings.Contains(response.Body.String(), secret))
+		}
+		return response.Body.String()
+	}
+
+	credentialPath := "/api/workflow-engine/services/" + service + "/http-credentials"
+	settings := map[string]any{"origin": provider.URL, "values": map[string]string{"speech_key": secret}}
+	call(engine, "PUT", credentialPath, "", settings, 401)
+	call(engine, "PUT", credentialPath, "fixture-other", settings, 404)
+	call(engine, "PUT", credentialPath, "fixture-owner", settings, 204)
+	listed := call(engine, "GET", credentialPath, "fixture-owner", nil, 200)
+	if !strings.Contains(listed, `"name":"speech_key"`) || !strings.Contains(listed, provider.URL) {
+		t.Fatal("credential reference is missing")
+	}
+	var encrypted []byte
+	if err := db.QueryRow(ctx, "SELECT secret FROM workflow.http_credentials WHERE service_id=$1", service).Scan(&encrypted); err != nil || len(encrypted) <= len(secret) || bytes.Contains(encrypted, []byte(secret)) {
+		t.Fatalf("credential was not stored as ciphertext: %v", err)
+	}
+
+	raw, err := json.Marshal(map[string]any{
+		"method": "POST", "url": provider.URL + "/speech", "response": map[string]string{"type": "json"},
+		"headers": map[string]any{"Authorization": map[string]string{"$secret": "speech_key", "prefix": "Bearer "}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graphPath := "/api/workflow-validator/workflow/" + workflowID + "/graph?userId=" + owner
+	payload := map[string]any{"serviceId": service, "blocks": []map[string]string{
+		{"id": "start", "type": "command", "metadata": `{"command":"/speech","scope":"entry","next":"wait"}`},
+		{"id": "wait", "type": "wait_message", "metadata": `{"next":"call"}`},
+		{"id": "call", "type": "http", "metadata": string(raw)},
+	}}
+	call(workflows, "PUT", graphPath, "", payload, 401)
+	call(workflows, "PUT", graphPath, "fixture-owner", payload, 200)
+	start := map[string]string{"runId": runID, "workflowId": workflowID, "entryBlockId": "start"}
+	call(engine, "POST", "/api/workflow-engine/run?userId="+owner, "", start, 401)
+	call(engine, "POST", "/api/workflow-engine/run?userId="+owner, "fixture-owner", start, 200)
+	eventPath := "/api/workflow-engine/run/" + runID + "/events?userId=" + owner
+	event := map[string]string{"eventId": uuid.NewString(), "text": "hello"}
+	call(engine, "POST", eventPath, "fixture-other", event, 404)
+	call(engine, "POST", eventPath, "fixture-owner", event, 200)
+	select {
+	case header := <-authorization:
+		if header != "Bearer "+secret {
+			t.Fatal("provider did not receive the configured authorization header")
+		}
+	default:
+		t.Fatal("provider did not receive the HTTP request")
+	}
+	for _, scope := range [][2]string{{otherService, provider.URL}, {service, "https://different.example.org"}} {
+		_, err := resolveHTTPCredential(withCredentialDB(ctx, db), scope[0], scope[1], "speech_key")
+		if err == nil {
+			t.Fatal("credential escaped its service or origin")
+		}
+	}
+}
