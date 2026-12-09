@@ -38,6 +38,7 @@ type httpParameters struct {
 	Response  struct{ Type string }
 	TimeoutMS int `json:"timeout_ms"`
 	On        map[string]string
+	OnError   string
 	Retry     httpRetry
 }
 
@@ -53,13 +54,45 @@ var workflowHTTPClient = &http.Client{
 	},
 }
 
-func (r *run) executeHTTP(ctx context.Context, id, eventText string) (string, error) {
+type httpRequestState struct {
+	EventText string    `json:"eventText,omitempty"`
+	Steps     int       `json:"steps"`
+	Deadline  time.Time `json:"deadline,omitzero"`
+	Started   bool      `json:"started,omitempty"`
+}
+
+func (r *run) scheduleHTTPRequest(eventText string, steps int, deadline time.Time) {
+	now := time.Now().UTC()
+	r.NextHTTPRequestAt = &now
+	r.HTTPRequest = &httpRequestState{EventText: eventText, Steps: steps, Deadline: deadline}
+	r.Status = waitingHTTP
+}
+
+func (r *run) executeHTTP(ctx context.Context, id, eventText string, alreadyStarted bool) (string, error) {
 	var params httpParameters
 	if err := json.Unmarshal(r.Graph[id].Metadata, &params); err != nil {
+		if params.OnError != "" {
+			return params.OnError, nil
+		}
 		return "", errors.New("Invalid HTTP block metadata")
 	}
-	result, outcome := r.requestHTTP(ctx, params, eventText)
-	return r.finishHTTP(id, params.On, result, outcome.port, outcome.err)
+
+	// An expired lease cannot tell us whether the provider already accepted the request.
+	result, outcome := emptyHTTPResult(), httpOutcome{
+		port: "error", err: errors.New("HTTP attempt was interrupted before its result was saved"),
+	}
+	if !alreadyStarted {
+		if ctx.Err() != nil {
+			outcome = httpIOError(ctx, ctx.Err(), "HTTP request interrupted")
+		} else {
+			result, outcome = r.requestHTTP(ctx, params, eventText)
+		}
+	}
+	next, err := r.finishHTTP(id, params.On, result, outcome.port, outcome.err)
+	if err != nil && params.OnError != "" {
+		return params.OnError, nil
+	}
+	return next, err
 }
 
 type httpOutcome struct {
@@ -103,7 +136,7 @@ func readHTTP(ctx context.Context, client *http.Client, req *http.Request, p htt
 	}
 	defer res.Body.Close()
 
-	result["status"] = res.StatusCode
+	result["status"] = float64(res.StatusCode)
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return httpOutcome{port: "error", err: errors.New("HTTP response status " + strconv.Itoa(res.StatusCode)), retryable: transientHTTPStatus(res.StatusCode), retryAfter: retryAfter(res.Header.Get("Retry-After"), time.Now())}
 	}

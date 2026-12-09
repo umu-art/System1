@@ -48,9 +48,9 @@ func TestHTTPBlockSendsConfiguredRequestAndBranches(t *testing.T) {
 		path, target string
 		status       any
 	}{
-		{"/echo", "done", 200},
-		{"/failure", "failed", 400},
-		{"/invalid", "failed", 200},
+		{"/echo", "done", float64(200)},
+		{"/failure", "failed", float64(400)},
+		{"/invalid", "failed", float64(200)},
 		{"/slow", "timed_out", nil},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
@@ -67,7 +67,7 @@ func TestHTTPBlockSendsConfiguredRequestAndBranches(t *testing.T) {
 			  "on":{"success":"done","error":"failed","timeout":"timed_out"}
 			}`, server.URL+tc.path+"?fixed=1", timeout)
 			r := newRun("test", "", "request", graph{"request": {Type: "http", Metadata: json.RawMessage(meta)}})
-			next, err := r.executeHTTP(context.Background(), "request", "Привет & мир")
+			next, err := r.executeHTTP(context.Background(), "request", "Привет & мир", false)
 			if err != nil || next != tc.target {
 				t.Fatalf("next=%q err=%v", next, err)
 			}
