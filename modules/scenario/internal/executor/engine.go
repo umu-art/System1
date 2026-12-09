@@ -40,20 +40,19 @@ type runEvent struct {
 }
 
 type run struct {
-	ServiceID         string
-	ID                string
-	WorkflowID        string
-	EntryBlock        string
-	BlockID           string
-	Status            string
-	Variables         runVariables
-	Dialog            dialogVariables
-	Graph             graph
-	Recipient         participant
-	Data              runState
-	NextHTTPPollAt    *time.Time
-	NextHTTPRequestAt *time.Time
-	HTTPRequest       *httpRequestState
+	ServiceID      string
+	ID             string
+	WorkflowID     string
+	EntryBlock     string
+	BlockID        string
+	Status         string
+	Variables      runVariables
+	Dialog         dialogVariables
+	Graph          graph
+	Recipient      participant
+	Data           runState
+	NextHTTPPollAt *time.Time
+	PendingHTTP    *queuedHTTPRequest
 }
 
 type runVariables struct {
@@ -136,10 +135,10 @@ type storedMessage struct {
 const inlineHTTPBudget = 20 * time.Second
 
 func (r *run) advance(ctx context.Context, eventText string) {
-	r.advanceSegment(ctx, eventText, 0, time.Time{})
+	r.advanceSegment(ctx, eventText, 0, nil)
 }
 
-func (r *run) advanceSegment(ctx context.Context, eventText string, steps int, httpDeadline time.Time) {
+func (r *run) advanceSegment(ctx context.Context, eventText string, steps int, httpDeadline *time.Time) {
 	if r.Status == failed {
 		return
 	}
@@ -338,7 +337,7 @@ func (r *run) acceptAt(ctx context.Context, key string, event runEvent) error {
 func (r *run) fail(err error) {
 	r.Status = failed
 	r.NextHTTPPollAt, r.Data.HTTPPoll = nil, nil
-	r.NextHTTPRequestAt, r.HTTPRequest = nil, nil
+	r.PendingHTTP = nil
 	r.Data.PaymentID = ""
 	r.Data.Waits = nil
 	r.Data.Error = err.Error()

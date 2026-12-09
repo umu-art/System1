@@ -93,7 +93,6 @@ func TestHTTPPollResumesFromPostgreSQL(t *testing.T) {
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/jobs":
 			submissions.Add(1)
-			time.Sleep(50 * time.Millisecond)
 			w.WriteHeader(http.StatusAccepted)
 			fmt.Fprint(w, `{"id":"asset/1"}`)
 		case r.Method == http.MethodGet && r.URL.EscapedPath() == "/jobs/asset%2F1":
@@ -169,16 +168,22 @@ func TestHTTPPollResumesFromPostgreSQL(t *testing.T) {
 		})
 	}
 	starts.Wait()
-	if checks.Load() != 0 || submissions.Load() != 1 {
-		t.Fatalf("repeated start: submissions=%d checks=%d", submissions.Load(), checks.Load())
+	if checks.Load() != 0 || submissions.Load() != 0 {
+		t.Fatalf("start ran HTTP before the worker: submissions=%d checks=%d", submissions.Load(), checks.Load())
 	}
 
-	// A new worker has only the database. Each check rehydrates the original snapshot.
+	// A new worker has only the database. Each step rehydrates the original snapshot.
 	pollerDB, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer pollerDB.Close()
+	if found, err := workOneHTTPRequest(ctx, pollerDB); err != nil || !found || submissions.Load() != 1 || checks.Load() != 0 {
+		t.Fatalf("could not submit job once before polling: found=%v err=%v submissions=%d checks=%d", found, err, submissions.Load(), checks.Load())
+	}
+	if found, err := workOneHTTPRequest(ctx, pollerDB); err != nil || found {
+		t.Fatalf("duplicate start submitted another job: found=%v err=%v", found, err)
+	}
 	for check := 1; check <= 3; check++ {
 		if _, err := db.Exec(ctx, "UPDATE workflow.runs SET next_http_poll_at=now() WHERE id=$1", runID); err != nil {
 			t.Fatal(err)

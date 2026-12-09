@@ -150,12 +150,12 @@ func (r *run) pollOutcome(p httpPollParameters, text string, result map[string]a
 	return httpOutcome{}
 }
 
-// RunHTTPPoller resumes due HTTP blocks and polls even when no new dialog messages arrive.
+// RunHTTPPoller resumes due runs even when no new dialog messages arrive.
 func RunHTTPPoller(ctx context.Context, db *pgxpool.Pool) error {
 	for ctx.Err() == nil {
 		found, err := pollOneHTTPRun(ctx, db)
 		if err != nil && ctx.Err() == nil {
-			slog.Error("could not resume workflow HTTP", "error", err)
+			slog.Error("could not resume HTTP poll", "error", err)
 		}
 		if !found || err != nil {
 			_ = waitHTTPRetry(ctx, 250*time.Millisecond)
@@ -170,107 +170,45 @@ const (
 )
 
 func pollOneHTTPRun(ctx context.Context, db *pgxpool.Pool) (bool, error) {
-	current, err := processHTTPRun(ctx, db, "")
-	return current != nil, err
-}
-
-// API callers can keep advancing their own run after the commit. The worker can
-// also claim the saved step if the initiating process stops or returns early.
-func runPendingHTTP(ctx context.Context, db *pgxpool.Pool, current *run) (*run, error) {
-	if current.HTTPRequest == nil || ctx.Err() != nil {
-		return current, nil
-	}
-	// The committed event belongs to the workflow even if the API client disconnects.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), httpPollWorkBudget)
-	defer cancel()
-	for current.HTTPRequest != nil {
-		next, err := processHTTPRun(ctx, db, current.ID)
-		if err != nil || next == nil {
-			return current, err
-		}
-		current = next
-	}
-	return current, nil
-}
-
-func claimHTTPRun(ctx context.Context, db *pgxpool.Pool, runID string) (*run, bool, error) {
-	var alreadyStarted bool
-	// This statement commits the lease before the caller can perform an external request.
+	// One statement takes the row lock, reserves the work and releases the lock.
 	current, err := scanRun(db.QueryRow(ctx, `WITH due AS (
-		SELECT r.id, COALESCE((r.http_request ->> 'started')::boolean, false) AS started
-		FROM workflow.runs r JOIN owners.services s ON s.id = r.service_id
-		WHERE r.status = 'waiting_http' AND NOT s.removed
-		  AND (r.next_http_poll_at <= now() OR r.next_http_request_at <= now())
-		  AND ($2::text = '' OR (r.id = NULLIF($2, '')::uuid AND r.next_http_request_at <= now()))
-		ORDER BY LEAST(r.next_http_poll_at, r.next_http_request_at), r.id
-		LIMIT 1 FOR UPDATE OF r SKIP LOCKED
+		SELECT r.id FROM workflow.runs r JOIN owners.services s ON s.id = r.service_id
+		WHERE r.status = 'waiting_http' AND r.next_http_poll_at <= now() AND NOT s.removed
+		ORDER BY r.next_http_poll_at, r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED
 	)
 	UPDATE workflow.runs r
-	SET next_http_poll_at = CASE WHEN r.next_http_poll_at IS NOT NULL
-			THEN clock_timestamp() + $1::integer * interval '1 second' END,
-		next_http_request_at = CASE WHEN r.next_http_request_at IS NOT NULL
-			THEN clock_timestamp() + $1::integer * interval '1 second' END,
-		http_request = CASE WHEN r.http_request IS NOT NULL
-			THEN jsonb_set(r.http_request, '{started}', 'true'::jsonb) END
-	FROM due WHERE r.id = due.id RETURNING `+runColumns+`, due.started`,
-		int(httpPollLease/time.Second), runID), &alreadyStarted)
-	return current, alreadyStarted, err
-}
-
-func processHTTPRun(ctx context.Context, db *pgxpool.Pool, runID string) (*run, error) {
-	current, alreadyStarted, err := claimHTTPRun(ctx, db, runID)
+	SET next_http_poll_at = clock_timestamp() + $1::integer * interval '1 second'
+	FROM due WHERE r.id = due.id RETURNING `+runColumns, int(httpPollLease/time.Second)))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
+		return false, nil
 	}
 	if err != nil {
-		return nil, err
+		return false, err
 	}
 
+	leaseUntil := *current.NextHTTPPollAt
+	sent := len(current.Data.Messages)
 	workCtx, cancel := context.WithTimeout(ctx, httpPollWorkBudget)
 	defer cancel()
-	sent := len(current.Data.Messages)
-	var continuation func()
-	var leaseUntil time.Time
-	if request := current.HTTPRequest; request != nil {
-		leaseUntil = *current.NextHTTPRequestAt
-		deadline := request.Deadline
-		if deadline.IsZero() {
-			deadline = time.Now().Add(inlineHTTPBudget)
-		}
-		requestCtx, cancelRequest := context.WithDeadline(workCtx, deadline)
-		next, err := current.executeHTTP(requestCtx, current.BlockID, request.EventText, alreadyStarted)
-		cancelRequest()
-		continuation = func() {
-			current.NextHTTPRequestAt, current.HTTPRequest = nil, nil
-			if err != nil {
-				current.fail(err)
-				return
-			}
-			current.BlockID = next
-			current.advanceSegment(workCtx, request.EventText, request.Steps, deadline)
-		}
-	} else {
-		leaseUntil = *current.NextHTTPPollAt
-		if err := current.loadDialogVariables(workCtx, db); err != nil {
-			return current, err
-		}
-		if err := current.resumeHTTPPoll(withCredentialDB(workCtx, db)); err != nil {
-			return current, err
-		}
+	if err := current.loadDialogVariables(workCtx, db); err != nil {
+		return true, err
+	}
+	if err := current.resumeHTTPPoll(withCredentialDB(workCtx, db)); err != nil {
+		return true, err
 	}
 	if err := workCtx.Err(); err != nil {
-		return current, err
+		return true, err
 	}
-	return current, storeHTTPProgress(workCtx, db, current, sent, leaseUntil, continuation)
+	return true, storeHTTPPollProgress(ctx, db, current, sent, leaseUntil)
 }
 
-func storeHTTPProgress(ctx context.Context, db *pgxpool.Pool, current *run, sent int, leaseUntil time.Time, continuation func()) error {
+func storeHTTPPollProgress(ctx context.Context, db *pgxpool.Pool, current *run, sent int, leaseUntil time.Time) error {
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		var live runState
 		err := tx.QueryRow(ctx, `SELECT jsonb_build_object('messages', r.state -> 'messages', 'events', r.state -> 'events')
 			FROM workflow.runs r JOIN owners.services s ON s.id = r.service_id
-			WHERE r.id = $1 AND r.status = 'waiting_http' AND COALESCE(r.next_http_poll_at, r.next_http_request_at) = $2
-			  AND $2 > clock_timestamp() AND NOT s.removed
+			WHERE r.id = $1 AND r.status = 'waiting_http' AND r.next_http_poll_at = $2
+			  AND r.next_http_poll_at > clock_timestamp() AND NOT s.removed
 			FOR UPDATE OF r`, current.ID, leaseUntil).Scan(&live)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -282,9 +220,6 @@ func storeHTTPProgress(ctx context.Context, db *pgxpool.Pool, current *run, sent
 		// Messages can be delivered and command reminders appended while HTTP is in flight.
 		current.Data.Messages = append(live.Messages, current.Data.Messages[sent:]...)
 		current.Data.Events = live.Events
-		if continuation != nil {
-			continuation()
-		}
 		return saveProgress(ctx, tx, current, len(live.Messages), nil)
 	})
 }

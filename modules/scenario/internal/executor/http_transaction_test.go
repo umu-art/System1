@@ -39,14 +39,14 @@ func TestHTTPCommitsProgressBeforeRequest(t *testing.T) {
 
 	owner, service, workflowID := uuid.NewString(), uuid.NewString(), uuid.NewString()
 	dialogID, clientID := uuid.NewString(), uuid.NewString()
-	messageID, secondID := uuid.NewString(), uuid.NewString()
-	eventID, secondEventID := uuid.NewString(), uuid.NewString()
+	messageID, parallelID, expiredID := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	eventID, parallelEventID, expiredEventID := uuid.NewString(), uuid.NewString(), uuid.NewString()
 	t.Cleanup(func() {
 		for _, cleanup := range []struct {
 			sql  string
 			args []any
 		}{
-			{"DELETE FROM workflow.inbound_messages WHERE id IN ($1, $2)", []any{messageID, secondID}},
+			{"DELETE FROM workflow.inbound_messages WHERE id IN ($1, $2, $3)", []any{messageID, parallelID, expiredID}},
 			{"DELETE FROM workflow.runs WHERE workflow_id=$1", []any{workflowID}},
 			{"DELETE FROM workflow_validator.workflows WHERE id=$1", []any{workflowID}},
 			{"DELETE FROM owners.services WHERE id=$1", []any{service}},
@@ -59,18 +59,27 @@ func TestHTTPCommitsProgressBeforeRequest(t *testing.T) {
 	})
 
 	started, release := make(chan struct{}), make(chan struct{})
-	var requests atomic.Int32
+	var requests, followups atomic.Int32
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if req.Method != http.MethodPost || req.URL.Query().Get("prompt") != "video" {
-			t.Errorf("unexpected HTTP request: %s %s", req.Method, req.URL)
-		}
-		if requests.Add(1) == 1 {
-			close(started)
-		}
-		select {
-		case <-release:
+		switch {
+		case req.Method == http.MethodPost && req.URL.Query().Get("prompt") == "video":
+			if requests.Add(1) == 1 {
+				close(started)
+			}
+			select {
+			case <-release:
+				w.WriteHeader(http.StatusNotFound)
+			case <-req.Context().Done():
+			}
+		case req.Method == http.MethodPost && req.URL.Query().Get("prompt") == "parallel":
+			requests.Add(1)
 			w.WriteHeader(http.StatusNotFound)
-		case <-req.Context().Done():
+		case req.Method == http.MethodGet && req.URL.Path == "/follow" && req.URL.Query().Get("status") == "404":
+			followups.Add(1)
+			fmt.Fprint(w, `{"ok":true}`)
+		default:
+			t.Errorf("unexpected HTTP request: %s %s", req.Method, req.URL)
+			w.WriteHeader(http.StatusBadRequest)
 		}
 	}))
 	defer upstream.Close()
@@ -83,7 +92,9 @@ func TestHTTPCommitsProgressBeforeRequest(t *testing.T) {
 		"http": {Type: "http", Metadata: json.RawMessage(fmt.Sprintf(`{"method":"POST","url":%q,
 			"query":{"prompt":{"$cel":"event.text"}},"on":{"error":"check"}}`, upstream.URL))},
 		"check": {Type: "condition", Metadata: json.RawMessage(`{"cases":[
-			{"predicate":"eq","ref":"http.result.status","value":404,"next":"finish"}],"default":"unknown"}`)},
+			{"predicate":"eq","ref":"http.result.status","value":404,"next":"follow"}],"default":"unknown"}`)},
+		"follow": {Type: "http", Metadata: json.RawMessage(fmt.Sprintf(`{"method":"GET","url":%q,
+			"query":{"status":{"$cel":"steps.http.result.status"}},"on":{"success":"finish"}}`, upstream.URL+"/follow"))},
 		"finish":  {Type: "set_value", Metadata: json.RawMessage(`{"ref":"state.dialog.generating","value":false,"next":"reply"}`)},
 		"reply":   {Type: "send_message", Metadata: json.RawMessage(`{"text":"Видео не найдено"}`)},
 		"unknown": {Type: "send_message", Metadata: json.RawMessage(`{"text":"Результат запроса неизвестен"}`)},
@@ -130,7 +141,7 @@ func TestHTTPCommitsProgressBeforeRequest(t *testing.T) {
 	var worked bool
 	var workErr error
 	go func() {
-		worked, workErr = pollOneHTTPRun(ctx, db)
+		worked, workErr = workOneHTTPRequest(ctx, db)
 		close(workerDone)
 	}()
 	defer func() {
@@ -155,17 +166,38 @@ func TestHTTPCommitsProgressBeforeRequest(t *testing.T) {
 	if err := m.applyMessage(ctx, message, service, eventID); err != nil {
 		t.Fatal(err)
 	}
-	if found, err := pollOneHTTPRun(ctx, db); err != nil || found {
+	if found, err := workOneHTTPRequest(ctx, db); err != nil || found {
 		t.Fatalf("second worker took the same request: found=%v err=%v", found, err)
 	}
 	if sent, err := m.sendReply(ctx); err != nil || !sent {
 		t.Fatalf("could not send committed message during HTTP: sent=%v err=%v", sent, err)
 	}
 
+	// The first run remains blocked on the provider while another run finishes both HTTP steps.
+	parallel := message
+	parallel.Id, parallel.Text = parallelID, "parallel"
+	if err := m.applyMessage(ctx, parallel, service, parallelEventID); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if found, err := workOneHTTPRequest(ctx, db); err != nil || !found {
+			t.Fatalf("parallel run could not advance: found=%v err=%v", found, err)
+		}
+	}
+	var parallelStatus string
+	err = db.QueryRow(ctx, `SELECT r.status FROM workflow.inbound_messages i
+		JOIN workflow.runs r ON r.id=i.run_id WHERE i.id=$1`, parallelID).Scan(&parallelStatus)
+	if err != nil || parallelStatus != completed || followups.Load() != 1 {
+		t.Fatalf("parallel run did not finish independently: status=%q followups=%d err=%v", parallelStatus, followups.Load(), err)
+	}
+
 	unblock()
 	<-workerDone
-	if !worked || workErr != nil || requests.Load() != 1 {
-		t.Fatalf("worker did not finish once: worked=%v requests=%d err=%v", worked, requests.Load(), workErr)
+	if !worked || workErr != nil || requests.Load() != 2 || followups.Load() != 1 {
+		t.Fatalf("worker did not finish first step once: worked=%v requests=%d followups=%d err=%v", worked, requests.Load(), followups.Load(), workErr)
+	}
+	if found, err := workOneHTTPRequest(ctx, db); err != nil || !found || followups.Load() != 2 {
+		t.Fatalf("first run did not perform its next HTTP step in order: found=%v followups=%d err=%v", found, followups.Load(), err)
 	}
 	err = db.QueryRow(ctx, `SELECT status, variables #>> '{state,dialog,generating}',
 		state #>> '{messages,0,dialogsStatus}', state #>> '{messages,1,text}'
@@ -175,20 +207,20 @@ func TestHTTPCommitsProgressBeforeRequest(t *testing.T) {
 	}
 
 	// Simulate lease expiry after a worker reserved a POST and lost its result.
-	message.Id = secondID
-	if err := m.applyMessage(ctx, message, service, secondEventID); err != nil {
+	message.Id, message.Text = expiredID, "expired"
+	if err := m.applyMessage(ctx, message, service, expiredEventID); err != nil {
 		t.Fatal(err)
 	}
-	claimed, alreadyStarted, err := claimHTTPRun(ctx, db, "")
-	if err != nil || claimed == nil || alreadyStarted {
-		t.Fatalf("could not reserve new request: claimed=%v alreadyStarted=%v err=%v", claimed != nil, alreadyStarted, err)
+	claimed, request, err := claimHTTPRequest(ctx, db)
+	if err != nil || claimed == nil || request.AlreadyStarted {
+		t.Fatalf("could not reserve new request: claimed=%v request=%+v err=%v", claimed != nil, request, err)
 	}
-	exec("UPDATE workflow.runs SET next_http_request_at=now() WHERE id=$1", claimed.ID)
-	recovered, err := processHTTPRun(ctx, db, claimed.ID)
-	if err != nil || recovered == nil || recovered.Status != completed || requests.Load() != 1 {
-		t.Fatalf("could not recover expired lease without resending: requests=%d err=%v", requests.Load(), err)
+	exec("UPDATE workflow.http_requests SET ready_at=now() WHERE run_id=$1", claimed.ID)
+	if found, err := workOneHTTPRequest(ctx, db); err != nil || !found || requests.Load() != 2 {
+		t.Fatalf("could not recover expired lease without resending: found=%v requests=%d err=%v", found, requests.Load(), err)
 	}
-	if got := recovered.Data.Messages[1].Text; got != "Результат запроса неизвестен" {
-		t.Fatalf("expired lease took the wrong branch: %q", got)
+	err = db.QueryRow(ctx, `SELECT status, state #>> '{messages,1,text}' FROM workflow.runs WHERE id=$1`, claimed.ID).Scan(&status, &replyText)
+	if err != nil || status != completed || replyText != "Результат запроса неизвестен" {
+		t.Fatalf("expired lease took the wrong branch: status=%q reply=%q err=%v", status, replyText, err)
 	}
 }

@@ -54,20 +54,6 @@ var workflowHTTPClient = &http.Client{
 	},
 }
 
-type httpRequestState struct {
-	EventText string    `json:"eventText,omitempty"`
-	Steps     int       `json:"steps"`
-	Deadline  time.Time `json:"deadline,omitzero"`
-	Started   bool      `json:"started,omitempty"`
-}
-
-func (r *run) scheduleHTTPRequest(eventText string, steps int, deadline time.Time) {
-	now := time.Now().UTC()
-	r.NextHTTPRequestAt = &now
-	r.HTTPRequest = &httpRequestState{EventText: eventText, Steps: steps, Deadline: deadline}
-	r.Status = waitingHTTP
-}
-
 func (r *run) executeHTTP(ctx context.Context, id, eventText string, alreadyStarted bool) (string, error) {
 	var params httpParameters
 	if err := json.Unmarshal(r.Graph[id].Metadata, &params); err != nil {

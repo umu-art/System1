@@ -27,7 +27,7 @@ type handler struct {
 }
 
 func NewServer(db *pgxpool.Pool, messaging *Messaging) *echo.Echo {
-	e := workflowhttp.NewServer(db, `SELECT r.current_block_id, r.status, r.variables, r.state, r.next_http_poll_at, r.next_http_request_at, r.http_request,
+	e := workflowhttp.NewServer(db, `SELECT r.current_block_id, r.status, r.variables, r.state, r.next_http_poll_at, q.run_id, q.ready_at,
 		r.dialog_id, r.client_id, s.owner_id, s.removed, w.service_id, b.workflow_id, b.id, b.type, b.metadata,
 		i.id, i.run_id, o.run_id, o.sequence, o.text, o.next_attempt
 		FROM workflow.runs r
@@ -36,6 +36,7 @@ func NewServer(db *pgxpool.Pool, messaging *Messaging) *echo.Echo {
 		CROSS JOIN workflow_validator.blocks b
 		CROSS JOIN workflow.inbound_messages i
 		CROSS JOIN workflow.outbound_messages o
+		CROSS JOIN workflow.http_requests q
 		WHERE false`)
 	workflowhttp.SetTemporaryUserID(e, func(path string) bool {
 		const prefix = "/api/workflow-engine/run"
@@ -143,7 +144,6 @@ func (h *handler) start(request *http.Request, runID, workflowID, entry string, 
 	current := newRun(runID, workflowID, entry, snapshot)
 	current.ServiceID = serviceID
 	current.Recipient = recipient
-	var created bool
 	err = pgx.BeginFunc(ctx, h.db, func(tx pgx.Tx) error {
 		ctx := withCredentialDB(ctx, tx)
 		if err := current.loadDialogVariables(ctx, tx); err != nil {
@@ -158,30 +158,26 @@ func (h *handler) start(request *http.Request, runID, workflowID, entry string, 
 			current, err = loadRun(ctx, tx, runID, false)
 			return err
 		}
-		created = true
 		current.advance(ctx, "")
 		return saveProgress(ctx, tx, current, 0, &ownerID)
 	})
-	if err != nil || !created {
-		return current, err
-	}
-	return runPendingHTTP(ctx, h.db, current)
+	return current, err
 }
 
 func insertRun(ctx context.Context, tx pgx.Tx, current *run, serviceID string, ownerID *string) (bool, error) {
 	tag, err := tx.Exec(ctx, `
 		INSERT INTO workflow.runs (id, workflow_id, entry_block_id, service_id, snapshot,
-			current_block_id, status, variables, state, dialog_id, client_id, next_http_poll_at, next_http_request_at, http_request)
-		SELECT $1, $2, $3, s.id, $5, NULLIF($6, ''), $7, $8, $9, NULLIF($11, '')::uuid, NULLIF($12, '')::uuid, $13, $14, $15
+			current_block_id, status, variables, state, dialog_id, client_id, next_http_poll_at)
+		SELECT $1, $2, $3, s.id, $5, NULLIF($6, ''), $7, $8, $9, NULLIF($11, '')::uuid, NULLIF($12, '')::uuid, $13
 		FROM owners.services s WHERE s.id = $4 AND ($10::uuid IS NULL OR s.owner_id = $10) AND NOT s.removed
 		ON CONFLICT (id) DO NOTHING`,
 		current.ID, current.WorkflowID, current.EntryBlock, serviceID, current.Graph,
 		current.BlockID, current.Status, current.Variables, current.Data, ownerID,
-		current.Recipient.DialogID, current.Recipient.ClientID, current.NextHTTPPollAt, current.NextHTTPRequestAt, current.HTTPRequest)
+		current.Recipient.DialogID, current.Recipient.ClientID, current.NextHTTPPollAt)
 	if err != nil || tag.RowsAffected() == 0 {
 		return false, err
 	}
-	return true, enqueueReplies(ctx, tx, current, 0)
+	return true, enqueueRunWork(ctx, tx, current, 0)
 }
 
 const workflowSnapshot = `COALESCE(w.compiled_graph, (
@@ -285,7 +281,6 @@ func (h *handler) acceptEvent(c echo.Context, body runEvent, serviceID string) e
 	}
 	ctx := c.Request().Context()
 	var current *run
-	var accepted bool
 	err = pgx.BeginFunc(ctx, h.db, func(tx pgx.Tx) error {
 		var err error
 		var owner *string
@@ -327,7 +322,6 @@ func (h *handler) acceptEvent(c echo.Context, body runEvent, serviceID string) e
 		if err := current.acceptAt(withCredentialDB(ctx, tx), waitKey, body); err != nil {
 			return echo.NewHTTPError(http.StatusConflict, err.Error())
 		}
-		accepted = true
 		if serviceID != "" {
 			// s1-sales checked the current service owner before sending this authenticated event.
 			return persistProgress(ctx, tx, current, sent, "WHERE r.id=$1 AND r.service_id=$6", serviceID)
@@ -336,12 +330,6 @@ func (h *handler) acceptEvent(c echo.Context, body runEvent, serviceID string) e
 	})
 	if err != nil {
 		return runError(err)
-	}
-	if accepted {
-		current, err = runPendingHTTP(ctx, h.db, current)
-		if err != nil {
-			return runError(err)
-		}
 	}
 	return writeRun(c, current)
 }
@@ -353,7 +341,7 @@ type rowQuerier interface {
 const runColumns = `r.id::text, r.workflow_id::text, r.service_id::text, r.entry_block_id, r.snapshot,
 	COALESCE(r.current_block_id, ''), r.status, r.variables, r.state,
 	COALESCE(r.dialog_id::text, ''), COALESCE(r.client_id::text, ''), COALESCE(r.updated, r.created),
-	r.next_http_poll_at, r.next_http_request_at, r.http_request`
+	r.next_http_poll_at`
 
 func loadRun(ctx context.Context, db rowQuerier, id string, lock bool) (*run, error) {
 	query := `SELECT ` + runColumns + `
@@ -375,7 +363,7 @@ func scanRun(row pgx.Row, trailing ...any) (*run, error) {
 	fields := []any{&current.ID, &current.WorkflowID, &current.ServiceID, &current.EntryBlock, &current.Graph,
 		&current.BlockID, &current.Status, &current.Variables, &current.Data,
 		&current.Recipient.DialogID, &current.Recipient.ClientID, &opened,
-		&current.NextHTTPPollAt, &current.NextHTTPRequestAt, &current.HTTPRequest}
+		&current.NextHTTPPollAt}
 	if err := row.Scan(append(fields, trailing...)...); err != nil {
 		return nil, err
 	}
@@ -399,17 +387,15 @@ func persistProgress(ctx context.Context, tx pgx.Tx, current *run, sent int, sco
 		return err
 	}
 	tag, err := tx.Exec(ctx, `UPDATE workflow.runs r
-  SET current_block_id=NULLIF($2,''),status=$3,variables=$4,state=$5,
-      next_http_poll_at=$7,next_http_request_at=$8,http_request=$9,updated=now()
-  `+scope, current.ID, current.BlockID, current.Status, current.Variables, current.Data, scopeID,
-		current.NextHTTPPollAt, current.NextHTTPRequestAt, current.HTTPRequest)
+  SET current_block_id=NULLIF($2,''),status=$3,variables=$4,state=$5,next_http_poll_at=$7,updated=now()
+  `+scope, current.ID, current.BlockID, current.Status, current.Variables, current.Data, scopeID, current.NextHTTPPollAt)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
 		return pgx.ErrNoRows
 	}
-	return enqueueReplies(ctx, tx, current, sent)
+	return enqueueRunWork(ctx, tx, current, sent)
 }
 
 func runError(err error) error {
