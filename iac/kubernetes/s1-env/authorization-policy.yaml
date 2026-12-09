@@ -6,7 +6,6 @@ spec:
   action: DENY
   rules:
     - when:
-        - key: request.headers[X-S1-External-Fetch]
+        - key: request.headers[x-s1-external-fetch]
           values:
-            - s1-files
-            - s1-workflow-engine
+            - "*"
