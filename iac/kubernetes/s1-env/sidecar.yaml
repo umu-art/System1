@@ -9,6 +9,7 @@ spec:
     - hosts:
         - ./*
         - istio-system/*
+        - default/kubernetes.default.svc.cluster.local
         - rabbitmq/rabbitmq.rabbitmq.svc.cluster.local
         - redis/redis.redis.svc.cluster.local
         - redis/redis-master.redis.svc.cluster.local

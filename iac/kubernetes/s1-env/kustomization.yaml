@@ -5,3 +5,4 @@ resources:
   - flyway-secret.yaml
   - authorization-policy.yaml
   - sidecar.yaml
+  - envoy-filter.yaml
