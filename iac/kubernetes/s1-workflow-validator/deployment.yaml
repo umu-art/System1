@@ -16,6 +16,7 @@ spec:
         app: s1-workflow-validator
     spec:
       automountServiceAccountToken: false
+      enableServiceLinks: false
       containers:
         - name: s1-workflow-validator
           image: ghcr.io/umu-art/s1-workflow-validator
@@ -62,6 +63,9 @@ spec:
 
           securityContext:
             allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
             capabilities:
               drop:
                 - ALL

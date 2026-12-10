@@ -16,6 +16,7 @@ spec:
         app: s1-dialogs
     spec:
       automountServiceAccountToken: false
+      enableServiceLinks: false
       containers:
         - name: s1-dialogs
           image: ghcr.io/umu-art/s1-dialogs
@@ -62,6 +63,9 @@ spec:
 
           securityContext:
             allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
             capabilities:
               drop:
                 - ALL

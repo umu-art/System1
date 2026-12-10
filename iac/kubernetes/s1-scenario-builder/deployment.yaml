@@ -16,6 +16,7 @@ spec:
         app: s1-scenario-builder
     spec:
       automountServiceAccountToken: false
+      enableServiceLinks: false
       containers:
         - name: s1-scenario-builder
           image: ghcr.io/umu-art/s1-scenario-builder
@@ -59,6 +60,9 @@ spec:
 
           securityContext:
             allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
             capabilities:
               drop:
                 - ALL

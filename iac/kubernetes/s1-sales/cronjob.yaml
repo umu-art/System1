@@ -16,6 +16,7 @@ spec:
         spec:
           restartPolicy: Never
           automountServiceAccountToken: false
+          enableServiceLinks: false
           imagePullSecrets:
             - name: github-container-registry
           containers:
@@ -42,6 +43,9 @@ spec:
                   memory: "100M"
               securityContext:
                 allowPrivilegeEscalation: false
+                runAsNonRoot: true
+                seccompProfile:
+                  type: RuntimeDefault
                 capabilities:
                   drop:
                     - ALL

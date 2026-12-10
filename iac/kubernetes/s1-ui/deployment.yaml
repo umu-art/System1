@@ -16,6 +16,7 @@ spec:
         app: s1-ui
     spec:
       automountServiceAccountToken: false
+      enableServiceLinks: false
       containers:
         - name: s1-ui
           image: ghcr.io/umu-art/s1-ui
@@ -50,6 +51,9 @@ spec:
 
           securityContext:
             allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
             capabilities:
               drop:
                 - ALL

@@ -16,6 +16,7 @@ spec:
         app: s1-metrics
     spec:
       automountServiceAccountToken: false
+      enableServiceLinks: false
       containers:
         - name: s1-metrics
           image: ghcr.io/umu-art/s1-metrics
@@ -56,6 +57,9 @@ spec:
 
           securityContext:
             allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
             capabilities:
               drop:
                 - ALL

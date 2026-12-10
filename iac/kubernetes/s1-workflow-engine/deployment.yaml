@@ -16,6 +16,7 @@ spec:
         app: s1-workflow-engine
     spec:
       automountServiceAccountToken: false
+      enableServiceLinks: false
       containers:
         - name: s1-workflow-engine
           image: ghcr.io/umu-art/s1-workflow-engine
@@ -62,6 +63,9 @@ spec:
 
           securityContext:
             allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
             capabilities:
               drop:
                 - ALL
