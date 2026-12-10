@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"system1/scenario/internal/components"
 
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -445,6 +446,14 @@ func lookup(value any, suffix, path string) (any, error) {
 		return value, nil
 	}
 	for key := range strings.SplitSeq(suffix, ".") {
+		if slice, ok := value.([]any); ok {
+			idx, err := strconv.Atoi(key)
+			if err != nil || idx < 0 || idx >= len(slice) {
+				return nil, fmt.Errorf("Reference %q is undefined", path)
+			}
+			value = slice[idx]
+			continue
+		}
 		mapping, ok := value.(map[string]any)
 		if !ok {
 			return nil, fmt.Errorf("Reference %q is undefined", path)
