@@ -27,13 +27,13 @@
     },
     {
       "id": "voice.generate",
-      "type": "generate_audio",
-      "metadata": "{\"model\": \"tts-example\", \"input\": [{\"type\": \"text\", \"value\": {\"ref\": \"voice.wait_text.result.text\"}}], \"next\": \"voice.deliver\", \"onError\": \"voice.failed\"}"
+      "type": "http",
+      "metadata": "{\"method\": \"POST\", \"url\": \"https://api.example.invalid/tts\", \"response\": {\"type\": \"json\"}, \"body\": {\"type\": \"json\", \"value\": {\"text\": {\"$cel\": \"input.text\"}}}, \"next\": \"voice.deliver\", \"onError\": \"voice.failed\"}"
     },
     {
       "id": "voice.deliver",
       "type": "send_message",
-      "metadata": "{\"media\": {\"ref\": \"voice.generate.result\"}}"
+      "metadata": "{\"text\": {\"ref\": \"voice.wait_text.result.text\"}}"
     },
     {
       "id": "voice.failed",

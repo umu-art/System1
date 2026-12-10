@@ -10,8 +10,6 @@ import { upsertSessionRun } from '@/lib/session-runs'
 import { cn, shortUuid } from '@/lib/utils'
 import {
   isEntryBlock,
-  hasPaymentBlocks,
-  isRunnableFallbackBlock,
   parseBlockMetadata,
 } from './demo-workflows'
 
@@ -40,8 +38,7 @@ export function StartRunModal({
 
   const entryCandidates = useMemo(() => {
     const strict = blocks.filter(isEntryBlock)
-    if (strict.length > 0 || hasPaymentBlocks(blocks)) return strict
-    return blocks.filter(isRunnableFallbackBlock)
+    return strict.length > 0 ? strict : blocks
   }, [blocks])
 
   const [entryBlockId, setEntryBlockId] = useState('')
@@ -193,8 +190,7 @@ export function StartRunModal({
             </select>
           ) : (
             <div className="rounded-xl border border-domain-danger/25 bg-domain-danger/8 p-3 text-xs text-domain-danger">
-              В этом сценарии нет входных блоков (<code className="font-mono">command</code> со
-              scope=entry или <code className="font-mono">wait_message</code>).
+              В этом сценарии нет входных блоков (<code className="font-mono">scope=entry</code>).
             </div>
           )}
         </div>

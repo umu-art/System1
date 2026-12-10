@@ -13,9 +13,6 @@ const fieldLabels: Record<string, string> = {
   secretKey: 'Секретный ключ ЮKassa',
   model: 'Идентификатор модели',
 }
-const integrationLabels: Record<string, string> = {
-  http: 'HTTP API', create_invoice: 'ЮKassa', generate_audio: 'Генерация аудио', generate_video: 'Генерация видео',
-}
 
 function SettingsForm({
   block, disabled, save,
@@ -48,7 +45,7 @@ function SettingsForm({
 
   return (
     <form className="space-y-2 rounded-lg border border-border p-3" onSubmit={(event) => void submit(event)}>
-      <p className="text-xs font-medium">{integrationLabels[block.block_type] ?? block.block_type}</p>
+      <p className="text-xs font-medium">{block.block_type}</p>
       {block.fields.map((field) => (
         <Label key={field.name} className="block space-y-1">
           <span>{field.origin ? `Ключ API · ${field.name.slice('credential:'.length)} · ${field.origin}` : fieldLabels[field.name] ?? field.name}</span>

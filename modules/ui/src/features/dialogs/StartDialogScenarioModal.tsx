@@ -7,7 +7,7 @@ import { extractApiError, workflowBlocksApi, workflowRunsApi, workflowsApi } fro
 import { queryKeys } from '@/lib/query-keys'
 import { upsertSessionRun } from '@/lib/session-runs'
 import { shortUuid } from '@/lib/utils'
-import { hasPaymentBlocks, isEntryBlock } from '@/features/scenarios/demo-workflows'
+import { isEntryBlock, parseBlockMetadata } from '@/features/scenarios/demo-workflows'
 import { toast } from 'sonner'
 
 interface EntryBlockOption {
@@ -15,22 +15,10 @@ interface EntryBlockOption {
   label: string
 }
 
-function parseEntryBlock(block: WorkflowBlockDto): EntryBlockOption | null {
-  if (block.type === 'wait_message') {
-    return { id: block.id, label: `wait_message · ${block.id}` }
-  }
-  if (block.type === 'command') {
-    try {
-      const meta = JSON.parse(block.metadata) as { scope?: unknown; command?: unknown }
-      if (meta.scope === 'entry') {
-        const cmd = typeof meta.command === 'string' && meta.command ? meta.command : 'command'
-        return { id: block.id, label: `${cmd} · ${block.id}` }
-      }
-    } catch {
-      return null
-    }
-  }
-  return null
+function parseEntryBlock(block: WorkflowBlockDto): EntryBlockOption {
+  const { parsed } = parseBlockMetadata(block.metadata)
+  const cmd = typeof parsed?.command === 'string' && parsed.command ? parsed.command : block.type
+  return { id: block.id, label: `${cmd} · ${block.id}` }
 }
 
 export function StartDialogScenarioModal({
@@ -88,10 +76,9 @@ export function StartDialogScenarioModal({
 
   const entryBlocks = useMemo(() => {
     const blocks = blocksQuery.data?.blocks ?? []
-    const candidates = hasPaymentBlocks(blocks) ? blocks.filter(isEntryBlock) : blocks
-    return candidates
-      .map(parseEntryBlock)
-      .filter((item): item is EntryBlockOption => item !== null)
+    const strict = blocks.filter(isEntryBlock)
+    const candidates = strict.length > 0 ? strict : blocks
+    return candidates.map(parseEntryBlock)
   }, [blocksQuery.data])
 
   useEffect(() => {
@@ -188,7 +175,7 @@ export function StartDialogScenarioModal({
               <div className="text-xs text-muted">Загрузка блоков…</div>
             ) : entryBlocks.length === 0 ? (
               <div className="rounded-lg border border-border bg-subtle px-3 py-2 text-xs text-muted">
-                В этом сценарии нет входных блоков (command со scope=entry или wait_message).
+                В этом сценарии нет входных блоков (scope=entry).
               </div>
             ) : (
               <select

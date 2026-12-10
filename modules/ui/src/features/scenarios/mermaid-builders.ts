@@ -55,116 +55,40 @@ function formatBlockHint(block: WorkflowBlockDto, meta: ParsedBlockMeta | null):
     if (typeof d.name === 'string') return String(d.title || d.name) + ' · v' + String(d.version)
   }
 
-  switch (block.type) {
-    case 'command': {
-      if (typeof meta.command === 'string' && meta.command) {
-        return meta.scope === 'entry' ? `${meta.command} · entry` : meta.command
-      }
-      return meta.scope === 'entry' ? 'command · entry' : 'command'
-    }
-    case 'wait_message': {
-      if (typeof meta.saveAs === 'string' && meta.saveAs) {
-        return `saveAs: ${meta.saveAs}`
-      }
-      return meta.scope === 'entry' ? 'wait_message · entry' : 'wait_message'
-    }
-    case 'wait_payment': {
-      if (
-        meta.paymentId &&
-        typeof meta.paymentId === 'object' &&
-        'ref' in meta.paymentId &&
-        typeof (meta.paymentId as { ref: unknown }).ref === 'string'
-      ) {
-        const ref = (meta.paymentId as { ref: string }).ref
-        const tail = ref.split('.').slice(-2).join('.')
-        return `payment: ${tail}`
-      }
-      return 'wait_payment'
-    }
-    case 'condition': {
-      const count = Array.isArray(meta.cases) ? meta.cases.length : 0
-      return `cases: ${count}`
-    }
-    case 'send_message': {
-      if (typeof meta.text === 'string' && meta.text.trim()) {
-        return meta.text.trim()
-      }
-      if (
-        meta.text &&
-        typeof meta.text === 'object' &&
-        'ref' in meta.text &&
-        typeof (meta.text as { ref: unknown }).ref === 'string'
-      ) {
-        return `ref: ${(meta.text as { ref: string }).ref}`
-      }
-      if (meta.media !== undefined) {
-        return 'send media'
-      }
-      if (Array.isArray(meta.buttons) && meta.buttons.length > 0) {
-        return `buttons: ${meta.buttons.length}`
-      }
-      return 'send_message'
-    }
-    case 'create_invoice': {
-      if (
-        meta.amount &&
-        typeof meta.amount === 'object' &&
-        'value' in meta.amount &&
-        'currency' in meta.amount
-      ) {
-        const amt = meta.amount as { value: unknown; currency: unknown }
-        return `${String(amt.value)} ${String(amt.currency)}`
-      }
-      if (typeof meta.description === 'string' && meta.description) {
-        return meta.description
-      }
-      return 'create_invoice'
-    }
-    case 'generate_audio':
-    case 'generate_video': {
-      if (typeof meta.model === 'string' && meta.model) {
-        return `model: ${meta.model}`
-      }
-      return block.type
-    }
-    case 'set_value':
-    case 'add_value': {
-      if (typeof meta.ref === 'string' && meta.ref) {
-        const op = block.type === 'add_value' ? '+=' : '='
-        const val =
-          meta.value !== undefined && typeof meta.value !== 'object' ? String(meta.value) : '...'
-        return `${meta.ref} ${op} ${val}`
-      }
-      return block.type
-    }
-    default:
-      return block.type
+  if (typeof meta.command === 'string' && meta.command) {
+    return meta.scope === 'entry' ? `${meta.command} · entry` : meta.command
   }
+  if (typeof meta.text === 'string' && meta.text.trim()) {
+    return meta.text.trim()
+  }
+  if (typeof meta.url === 'string' && meta.url) {
+    return meta.url
+  }
+  if (typeof meta.saveAs === 'string' && meta.saveAs) {
+    return `saveAs: ${meta.saveAs}`
+  }
+  if (Array.isArray(meta.cases)) {
+    return `cases: ${meta.cases.length}`
+  }
+  if (typeof meta.ref === 'string' && meta.ref) {
+    return meta.ref
+  }
+  return meta.scope === 'entry' ? `${block.type} · entry` : block.type
 }
 
-function wrapNodeShape(mermaidId: string, label: string, block: WorkflowBlockDto): string {
-  const entry = isEntryBlock(block)
-  if ((block.type === 'command' || block.type === 'wait_message') && entry) {
+function wrapNodeShape(
+  mermaidId: string,
+  label: string,
+  block: WorkflowBlockDto,
+  meta: ParsedBlockMeta | null,
+): string {
+  if (isEntryBlock(block)) {
     return `${mermaidId}(["${label}"])`
   }
-  switch (block.type) {
-    case 'wait_message':
-    case 'wait_payment':
-    case 'command':
-      return `${mermaidId}{{"${label}"}}`
-    case 'condition':
-      return `${mermaidId}{"${label}"}`
-    case 'send_message':
-      return `${mermaidId}("${label}")`
-    case 'create_invoice':
-    case 'generate_audio':
-    case 'generate_video':
-      return `${mermaidId}[["${label}"]]`
-    case 'set_value':
-    case 'add_value':
-    default:
-      return `${mermaidId}["${label}"]`
+  if (Array.isArray(meta?.cases)) {
+    return `${mermaidId}{"${label}"}`
   }
+  return `${mermaidId}["${label}"]`
 }
 
 function extractRefEdgesForBlock(
@@ -276,7 +200,7 @@ export function buildWorkflowMermaid({
     const title = sanitizeNodeSegment(block.id, 36)
     const hint = sanitizeNodeSegment(formatBlockHint(block, meta), 30)
     const label = hint && hint !== title ? `${title}\\n${hint}` : title
-    lines.push(`  ${wrapNodeShape(mermaidId, label, block)}`)
+    lines.push(`  ${wrapNodeShape(mermaidId, label, block, meta)}`)
   }
 
   for (const block of ordered) {

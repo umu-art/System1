@@ -25,7 +25,6 @@ import {
   JsonViewer,
   MermaidDiagram,
   Textarea,
-  type BadgeProps,
   type MermaidDirection,
 } from '@/components/ui'
 import { extractApiError, extractValidationError, workflowsApi } from '@/lib/api'
@@ -34,8 +33,6 @@ import { cn } from '@/lib/utils'
 import {
   extractBlockTransitions,
   isEntryBlock,
-  hasPaymentBlocks,
-  isRunnableFallbackBlock,
   orderWorkflowBlocks,
   parseBlockMetadata,
   type BlockTransition,
@@ -43,19 +40,6 @@ import {
 } from './demo-workflows'
 import { ComponentExplorer } from './ComponentExplorer'
 import { buildWorkflowMermaid } from './mermaid-builders'
-
-const BLOCK_TYPE_VARIANT: Record<string, BadgeProps['variant']> = {
-  command: 'scenario',
-  wait_message: 'ui',
-  wait_payment: 'ui',
-  send_message: 'analytics',
-  condition: 'copilot',
-  create_invoice: 'platform',
-  generate_audio: 'copilot',
-  generate_video: 'copilot',
-  set_value: 'default',
-  add_value: 'default',
-}
 
 const TRANSITION_STYLE: Record<BlockTransition['kind'], string> = {
   next: 'border-domain-analytics/30 bg-domain-analytics/10 text-domain-analytics hover:bg-domain-analytics/18',
@@ -80,7 +64,7 @@ function formatRefOrValue(val: unknown): string {
 }
 
 function BlockMetaPreview({
-  type,
+  type: _type,
   meta,
   parseError,
 }: {
@@ -117,14 +101,10 @@ function BlockMetaPreview({
   if (typeof meta.model === 'string') {
     chips.push({ label: 'model', value: meta.model })
   }
-  if (
-    (type === 'set_value' || type === 'add_value') &&
-    typeof meta.ref === 'string' &&
-    meta.value !== undefined
-  ) {
+  if (typeof meta.ref === 'string' && meta.value !== undefined) {
     chips.push({
-      label: type === 'add_value' ? 'add' : 'set',
-      value: `${meta.ref} ${type === 'add_value' ? '+=' : '='} ${formatRefOrValue(meta.value)}`,
+      label: 'value',
+      value: `${meta.ref} = ${formatRefOrValue(meta.value)}`,
     })
   }
   if (
@@ -256,10 +236,7 @@ export function WorkflowGraphPanel({
 
   const orderedBlocks = useMemo(() => orderWorkflowBlocks(blocks), [blocks])
   const blockIds = useMemo(() => new Set(blocks.map((b) => b.id)), [blocks])
-  const runnableBlocks = useMemo(() => {
-    const strict = orderedBlocks.filter(isEntryBlock)
-    return strict.length > 0 || hasPaymentBlocks(orderedBlocks) ? strict : orderedBlocks.filter(isRunnableFallbackBlock)
-  }, [orderedBlocks])
+  const runnableBlocks = useMemo(() => orderedBlocks.filter(isEntryBlock), [orderedBlocks])
 
   const defaultSelectedId = useMemo(() => {
     const entry = orderedBlocks.find(isEntryBlock)
@@ -393,9 +370,7 @@ export function WorkflowGraphPanel({
     [selectedMeta],
   )
   const selectedIsEntry = selectedBlock ? isEntryBlock(selectedBlock) : false
-  const selectedIsRunnable = selectedBlock
-    ? selectedIsEntry || selectedBlock.type === 'wait_message'
-    : false
+  const selectedIsRunnable = selectedIsEntry
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface">
@@ -577,7 +552,7 @@ export function WorkflowGraphPanel({
                     )}
                     <CopyChip value={selectedBlock.id} full />
                     <Badge
-                      variant={BLOCK_TYPE_VARIANT[selectedBlock.type] ?? 'default'}
+                      variant={isEntryBlock(selectedBlock) ? 'scenario' : 'default'}
                       className="font-mono text-[10px]"
                     >
                       {selectedBlock.type}
