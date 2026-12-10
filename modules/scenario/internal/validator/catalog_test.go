@@ -39,8 +39,6 @@ func TestCatalogExamples(t *testing.T) {
 		"add_value":       {`{"ref":"state.generations_allowed","value":1,"next":"VIDEO.voice"}`},
 		"condition":       {`{"cases":[{"ref":"VIDEO.greeting.result.text","transform":"length","predicate":"lt","value":30,"next":"VIDEO.ask_again"}],"default":"VIDEO.invoice"}`},
 		"create_invoice":  {`{"amount":{"value":"199.00","currency":"RUB"},"description":"Видеопоздравление","next":"VIDEO.pay_link","onError":"VIDEO.payment_issue"}`},
-		"generate_audio":  {`{"model":"tts-example","input":[{"type":"text","value":"Дорогие друзья!"},{"type":"text","value":{"ref":"VIDEO.greeting.result.text"}}],"next":"VIDEO.clip","onError":"VIDEO.generation_issue"}`},
-		"generate_video":  {`{"model":"video-example","input":[{"type":"img","value":{"ref":"input.firstFrame"}},{"type":"img","value":{"ref":"input.lastFrame"}},{"type":"audio","value":{"ref":"VIDEO.voice.result"}},{"type":"text","value":"Сделай переход от первого кадра ко второму под озвучку."}],"next":"VIDEO.deliver","onError":"VIDEO.generation_issue"}`},
 	}
 	published := make(map[string]bool, len(manifest.BlockTypes))
 	for _, entry := range manifest.BlockTypes {

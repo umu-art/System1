@@ -117,7 +117,7 @@ components:
 
           - type: wait_payment
             description: >-
-              Ждёт исход платежа. Сохраняет paymentId, status и известную сумму в result и выбирает переход по статусу.
+              Ждёт исход платежа. Сохраняет paymentId, status и известную сумму в result и выбирает переход по статусу (успешная оплата — onSucceeded; отмена, истечение или неуспешная/отклонённая оплата — onCanceled).
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -125,7 +125,7 @@ components:
                 "properties": {
                   "paymentId": {"$ref": "#/$defs/textValue", "description": "Идентификатор платежа ЮKassa или ссылка на него."},
                   "onSucceeded": {"$ref": "#/$defs/blockId", "description": "ID блока после подтверждения оплаты."},
-                  "onCanceled": {"$ref": "#/$defs/blockId", "description": "ID блока после отмены платежа."}
+                  "onCanceled": {"$ref": "#/$defs/blockId", "description": "ID блока после отмены, истечения или неуспешной оплаты платежа."}
                 },
                 "required": ["paymentId", "onSucceeded", "onCanceled"],
                 "$defs": {
@@ -410,133 +410,6 @@ components:
                     "required": ["value", "currency"]
                   },
                   "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."}
-                }
-              }
-
-          - type: generate_audio
-            description: >-
-              Озвучивает текст. Результат содержит assetId, kind (audio) и mimeType. На аудио можно сослаться из следующего блока.
-            schema: |-
-              {
-                "$schema": "https://json-schema.org/draft/2020-12/schema",
-                "type": "object",
-                "x-s1-copilot-form-fields": ["model"],
-                "x-s1-copilot-new-build": false,
-                "properties": {
-                  "model": {"type": "string", "minLength": 1, "description": "Идентификатор вызываемой модели."},
-                  "token": {
-                    "type": "string",
-                    "minLength": 1,
-                    "writeOnly": true,
-                    "description": "Токен авторизации, если модель его требует."
-                  },
-                  "input": {
-                    "type": "array",
-                    "description": "Один или несколько текстовых фрагментов. Порядок и повторы сохраняются.",
-                    "minItems": 1,
-                    "items": {"$ref": "#/$defs/textInput"}
-                  },
-                  "next": {"$ref": "#/$defs/blockId", "description": "ID следующего блока после успешного шага."},
-                  "onError": {"$ref": "#/$defs/blockId", "description": "ID блока обработки ошибки шага."}
-                },
-                "required": ["model", "input"],
-                "$defs": {
-                  "textInput": {
-                    "type": "object",
-                    "required": ["type", "value"],
-                    "properties": {
-                      "type": {"const": "text"},
-                      "value": {"$ref": "#/$defs/textValue", "description": "Непустая строка или объект {ref}, указывающий на строку."}
-                    }
-                  },
-                  "textValue": {
-                    "type": ["string", "object"],
-                    "minLength": 1,
-                    "properties": {
-                      "ref": {"$ref": "#/$defs/readPath"}
-                    },
-                    "required": ["ref"],
-                    "maxProperties": 1
-                  },
-                  "readPath": {
-                    "type": "string",
-                    "pattern": "^(?:event\\.text|(?:input|state|dialog|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
-                    "description": "Путь в input, state или dialog, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
-                  },
-                  "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."}
-                }
-              }
-
-          - type: generate_video
-            description: >-
-              Генерирует видео из элементов input. Результат содержит assetId, kind (video) и mimeType. На видео можно сослаться из следующего блока.
-            schema: |-
-              {
-                "$schema": "https://json-schema.org/draft/2020-12/schema",
-                "type": "object",
-                "x-s1-copilot-form-fields": ["model"],
-                "x-s1-copilot-new-build": false,
-                "properties": {
-                  "model": {"type": "string", "minLength": 1, "description": "Идентификатор вызываемой модели."},
-                  "token": {
-                    "type": "string",
-                    "minLength": 1,
-                    "writeOnly": true,
-                    "description": "Токен авторизации, если модель его требует."
-                  },
-                  "input": {
-                    "type": "array",
-                    "description": "Упорядоченные входы модели: текст, изображение, аудио или видео. Типы могут повторяться.",
-                    "minItems": 1,
-                    "items": {"$ref": "#/$defs/inputItem"}
-                  },
-                  "next": {"$ref": "#/$defs/blockId", "description": "ID следующего блока после успешного шага."},
-                  "onError": {"$ref": "#/$defs/blockId", "description": "ID блока обработки ошибки шага."}
-                },
-                "required": ["model", "input"],
-                "$defs": {
-                  "textValue": {
-                    "type": ["string", "object"],
-                    "minLength": 1,
-                    "properties": {
-                      "ref": {"$ref": "#/$defs/readPath"}
-                    },
-                    "required": ["ref"],
-                    "maxProperties": 1
-                  },
-                  "readPath": {
-                    "type": "string",
-                    "pattern": "^(?:event\\.text|(?:input|state|dialog|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
-                    "description": "Путь в input, state или dialog, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
-                  },
-                  "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."},
-                  "inputItem": {
-                    "type": "object",
-                    "properties": {
-                      "type": {"$ref": "#/$defs/inputType"},
-                      "value": {"$ref": "#/$defs/textValue"}
-                    },
-                    "required": ["type", "value"],
-                    "if": {
-                      "properties": {
-                        "type": {
-                          "not": {"const": "text"}
-                        }
-                      }
-                    },
-                    "then": {
-                      "properties": {
-                        "value": {
-                          "format": "uri",
-                          "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://(?:[^\\s/?#@]+@)?(?:\\[[^\\]\\s/?#@]+\\]|[^\\s:/?#@\\[\\]]+)(?::[0-9]+)?(?:[/?#][^\\s]*)?$"
-                        }
-                      }
-                    }
-                  },
-                  "inputType": {
-                    "type": "string",
-                    "enum": ["text", "audio", "video", "img"]
-                  }
                 }
               }
 

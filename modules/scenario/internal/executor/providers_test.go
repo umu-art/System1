@@ -8,7 +8,7 @@ import (
 
 func TestDisconnectedProviders(t *testing.T) {
 	t.Setenv("SALES_URL", "")
-	for _, kind := range []string{"create_invoice", "generate_audio", "generate_video"} {
+	for _, kind := range []string{"create_invoice"} {
 		t.Run(kind, func(t *testing.T) {
 			blocks := graph{"operation": {Type: kind, Metadata: json.RawMessage(`{}`)}}
 			first := newRun("run", "", "operation", blocks)

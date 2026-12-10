@@ -127,7 +127,6 @@
   let activeView = "map";
   let savedIntegration;
   const settingLabels = {shopId: "ID магазина ЮKassa", returnUrl: "Адрес возврата после оплаты", secretKey: "Секретный ключ ЮKassa", model: "Идентификатор модели"};
-  const integrationLabels = {create_invoice: "ЮKassa", generate_video: "Генерация видео", generate_audio: "Генерация аудио"};
   const base = `${window.location.pathname.replace(/\/$/, "")}/beta/sessions`;
 
   async function request(url, body) {
@@ -248,13 +247,6 @@
   }
 
 
-  const graphTypes = {
-    command: "Команда", wait_message: "Получить текст", wait_payment: "Дождаться оплаты",
-    send_message: "Сообщение", set_value: "Записать значение", add_value: "Изменить значение",
-    condition: "Условие", create_invoice: "Выставить счёт", generate_audio: "Создать аудио",
-    generate_video: "Создать видео",
-  };
-
   let graphNumber = 0;
   window.mermaid?.initialize({
     startOnLoad: false, securityLevel: "strict", theme: "neutral", htmlLabels: false,
@@ -270,13 +262,13 @@
 
   function mermaidDiagram(blocks) {
     const nodes = blocks.map((block, index) => ({
-      id: "n" + index, block, title: graphTypes[block.type] ?? block.type, edges: [],
+      id: "n" + index, block, title: block.type, edges: [],
     }));
     const byId = new Map(), commands = new Map(), missing = new Map(), edges = [];
     for (const node of nodes) {
       if (!byId.has(node.block.id)) byId.set(node.block.id, node);
       const command = node.block.metadata?.command;
-      if (node.block.type === "command" && command) {
+      if (typeof command === "string" && command) {
         const destinations = commands.get(command) ?? [];
         destinations.push(node);
         commands.set(command, destinations);
@@ -328,7 +320,7 @@
     const source = ["flowchart TD", "classDef missing fill:#fff4f0,stroke:#9b4838,stroke-dasharray:4 3"];
     for (const node of nodes) {
       const label = '"' + mermaidLabel(node.title) + ' · ' + mermaidLabel(node.block.id) + '"';
-      source.push(node.id + (node.block.type === "condition" ? "{" + label + "}" : "[" + label + "]"));
+      source.push(node.id + (Array.isArray(node.block.metadata?.cases) ? "{" + label + "}" : "[" + label + "]"));
       if (node.missing) source.push("class " + node.id + " missing");
     }
     const colors = {success: "#33724d", error: "#9b4838", choice: "#576087"};
@@ -428,7 +420,7 @@
       const form = text("form", "", "integration-form");
       form.id = `integration-${workflowIndex}-${blockIndex}`;
       const fields = text("fieldset", "");
-      fields.append(text("legend", integrationLabels[block.block_type] ?? block.block_type));
+      fields.append(text("legend", block.block_type));
       const inputs = new Map();
       for (const field of block.fields) {
         const id = `${form.id}-${field.name}`;

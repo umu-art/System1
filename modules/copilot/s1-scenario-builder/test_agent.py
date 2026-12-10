@@ -327,34 +327,6 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(json.loads(result["output"])["specification_issues"], ["The /audio command was lost."])
 
 
-    def test_builder_repairs_a_provider_specific_block_using_the_current_catalog(self):
-        entry = {"id": "entry", "type": "command",
-                 "metadata_json": '{"command":"/voice","scope":"entry","next":"call"}'}
-        outdated = {"id": "call", "type": "generate_audio",
-                    "metadata_json": '{"model":"fixture","input":[{"type":"text","value":"hello"}]}'}
-        request = {"id": "call", "type": "http", "metadata_json": json.dumps({
-            "method": "POST", "url": "https://example.org/speech", "response": {"type": "json"},
-            "body": {"type": "json", "value": {"model": "chosen-model", "text": "hello"}},
-        })}
-        model = Model(
-            message('{"specification_issues":[],"blocking_questions":[]}'),
-            message(json.dumps({"blocks": [entry, outdated], "findings": []})),
-            message(json.dumps({"blocks": [entry, request], "findings": []})),
-        )
-        agent = Agent(model)
-        agent.save_specification(Specification.model_validate(specification()))
-        agent.validate_specification()
-
-        draft = agent.build_workflow_blocks(0)
-        first, repair = model.builds
-        exposed_types = {entry["type"] for entry in first["catalog"]}
-        self.assertIn("http", exposed_types)
-        self.assertFalse({"generate_audio", "generate_video"} & exposed_types)
-        self.assertTrue({"http", "poll_http"} <= exposed_types)
-        self.assertTrue(any("unavailable in new Copilot graphs" in issue for issue in repair["validation_issues"]))
-        self.assertEqual(draft["block_issues"], [])
-        self.assertEqual(draft["configuration_pending"], 0)
-
     def test_false_missing_type_is_sent_to_builder_once_with_catalog_and_draft(self):
         fixture = {
             "blocks": [
@@ -498,24 +470,6 @@ class AgentTest(unittest.TestCase):
         self.assertTrue(agent.ready)
         self.assertEqual(len(model.validations), 2)
         self.assertFalse(model.responses)
-
-    def test_legacy_build_does_not_prompt_the_owner_to_choose_a_model(self):
-        fixture = {"blocks": [
-            {"id": "entry", "type": "command", "metadata_json": '{"command":"/voice","scope":"entry","next":"audio"}'},
-            {"id": "audio", "type": "generate_audio", "metadata_json": '{"model":"fixture","input":[{"type":"text","value":"hello"}]}'},
-        ], "findings": []}
-        model = Model(
-            message('{"specification_issues":[],"blocking_questions":[]}'),
-            message(json.dumps(fixture)),
-            message(json.dumps(fixture)),
-        )
-        agent = Agent(model)
-        agent.save_specification(Specification.model_validate(specification()))
-        agent.validate_specification()
-        draft = agent.build_workflow_blocks(0)
-        self.assertEqual(draft["status"], "draft")
-        self.assertEqual(draft["configuration_pending"], 0)
-        self.assertTrue(any("unavailable in new Copilot graphs" in issue for issue in draft["block_issues"]))
 
     def test_workflow_review_receives_related_graph_and_refreshes_when_it_is_added(self):
         def graph(command, steps):

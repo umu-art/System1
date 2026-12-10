@@ -281,8 +281,6 @@ func (r *run) execute(ctx context.Context, id, kind string, p parameters, eventT
 		}
 	case "create_invoice":
 		return r.createInvoice(ctx, id, p)
-	case "generate_audio", "generate_video":
-		return "", errors.New("Provider is not connected")
 	default:
 		return "", fmt.Errorf("Unsupported block type %q", kind)
 	}

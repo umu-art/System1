@@ -2,28 +2,19 @@ import { useQuery } from '@tanstack/react-query'
 import {
   AlertTriangle,
   ArrowRight,
-  AudioLines,
   BookOpen,
   Box,
   Check,
   Copy,
-  CreditCard,
-  Film,
-  GitBranch,
   KeyRound,
   Loader2,
   Lock,
-  MessageSquareMore,
-  PlusCircle,
-  Receipt,
+  Play,
   RefreshCw,
   Search,
-  Send,
-  Terminal,
-  Variable,
   X,
 } from 'lucide-react'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { WorkflowManifestTypeDto } from 's1-ui-api'
 import {
   Badge,
@@ -39,13 +30,12 @@ import {
   MermaidDiagram,
   SegmentedTabs,
   StatusDot,
-  type BadgeProps,
   type MermaidDirection,
 } from '@/components/ui'
 import { workflowBlocksApi } from '@/lib/api'
 import { queryKeys } from '@/lib/query-keys'
 import { cn } from '@/lib/utils'
-import { BLOCK_OUTPUT_DOCS, buildBlockExample } from './block-examples'
+import { buildBlockExample } from './block-examples'
 import { buildBlockPortMermaid } from './block-mermaid'
 import {
   parseBlockSchema,
@@ -53,84 +43,28 @@ import {
   type ParsedSchemaField,
 } from './schema-parser'
 
-type CategoryKey = 'all' | 'triggers' | 'communication' | 'logic' | 'integrations'
-type ConcreteCategoryKey = Exclude<CategoryKey, 'all'> | 'other'
+type CategoryKey = 'all' | 'entry' | 'configurable'
 type DetailTab = 'spec' | 'ports' | 'example' | 'schema'
-
-interface CategoryMeta {
-  label: string
-  badgeVariant: NonNullable<BadgeProps['variant']>
-}
 
 const CATEGORY_FILTER_PILLS: Array<{ key: CategoryKey; label: string }> = [
   { key: 'all', label: 'Все' },
-  { key: 'triggers', label: 'Триггеры и ожидания' },
-  { key: 'communication', label: 'Коммуникация' },
-  { key: 'logic', label: 'Логика и память' },
-  { key: 'integrations', label: 'Интеграции и генерация' },
+  { key: 'entry', label: 'Точки входа' },
+  { key: 'configurable', label: 'С настройками' },
 ]
 
-const CATEGORY_META: Record<ConcreteCategoryKey, CategoryMeta> = {
-  triggers: { label: 'Триггеры и ожидания', badgeVariant: 'scenario' },
-  communication: { label: 'Коммуникация', badgeVariant: 'ui' },
-  logic: { label: 'Логика и память', badgeVariant: 'copilot' },
-  integrations: { label: 'Интеграции и генерация', badgeVariant: 'analytics' },
-  other: { label: 'Прочее', badgeVariant: 'default' },
-}
-
-const TYPE_CATEGORY_MAP: Record<string, ConcreteCategoryKey> = {
-  command: 'triggers',
-  wait_message: 'triggers',
-  wait_payment: 'triggers',
-  send_message: 'communication',
-  condition: 'logic',
-  set_value: 'logic',
-  add_value: 'logic',
-  create_invoice: 'integrations',
-  generate_audio: 'integrations',
-  generate_video: 'integrations',
-}
-
-const ICON_ACCENT_MAP: Record<ConcreteCategoryKey, string> = {
-  triggers: 'border-domain-scenario/25 bg-domain-scenario/10 text-domain-scenario',
-  communication: 'border-domain-ui/25 bg-domain-ui/10 text-domain-ui',
-  logic: 'border-domain-copilot/25 bg-domain-copilot/10 text-domain-copilot',
-  integrations: 'border-domain-analytics/25 bg-domain-analytics/10 text-domain-analytics',
-  other: 'border-border-strong bg-elevated text-secondary',
-}
-
-function getBlockIcon(type: string, className = 'h-4 w-4'): ReactNode {
-  switch (type) {
-    case 'command':
-      return <Terminal className={className} />
-    case 'wait_message':
-      return <MessageSquareMore className={className} />
-    case 'wait_payment':
-      return <CreditCard className={className} />
-    case 'send_message':
-      return <Send className={className} />
-    case 'set_value':
-      return <Variable className={className} />
-    case 'add_value':
-      return <PlusCircle className={className} />
-    case 'condition':
-      return <GitBranch className={className} />
-    case 'create_invoice':
-      return <Receipt className={className} />
-    case 'generate_audio':
-      return <AudioLines className={className} />
-    case 'generate_video':
-      return <Film className={className} />
-    default:
-      return <Box className={className} />
-  }
+function isConfigurableSchema(parsed: ParsedBlockSchema): boolean {
+  const raw = parsed.raw
+  const hasFormFields =
+    Array.isArray(raw?.['x-s1-copilot-form-fields']) &&
+    raw['x-s1-copilot-form-fields'].length > 0
+  return hasFormFields || parsed.fields.some((f) => f.writeOnly)
 }
 
 interface CatalogEntryItem {
   entry: WorkflowManifestTypeDto
   parsed: ParsedBlockSchema
-  category: ConcreteCategoryKey
   entryCapable: boolean
+  configurable: boolean
 }
 
 const REF_CHEAT_SHEET = [
@@ -140,7 +74,7 @@ const REF_CHEAT_SHEET = [
   },
   {
     syntax: 'input.<name>',
-    description: 'Входная переменная запуска (например, из wait_message.saveAs или set_value).',
+    description: 'Входная переменная текущего запуска.',
   },
   {
     syntax: 'state.<name>',
@@ -169,27 +103,24 @@ export function BlockCatalogPage() {
     const blockTypes = manifestQuery.data?.blockTypes ?? []
     return blockTypes.map((entry) => {
       const parsed = parseBlockSchema(entry.schema)
-      const category = TYPE_CATEGORY_MAP[entry.type] ?? 'other'
-      const entryCapable =
-        parsed.supportsEntryScope ||
-        entry.type === 'command' ||
-        entry.type === 'wait_message'
-      return { entry, parsed, category, entryCapable }
+      return {
+        entry,
+        parsed,
+        entryCapable: parsed.supportsEntryScope,
+        configurable: isConfigurableSchema(parsed),
+      }
     })
   }, [manifestQuery.data])
 
   const categoryCounts = useMemo(() => {
     const counts: Record<CategoryKey, number> = {
       all: items.length,
-      triggers: 0,
-      communication: 0,
-      logic: 0,
-      integrations: 0,
+      entry: 0,
+      configurable: 0,
     }
     for (const item of items) {
-      if (item.category !== 'other') {
-        counts[item.category] += 1
-      }
+      if (item.entryCapable) counts.entry += 1
+      if (item.configurable) counts.configurable += 1
     }
     return counts
   }, [items])
@@ -197,9 +128,8 @@ export function BlockCatalogPage() {
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase()
     return items.filter((item) => {
-      if (categoryFilter !== 'all' && item.category !== categoryFilter) {
-        return false
-      }
+      if (categoryFilter === 'entry' && !item.entryCapable) return false
+      if (categoryFilter === 'configurable' && !item.configurable) return false
       if (!q) return true
       if (item.entry.type.toLowerCase().includes(q)) return true
       if (item.entry.description.toLowerCase().includes(q)) return true
@@ -228,7 +158,7 @@ export function BlockCatalogPage() {
     return buildBlockPortMermaid(
       activeItem.entry.type,
       activeItem.parsed,
-      BLOCK_OUTPUT_DOCS[activeItem.entry.type],
+      undefined,
       portDirection,
     )
   }, [activeItem, portDirection])
@@ -398,8 +328,7 @@ export function BlockCatalogPage() {
           {/* Left list */}
           <div className="space-y-2.5 lg:col-span-5">
             {filteredItems.map((item) => {
-              const { entry, parsed, category, entryCapable } = item
-              const catMeta = CATEGORY_META[category]
+              const { entry, parsed, entryCapable, configurable } = item
               const isSelected = activeItem?.entry.type === entry.type
 
               return (
@@ -419,10 +348,12 @@ export function BlockCatalogPage() {
                       <div
                         className={cn(
                           'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border',
-                          ICON_ACCENT_MAP[category],
+                          entryCapable
+                            ? 'border-domain-scenario/25 bg-domain-scenario/10 text-domain-scenario'
+                            : 'border-border-strong bg-elevated text-secondary',
                         )}
                       >
-                        {getBlockIcon(entry.type, 'h-4 w-4')}
+                        {entryCapable ? <Play className="h-4 w-4" /> : <Box className="h-4 w-4" />}
                       </div>
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -434,11 +365,11 @@ export function BlockCatalogPage() {
                               entry
                             </Badge>
                           )}
-                        </div>
-                        <div className="mt-0.5">
-                          <Badge variant={catMeta.badgeVariant} className="px-2 py-0 text-[10px]">
-                            {catMeta.label}
-                          </Badge>
+                          {configurable && (
+                            <Badge variant="analytics" className="px-2 py-0 text-[10px]">
+                              настройки
+                            </Badge>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -482,19 +413,25 @@ export function BlockCatalogPage() {
                     <div
                       className={cn(
                         'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border',
-                        ICON_ACCENT_MAP[activeItem.category],
+                        activeItem.entryCapable
+                          ? 'border-domain-scenario/25 bg-domain-scenario/10 text-domain-scenario'
+                          : 'border-border-strong bg-elevated text-secondary',
                       )}
                     >
-                      {getBlockIcon(activeItem.entry.type, 'h-5 w-5')}
+                      {activeItem.entryCapable ? (
+                        <Play className="h-5 w-5" />
+                      ) : (
+                        <Box className="h-5 w-5" />
+                      )}
                     </div>
                     <div className="min-w-0 space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <CopyChip value={activeItem.entry.type} full />
-                        <Badge variant={CATEGORY_META[activeItem.category].badgeVariant}>
-                          {CATEGORY_META[activeItem.category].label}
-                        </Badge>
                         {activeItem.entryCapable && (
                           <Badge variant="platform">scope: entry</Badge>
+                        )}
+                        {activeItem.configurable && (
+                          <Badge variant="analytics">настройки</Badge>
                         )}
                       </div>
                       <p className="text-xs leading-relaxed text-secondary">
@@ -568,12 +505,10 @@ export function BlockCatalogPage() {
                       </div>
                       <div className="inset-well rounded-lg px-3 py-2.5">
                         <div className="font-mono text-[10px] uppercase tracking-wider text-muted">
-                          Выход result
+                          Настройки
                         </div>
                         <div className="mt-1 font-mono text-xs font-medium text-domain-analytics">
-                          {BLOCK_OUTPUT_DOCS[activeItem.entry.type]?.fields.length
-                            ? `${BLOCK_OUTPUT_DOCS[activeItem.entry.type].fields.length} пол.`
-                            : 'без result'}
+                          {activeItem.configurable ? 'есть форма' : 'нет'}
                         </div>
                       </div>
                     </div>
@@ -639,8 +574,7 @@ export function BlockCatalogPage() {
 }
 
 function SpecTabContent({ item }: { item: CatalogEntryItem }) {
-  const { entry, parsed } = item
-  const outputDoc = BLOCK_OUTPUT_DOCS[entry.type]
+  const { parsed } = item
 
   return (
     <div className="space-y-5">
@@ -731,36 +665,10 @@ function SpecTabContent({ item }: { item: CatalogEntryItem }) {
             <div className="text-[11px] font-medium text-secondary">
               Выходной объект <span className="font-mono text-foreground">result</span>
             </div>
-            {outputDoc ? (
-              <>
-                <p className="text-xs leading-relaxed text-muted">{outputDoc.summary}</p>
-                {outputDoc.fields.length > 0 && (
-                  <div className="space-y-1.5">
-                    {outputDoc.fields.map((rf) => (
-                      <div
-                        key={rf.path}
-                        className="inset-well flex flex-wrap items-baseline justify-between gap-2 rounded-lg px-3 py-2"
-                      >
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-xs font-medium text-domain-analytics">
-                            {rf.path}
-                          </span>
-                          <span className="rounded bg-elevated px-1.5 py-0.5 font-mono text-[10px] text-secondary">
-                            {rf.type}
-                          </span>
-                        </div>
-                        <span className="text-[11px] text-muted">{rf.description}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </>
-            ) : (
-              <p className="text-xs text-muted">
-                Форма <span className="font-mono">result</span> для этого типа не документирована
-                локально; обратитесь к контракту <span className="font-mono">s1-workflow-engine</span>.
-              </p>
-            )}
+            <p className="text-xs text-muted">
+              Поля <span className="font-mono">result</span> определяются контрактом{' '}
+              <span className="font-mono">s1-workflow-engine</span> и описанием блока.
+            </p>
           </div>
         </CardContent>
       </Card>
