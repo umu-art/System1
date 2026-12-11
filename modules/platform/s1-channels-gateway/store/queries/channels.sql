@@ -42,8 +42,8 @@ select exists(select 1
                 and not removed);
 
 -- name: CreateChannel :one
-insert into channels_gateway.channels (service_id, platform, token, external_bot_id, bot_username)
-values (@service_id, @platform, @token, @external_bot_id, @bot_username)
+insert into channels_gateway.channels (service_id, platform, token, secret, external_bot_id, bot_username)
+values (@service_id, @platform, @token, @secret, @external_bot_id, @bot_username)
 returning id,
     created,
     updated,
@@ -69,6 +69,12 @@ returning id,
     external_bot_id,
     bot_username,
     status;
+
+-- name: GetChannelBot :one
+select platform, external_bot_id, token, secret
+from channels_gateway.channels
+where id = @id
+  and not removed;
 
 -- name: ListChannelDialogIDs :many
 select distinct dialog_id::uuid
