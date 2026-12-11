@@ -17,6 +17,7 @@ import (
 	"system1/platform/internal/pg"
 	"system1/platform/s1-channels-gateway/dialogs"
 	"system1/platform/s1-channels-gateway/files"
+	"system1/platform/s1-channels-gateway/messenger/max"
 	"system1/platform/s1-channels-gateway/messenger/telegram"
 	"system1/platform/s1-channels-gateway/owners"
 	"system1/platform/s1-channels-gateway/secret"
@@ -57,6 +58,7 @@ func run() error {
 	q := sqlc.New(pool)
 	adapters := service.Adapters{
 		string(gatewayapi.CHANNELPLATFORM_TELEGRAM): telegram.New(telegram.APIURL, log),
+		string(gatewayapi.CHANNELPLATFORM_MAX):      max.New(max.APIURL, log),
 	}
 	inbox := worker.New("inbox", service.NewInboxQueue(q), service.NewInbox(q, adapters, dc, fc, box, log).Handle, cfg.InboxWorkers, log)
 	outbox := worker.New("outbox", service.NewOutboxQueue(q), service.NewOutbox(q, adapters, dc, fc, box, log).Handle, cfg.OutboxWorkers, log)
