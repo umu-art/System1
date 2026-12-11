@@ -130,6 +130,55 @@ paths:
               schema:
                 $ref: '#/components/schemas/ChannelPageDto'
 
+  /api/channels-gateway/webhook:
+    post:
+      tags:
+        - webhook
+      operationId: receiveUpdate
+      summary: Принять обновление от платформы
+      description: >-
+        Сюда платформа присылает обновления бота канала. Шлюз сохраняет обновление и отвечает 200, а
+        обрабатывает его позже. Любой ответ, кроме 2xx, платформа считает ошибкой и присылает обновление снова.
+      parameters:
+        - name: channelId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+            description: Канал, бот которого получил обновление.
+        - name: X-Telegram-Bot-Api-Secret-Token
+          in: header
+          required: false
+          schema:
+            type: string
+            description: Секрет канала, который Telegram передаёт в каждом обновлении.
+        - name: X-Max-Bot-Api-Secret
+          in: header
+          required: false
+          schema:
+            type: string
+            description: Секрет канала, который MAX передаёт в каждом обновлении.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+              description: Обновление в формате платформы канала.
+      responses:
+        '200':
+          description: Обновление сохранено, уже было сохранено раньше или шлюзу не нужно
+        '400':
+          description: Тело запроса не удалось разобрать
+        '401':
+          description: Секрет не совпадает с секретом канала
+        '404':
+          description: Канала нет
+        '500':
+          description: Не удалось сохранить обновление, платформа пришлёт его снова
+
 components:
   schemas:
 

@@ -13,4 +13,8 @@ type Config struct {
 	TokenKey string `env:"CHANNEL_TOKEN_KEY,required"`
 	// ChannelWorkers — сколько событий одного канала шлюз обрабатывает одновременно.
 	ChannelWorkers int `env:"CHANNEL_WORKERS,required"`
+	InboxWorkers   int `env:"INBOX_WORKERS,required"`
+	OutboxWorkers  int `env:"OUTBOX_WORKERS,required"`
+	// PublicDomain — домен, по которому платформы присылают обновления шлюзу.
+	PublicDomain string `env:"PUBLIC_DOMAIN,required"`
 }
