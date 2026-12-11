@@ -13,7 +13,6 @@ import (
 	"system1/platform/s1-channels-gateway/messenger"
 )
 
-// server — поддельный Bot API, который на любой запрос отвечает status и body и передаёт запрос в check.
 func server(t *testing.T, status int, body string, check func(r *http.Request)) *Adapter {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

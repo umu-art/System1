@@ -14,17 +14,11 @@ import (
 )
 
 const (
-	// maxCaption — самая длинная подпись к файлу в символах.
-	maxCaption = 1024
-	// maxPhotoSize — самая большая фотография, больший файл бот отправляет документом.
+	maxCaption   = 1024
 	maxPhotoSize = 10 << 20
-	// sendAttempts — сколько раз бот пробует отправить одно сообщение, если Telegram не ответил.
 	sendAttempts = 3
 )
 
-// SendReply отправляет текст одним сообщением, а файлы — каждый своим сообщением по порядку.
-// Текст становится подписью первого файла, а если для подписи он слишком длинный, уходит отдельным сообщением перед файлами.
-// На первом сообщении, которое не удалось отправить, останавливается и возвращает ошибку.
 func (a *Adapter) SendReply(ctx context.Context, token, chatID string, r messenger.Reply) (string, error) {
 	sendText := func() (int64, error) { return a.sendText(ctx, token, chatID, r.Text) }
 	if len(r.Files) == 0 {
@@ -53,7 +47,6 @@ func (a *Adapter) SendReply(ctx context.Context, token, chatID string, r messeng
 	return formatID(first), nil
 }
 
-// retry повторяет отправку, только если Telegram не ответил: на отказ Telegram повтор ничего не изменит.
 func (a *Adapter) retry(ctx context.Context, send func() (int64, error)) (int64, error) {
 	for attempt := 1; ; attempt++ {
 		id, err := send()
@@ -77,7 +70,6 @@ func (a *Adapter) sendText(ctx context.Context, token, chatID, text string) (int
 	return msg.MessageID, nil
 }
 
-// sendFile потоком передаёт содержимое файла из файлового сервиса в Telegram.
 func (a *Adapter) sendFile(ctx context.Context, token, chatID string, f messenger.ReplyFile, caption string) (int64, error) {
 	kind := f.Kind
 	if kind == messenger.KindPhoto && f.Size > maxPhotoSize {
@@ -106,7 +98,6 @@ func (a *Adapter) sendFile(ctx context.Context, token, chatID string, f messenge
 	return msg.MessageID, nil
 }
 
-// sendMethod — метод Bot API для вида файла, поле файла в запросе называется так же, как вид.
 func sendMethod(kind messenger.Kind) (string, error) {
 	switch kind {
 	case messenger.KindPhoto:

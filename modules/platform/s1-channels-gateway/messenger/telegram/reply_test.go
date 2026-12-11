@@ -19,7 +19,6 @@ import (
 
 const token = "123456789:secret-token"
 
-// call — запрос к поддельному Bot API, File — имя поля файла и его содержимое.
 type call struct {
 	Method  string
 	ChatID  string
@@ -28,7 +27,6 @@ type call struct {
 	File    string
 }
 
-// fakeAPI — поддельный Bot API: записывает вызовы и отвечает статусом из fail по номеру вызова, иначе сообщением с ID = номер вызова.
 type fakeAPI struct {
 	calls []call
 	fail  map[int]int
@@ -148,7 +146,6 @@ func TestSendReplyRetriesWhenNoResponse(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		calls++
 		if calls == 1 {
-			// Обрыв соединения без ответа.
 			conn, _, _ := w.(http.Hijacker).Hijack()
 			_ = conn.Close()
 			return
