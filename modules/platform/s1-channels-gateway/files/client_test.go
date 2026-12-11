@@ -50,6 +50,9 @@ func TestImportFileErrors(t *testing.T) {
 	for status, kind := range map[int]apperr.Kind{
 		http.StatusBadRequest:          apperr.KindInvalid,
 		http.StatusUnprocessableEntity: apperr.KindUnprocessable,
+		http.StatusNotImplemented:      apperr.KindNotImplemented,
+		http.StatusRequestTimeout:      0,
+		http.StatusTooManyRequests:     0,
 		http.StatusBadGateway:          0,
 		http.StatusServiceUnavailable:  0,
 	} {
