@@ -13,9 +13,9 @@ import (
 )
 
 const (
-	inboxFirstDelay = 5 * time.Second
-	inboxMaxDelay   = 5 * time.Minute
-	inboxRetryFor   = time.Hour
+	firstDelay = 5 * time.Second
+	maxDelay   = 5 * time.Minute
+	retryFor   = time.Hour
 )
 
 type InboxJob = worker.Job[sqlc.ClaimInboxRow]
@@ -78,7 +78,11 @@ func (s *InboxQueue) Release(ctx context.Context, id int64) error {
 	return nil
 }
 
-func (s *InboxQueue) Delay(job InboxJob) (time.Duration, bool) {
-	next, waited := worker.Backoff(job.Attempts, inboxFirstDelay, inboxMaxDelay)
-	return next, waited < inboxRetryFor
+func (s *InboxQueue) Delay(job InboxJob, _ error) (time.Duration, bool) {
+	return defaultDelay(job.Attempts)
+}
+
+func defaultDelay(attempts int) (time.Duration, bool) {
+	next, waited := worker.Backoff(attempts, firstDelay, maxDelay)
+	return next, waited < retryFor
 }

@@ -103,3 +103,10 @@ set status  = 'disabled',
 where id = @id
   and token = @token
   and not removed;
+
+-- name: GetOutboxChannel :one
+select service_id, platform, token
+from channels_gateway.channels
+where id = @id
+  and status = 'active'
+  and not removed;

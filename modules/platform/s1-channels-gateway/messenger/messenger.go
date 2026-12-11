@@ -73,8 +73,9 @@ type Bot struct {
 }
 
 type Error struct {
-	Status  int
-	Message string
+	Status     int
+	Message    string
+	RetryAfter time.Duration
 }
 
 func (e *Error) Error() string {
