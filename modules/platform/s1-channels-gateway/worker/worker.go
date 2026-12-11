@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	lease         = 5 * time.Minute
-	handleTimeout = 4 * time.Minute
+	lease         = 12 * time.Minute
+	handleTimeout = 11 * time.Minute
 	idleCheck     = 5 * time.Second
 )
 

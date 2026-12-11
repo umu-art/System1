@@ -78,6 +78,9 @@ func (a *Adapter) Inspect(raw []byte) (messenger.Inspection, error) {
 		if !fromPerson(m) || (text(m.Body) == "" && len(files(m.Body)) == 0) {
 			return messenger.Inspection{}, nil
 		}
+		if m.Body.Mid == "" {
+			return messenger.Inspection{}, errors.New("max: parse update: message without mid")
+		}
 		return messenger.Inspection{
 			Store:          true,
 			ExternalChatID: formatID(m.Recipient.ChatID),

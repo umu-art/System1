@@ -2,6 +2,7 @@ package messenger
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -71,6 +72,8 @@ type Bot struct {
 	ExternalID string
 	Username   string
 }
+
+var ErrMaybeSent = errors.New("request may have reached the platform")
 
 type Error struct {
 	Status     int

@@ -208,10 +208,10 @@ func TestLeaseAndHandleTimeout(t *testing.T) {
 	}, 1)
 
 	waitOutcome(t, q, 1, "complete")
-	require.WithinDuration(t, time.Now().Add(4*time.Minute), deadline, time.Second)
+	require.WithinDuration(t, time.Now().Add(11*time.Minute), deadline, time.Second)
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	require.Equal(t, 5*time.Minute, q.leases[0])
+	require.Equal(t, 12*time.Minute, q.leases[0])
 }
 
 func TestHandlesRowsInParallel(t *testing.T) {

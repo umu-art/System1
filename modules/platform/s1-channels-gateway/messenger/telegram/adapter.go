@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -137,6 +138,19 @@ type noResponseError struct {
 func (e *noResponseError) Error() string { return e.err.Error() }
 
 func (e *noResponseError) Unwrap() error { return e.err }
+
+func (e *noResponseError) notSent() bool {
+	var oe *net.OpError
+	return errors.As(e.err, &oe) && oe.Op == "dial"
+}
+
+func maybeSent(err error) error {
+	var nr *noResponseError
+	if errors.As(err, &nr) && !nr.notSent() {
+		return fmt.Errorf("%w: %w", messenger.ErrMaybeSent, err)
+	}
+	return err
+}
 
 func withoutURL(err error) error {
 	var ue *url.Error

@@ -37,7 +37,7 @@ func (a *Adapter) SendReply(ctx context.Context, token, chatID string, r messeng
 	for _, f := range r.Files {
 		id, err := a.retry(ctx, func() (int64, error) { return a.sendFile(ctx, token, chatID, f, caption) })
 		if err != nil {
-			return "", err
+			return formatID(first), err
 		}
 		if first == 0 {
 			first = id
@@ -51,8 +51,8 @@ func (a *Adapter) retry(ctx context.Context, send func() (int64, error)) (int64,
 	for attempt := 1; ; attempt++ {
 		id, err := send()
 		var nr *noResponseError
-		if err == nil || !errors.As(err, &nr) || attempt == sendAttempts {
-			return id, err
+		if err == nil || !errors.As(err, &nr) || !nr.notSent() || attempt == sendAttempts {
+			return id, maybeSent(err)
 		}
 		select {
 		case <-ctx.Done():

@@ -49,7 +49,8 @@ func (s *Inbox) Handle(ctx context.Context, row sqlc.ClaimInboxRow) error {
 	ctx = httpx.WithRequestID(ctx, uuid.NewString())
 	ch, err := s.q.GetInboxChannel(ctx, row.ChannelID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return apperr.NotFound("channel not found")
+		s.log.WarnContext(ctx, "update skipped: channel removed", slog.String("channel.id", row.ChannelID.String()))
+		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("get channel: %w", err)

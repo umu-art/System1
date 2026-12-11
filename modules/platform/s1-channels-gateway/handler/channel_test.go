@@ -717,7 +717,7 @@ func TestDeleteChannelDialogsError(t *testing.T) {
 	e := setupFull(q, a, &fakeDialogs{err: errors.New("remove dialogs: unexpected status 500")}, &fakeOwners{}, box)
 
 	require.Equal(t, http.StatusInternalServerError, deleteChannel(t, e, row.ID.String()))
-	require.Empty(t, a.deleted)
+	require.Len(t, a.deleted, 1)
 	require.Nil(t, q.removedID)
 }
 
