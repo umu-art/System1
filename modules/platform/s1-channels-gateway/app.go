@@ -13,6 +13,7 @@ import (
 	gatewayapi "s1_channels_gateway_api/models"
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/logx"
+	"system1/platform/internal/mq"
 	"system1/platform/internal/pg"
 	"system1/platform/s1-channels-gateway/dialogs"
 	"system1/platform/s1-channels-gateway/files"
@@ -54,11 +55,14 @@ func run() error {
 	dc := dialogs.New(cfg.DialogsURL, log)
 	fc := files.New(cfg.FilesURL, log)
 	oc := owners.New(cfg.OwnersURL, log)
+	rabbit := mq.New(cfg.RabbitMQURL, log, mq.QueueOutbound)
 	q := sqlc.New(pool)
 	adapters := service.Adapters{
 		string(gatewayapi.CHANNELPLATFORM_TELEGRAM): telegram.New(telegram.APIURL, log),
 	}
 	inbox := worker.New("inbox", service.NewInboxQueue(q), service.NewInbox(q, adapters, dc, fc, box, log).Handle, cfg.InboxWorkers, log)
+	outbox := worker.New("outbox", service.NewOutboxQueue(q), service.NewOutbox(q, adapters, dc, fc, box, log).Handle, cfg.OutboxWorkers, log)
+	replies := service.NewReplies(q, dc, rabbit, outbox.Wake, log)
 	e := newServer(cfg, log, pool, service.NewChannel(q, tg, dc, oc, box), service.NewWebhook(q, adapters, inbox.Wake, log))
 
 	g, ctx := errgroup.WithContext(ctx)
@@ -67,6 +71,15 @@ func run() error {
 	})
 	g.Go(func() error {
 		return inbox.Run(ctx)
+	})
+	g.Go(func() error {
+		return rabbit.Run(ctx)
+	})
+	g.Go(func() error {
+		return outbox.Run(ctx)
+	})
+	g.Go(func() error {
+		return replies.Run(ctx)
 	})
 	g.Go(func() error {
 		return service.Clean(ctx, q, log)

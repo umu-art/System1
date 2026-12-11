@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -63,6 +64,17 @@ func TestErrorWithoutJSON(t *testing.T) {
 	var pe *messenger.Error
 	require.ErrorAs(t, err, &pe)
 	require.Equal(t, http.StatusBadGateway, pe.Status)
+}
+
+func TestErrorRetryAfter(t *testing.T) {
+	a := server(t, http.StatusTooManyRequests, `{"ok":false,"error_code":429,"description":"Too Many Requests","parameters":{"retry_after":7}}`, nil)
+
+	_, err := a.GetBot(t.Context(), token)
+
+	var pe *messenger.Error
+	require.ErrorAs(t, err, &pe)
+	require.Equal(t, http.StatusTooManyRequests, pe.Status)
+	require.Equal(t, 7*time.Second, pe.RetryAfter)
 }
 
 func TestSetWebhook(t *testing.T) {

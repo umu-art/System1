@@ -23,7 +23,7 @@ func TestInboxDelay(t *testing.T) {
 		{attempts: 16, delay: 5 * time.Minute, retry: true},
 		{attempts: 17, delay: 5 * time.Minute, retry: false},
 	} {
-		delay, retry := q.Delay(service.InboxJob{Attempts: tc.attempts})
+		delay, retry := q.Delay(service.InboxJob{Attempts: tc.attempts}, nil)
 		require.Equal(t, tc.delay, delay, tc.attempts)
 		require.Equal(t, tc.retry, retry, tc.attempts)
 	}

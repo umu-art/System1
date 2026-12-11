@@ -106,10 +106,17 @@ func (a *Adapter) post(ctx context.Context, hc *http.Client, token, method, cont
 	var r struct {
 		Result      json.RawMessage `json:"result"`
 		Description string          `json:"description"`
+		Parameters  struct {
+			RetryAfter int `json:"retry_after"`
+		} `json:"parameters"`
 	}
 	decodeErr := json.NewDecoder(resp.Body).Decode(&r)
 	if resp.StatusCode != http.StatusOK {
-		return &messenger.Error{Status: resp.StatusCode, Message: fmt.Sprintf("telegram %s: %s", method, r.Description)}
+		return &messenger.Error{
+			Status:     resp.StatusCode,
+			Message:    fmt.Sprintf("telegram %s: %s", method, r.Description),
+			RetryAfter: time.Duration(r.Parameters.RetryAfter) * time.Second,
+		}
 	}
 	if decodeErr != nil {
 		return fmt.Errorf("telegram %s: decode: %w", method, decodeErr)

@@ -100,7 +100,7 @@ func (q *fakeQueue) Retry(_ context.Context, id int64, delay time.Duration) erro
 	return q.set(id, "retry")
 }
 
-func (q *fakeQueue) Delay(j worker.Job[string]) (time.Duration, bool) {
+func (q *fakeQueue) Delay(j worker.Job[string], _ error) (time.Duration, bool) {
 	return q.delay(j)
 }
 

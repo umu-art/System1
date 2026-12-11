@@ -32,7 +32,7 @@ type Queue[T any] interface {
 	Retry(ctx context.Context, id int64, delay time.Duration) error
 	Fail(ctx context.Context, id int64) error
 	Release(ctx context.Context, id int64) error
-	Delay(job Job[T]) (time.Duration, bool)
+	Delay(job Job[T], err error) (time.Duration, bool)
 }
 
 type Handle[T any] func(ctx context.Context, row T) error
@@ -122,11 +122,11 @@ func (g *Group[T]) finish(ctx context.Context, job Job[T], err error, stopping b
 		return g.queue.Complete(ctx, job.ID)
 	case stopping:
 		return g.queue.Release(ctx, job.ID)
-	case permanent(err):
+	case Permanent(err):
 		g.log.ErrorContext(ctx, "handle failed", slog.String("exception.message", err.Error()))
 		return g.queue.Fail(ctx, job.ID)
 	}
-	delay, ok := g.queue.Delay(job)
+	delay, ok := g.queue.Delay(job, err)
 	if !ok {
 		g.log.ErrorContext(ctx, "handle failed after retries", slog.Int("attempts", job.Attempts+1), slog.String("exception.message", err.Error()))
 		return g.queue.Fail(ctx, job.ID)
@@ -141,7 +141,7 @@ func (g *Group[T]) warn(ctx context.Context, msg string, err error) {
 	}
 }
 
-func permanent(err error) bool {
+func Permanent(err error) bool {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return false
 	}
