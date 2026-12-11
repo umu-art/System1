@@ -4,7 +4,7 @@ values (@message_id, @channel_id, @external_chat_id, @payload)
 on conflict (message_id) do nothing;
 
 -- name: ClaimOutbox :one
-with next as (select o.id
+with next as (select o.id, (o.locked_until is not null)::boolean as reclaimed
               from channels_gateway.outbox o
               where o.processed_at is null
                 and not o.failed
@@ -15,6 +15,7 @@ with next as (select o.id
                                   and e.external_chat_id = o.external_chat_id
                                   and e.processed_at is null
                                   and not e.failed
+                                  and e.sent_external_id is null
                                   and e.id < o.id)
               order by o.id
               limit 1 for update skip locked)
@@ -23,7 +24,7 @@ set locked_until = now() + make_interval(secs => @lease_seconds::float8)
 from next
 where outbox.id = next.id
 returning outbox.id, outbox.created, outbox.message_id, outbox.channel_id, outbox.external_chat_id,
-    outbox.payload, outbox.sent_external_id, outbox.attempts;
+    outbox.payload, outbox.sent_external_id, outbox.attempts, next.reclaimed;
 
 -- name: NextOutboxTryAt :one
 select greatest(o.next_try_at, o.locked_until)::pg_catalog.timestamptz as try_at
@@ -36,13 +37,15 @@ where o.processed_at is null
                     and e.external_chat_id = o.external_chat_id
                     and e.processed_at is null
                     and not e.failed
+                    and e.sent_external_id is null
                     and e.id < o.id)
 order by try_at
 limit 1;
 
 -- name: SetOutboxSentExternalID :exec
 update channels_gateway.outbox
-set sent_external_id = @sent_external_id
+set sent_external_id = @sent_external_id,
+    attempts         = 0
 where id = @id;
 
 -- name: CompleteOutbox :exec

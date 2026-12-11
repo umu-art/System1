@@ -30,7 +30,9 @@ type message struct {
 	Photo     []file `json:"photo"`
 	Video     *file  `json:"video"`
 	Audio     *file  `json:"audio"`
+	Voice     *file  `json:"voice"`
 	Document  *file  `json:"document"`
+	VideoNote *file  `json:"video_note"`
 }
 
 type user struct {
@@ -132,8 +134,12 @@ func fileOf(m *message) (messenger.Kind, *file) {
 		return messenger.KindPhoto, &m.Photo[len(m.Photo)-1]
 	case m.Video != nil:
 		return messenger.KindVideo, m.Video
+	case m.VideoNote != nil:
+		return messenger.KindVideo, m.VideoNote
 	case m.Audio != nil:
 		return messenger.KindAudio, m.Audio
+	case m.Voice != nil:
+		return messenger.KindAudio, m.Voice
 	case m.Document != nil:
 		return messenger.KindDocument, m.Document
 	default:

@@ -20,6 +20,7 @@ import (
 const (
 	replyPrefetch = 10
 	consumeRetry  = 5 * time.Second
+	requeueDelay  = time.Second
 )
 
 type Consumer interface {
@@ -61,6 +62,10 @@ func (s *Replies) receive(ctx context.Context, d mq.Delivery) {
 	stored, err := s.store(ctx, d.Body())
 	if err != nil {
 		s.log.WarnContext(ctx, "reply not stored", slog.String("exception.message", err.Error()))
+		select {
+		case <-ctx.Done():
+		case <-time.After(requeueDelay):
+		}
 		if err := d.Requeue(); err != nil {
 			s.log.WarnContext(ctx, "requeue reply failed", slog.String("exception.message", err.Error()))
 		}

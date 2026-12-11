@@ -213,8 +213,9 @@ func TestOutboxChannelGone(t *testing.T) {
 	require.Equal(t, env.failed(), env.dialogs.reports)
 }
 
-func TestOutboxRetriesSendWithinDeadline(t *testing.T) {
+func TestOutboxRetriesSendAfterDeadline(t *testing.T) {
 	env := newOutboxEnv(t)
+	env.row.Created = time.Now().Add(-40 * time.Second)
 	env.row.Attempts = 2
 	env.adapter.err = &messenger.Error{Status: http.StatusBadGateway, Message: "telegram sendMessage: Bad Gateway"}
 
@@ -229,19 +230,21 @@ func TestOutboxRetriesSendWithinDeadline(t *testing.T) {
 
 func TestOutboxDeadline(t *testing.T) {
 	for name, tc := range map[string]struct {
-		created  time.Duration
-		attempts int32
-		err      error
-		sends    int
+		created   time.Duration
+		attempts  int32
+		reclaimed bool
+		err       error
+		sends     int
 	}{
-		"deadline passed":        {created: 31 * time.Second},
-		"next retry too late":    {created: 20 * time.Second, attempts: 4, err: errors.New("connection refused"), sends: 1},
-		"platform wait too long": {err: &messenger.Error{Status: http.StatusTooManyRequests, RetryAfter: 40 * time.Second}, sends: 1},
+		"deadline passed before first send": {created: 31 * time.Second},
+		"reclaimed after lease expired":     {attempts: 2, reclaimed: true},
+		"attempts used up":                  {attempts: 4, err: errors.New("connection refused"), sends: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			env := newOutboxEnv(t)
 			env.row.Created = time.Now().Add(-tc.created)
 			env.row.Attempts = tc.attempts
+			env.row.Reclaimed = tc.reclaimed
 			env.adapter.err = tc.err
 
 			require.NoError(t, env.handle(t))
@@ -259,7 +262,16 @@ func TestOutboxReportRetry(t *testing.T) {
 	err := env.handle(t)
 
 	require.Error(t, err)
-	delay, retry := service.NewOutboxQueue(nil).Delay(service.OutboxJob{Attempts: 1, Row: env.row}, err)
+	delay, retry := service.NewOutboxQueue(nil).Delay(service.OutboxJob{Attempts: 4, Row: env.row}, err)
+	require.True(t, retry)
+	require.Equal(t, 5*time.Second, delay)
+
+	external := "7"
+	env.row.SentExternalID = &external
+	err = env.handle(t)
+
+	require.Error(t, err)
+	delay, retry = service.NewOutboxQueue(nil).Delay(service.OutboxJob{Attempts: 1, Row: env.row}, err)
 	require.True(t, retry)
 	require.Equal(t, 10*time.Second, delay)
 	_, retry = service.NewOutboxQueue(nil).Delay(service.OutboxJob{Attempts: 17, Row: env.row}, err)

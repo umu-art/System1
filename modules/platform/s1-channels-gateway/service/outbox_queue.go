@@ -14,8 +14,9 @@ import (
 )
 
 const (
-	sendFirstDelay = time.Second
-	sendDeadline   = 30 * time.Second
+	sendFirstDelay    = time.Second
+	sendAttempts      = 5
+	firstSendDeadline = 30 * time.Second
 )
 
 type OutboxJob = worker.Job[sqlc.ClaimOutboxRow]
@@ -95,14 +96,14 @@ func (e *sendRetry) Error() string { return e.err.Error() }
 
 func (e *sendRetry) Unwrap() error { return e.err }
 
-func sendDelay(row sqlc.ClaimOutboxRow, err error, now time.Time) (time.Duration, bool) {
-	if worker.Permanent(err) {
+func sendDelay(row sqlc.ClaimOutboxRow, err error) (time.Duration, bool) {
+	if worker.Permanent(err) || errors.Is(err, messenger.ErrMaybeSent) || row.Attempts+1 >= sendAttempts {
 		return 0, false
 	}
-	delay, _ := worker.Backoff(int(row.Attempts), sendFirstDelay, sendDeadline)
+	delay := sendFirstDelay << row.Attempts
 	var me *messenger.Error
 	if errors.As(err, &me) {
 		delay = max(delay, me.RetryAfter)
 	}
-	return delay, !now.Add(delay).After(row.Created.Add(sendDeadline))
+	return delay, true
 }

@@ -42,7 +42,11 @@ func (s *Outbox) Handle(ctx context.Context, row sqlc.ClaimOutboxRow) error {
 	if row.SentExternalID != nil {
 		return reportDelivery(ctx, s.dialogs, s.log, sent(row.MessageID, *row.SentExternalID))
 	}
-	if time.Since(row.Created) > sendDeadline {
+	if row.Reclaimed {
+		s.log.WarnContext(ctx, "reply not sent: previous attempt was interrupted")
+		return reportDelivery(ctx, s.dialogs, s.log, failed(row.MessageID))
+	}
+	if row.Attempts == 0 && time.Since(row.Created) > firstSendDeadline {
 		s.log.WarnContext(ctx, "reply not sent: deadline passed")
 		return reportDelivery(ctx, s.dialogs, s.log, failed(row.MessageID))
 	}
@@ -51,17 +55,20 @@ func (s *Outbox) Handle(ctx context.Context, row sqlc.ClaimOutboxRow) error {
 		if ctx.Err() != nil {
 			return err
 		}
-		if delay, ok := sendDelay(row, err, time.Now()); ok {
+		if delay, ok := sendDelay(row, err); ok && externalID == "" {
 			return &sendRetry{err: err, delay: delay}
 		}
 		s.log.WarnContext(ctx, "reply not sent", slog.String("exception.message", err.Error()))
 		return reportDelivery(ctx, s.dialogs, s.log, failed(row.MessageID))
 	}
 	if err := s.q.SetOutboxSentExternalID(ctx, sqlc.SetOutboxSentExternalIDParams{ID: row.ID, SentExternalID: &externalID}); err != nil {
-		return fmt.Errorf("set sent external id: %w", err)
+		s.log.WarnContext(ctx, "sent external id not saved", slog.String("exception.message", err.Error()))
 	}
 	s.log.DebugContext(ctx, logx.EventReplySent)
-	return reportDelivery(ctx, s.dialogs, s.log, sent(row.MessageID, externalID))
+	if err := reportDelivery(ctx, s.dialogs, s.log, sent(row.MessageID, externalID)); err != nil {
+		return &sendRetry{err: err, delay: firstDelay}
+	}
+	return nil
 }
 
 func (s *Outbox) send(ctx context.Context, row sqlc.ClaimOutboxRow) (string, error) {

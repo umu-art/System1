@@ -135,6 +135,9 @@ func (s *Channel) Delete(ctx context.Context, id uuid.UUID) error {
 	if err != nil {
 		return err
 	}
+	if err := adapter.DeleteWebhook(ctx, token, s.webhookURL(id)); err != nil && !hasStatus(err, http.StatusUnauthorized) {
+		return platformErr(err)
+	}
 	ids, err := s.q.ListChannelDialogIDs(ctx, id)
 	if err != nil {
 		return fmt.Errorf("list channel dialogs: %w", err)
@@ -143,9 +146,6 @@ func (s *Channel) Delete(ctx context.Context, id uuid.UUID) error {
 		if err := s.dialogs.RemoveDialogs(ctx, batch); err != nil {
 			return err
 		}
-	}
-	if err := adapter.DeleteWebhook(ctx, token, s.webhookURL(id)); err != nil && !hasStatus(err, http.StatusUnauthorized) {
-		return platformErr(err)
 	}
 	n, err := s.q.RemoveChannel(ctx, id)
 	if err != nil {

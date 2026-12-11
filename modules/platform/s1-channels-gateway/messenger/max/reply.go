@@ -17,10 +17,11 @@ import (
 )
 
 const (
-	maxAttachments  = 12
-	sendAttempts    = 3
-	codeNotReady    = "attachment.not.ready"
-	uploadFormField = "data"
+	maxAttachments   = 12
+	sendAttempts     = 3
+	notReadyAttempts = 5
+	codeNotReady     = "attachment.not.ready"
+	uploadFormField  = "data"
 )
 
 type attachmentRequest struct {
@@ -44,7 +45,7 @@ func (a *Adapter) SendReply(ctx context.Context, token, chatID string, r messeng
 	for _, group := range groups(r.Files) {
 		id, err := a.sendMessage(ctx, token, chatID, text, group)
 		if err != nil {
-			return "", err
+			return first, err
 		}
 		if first == "" {
 			first = id
@@ -91,7 +92,7 @@ func (a *Adapter) sendMessage(ctx context.Context, token, chatID, text string, f
 		} `json:"message"`
 	}
 	err := a.retry(ctx, func() error {
-		return a.call(ctx, token, http.MethodPost, "/messages", url.Values{"chat_id": {chatID}}, msg, &sent)
+		return maybeSent(a.call(ctx, token, http.MethodPost, "/messages", url.Values{"chat_id": {chatID}}, msg, &sent))
 	})
 	if err != nil {
 		return "", err
@@ -178,7 +179,7 @@ func (a *Adapter) retry(ctx context.Context, send func() error) error {
 	wait := a.retryWait
 	for attempt := 1; ; attempt++ {
 		err := send()
-		if err == nil || !retryable(err) || attempt == sendAttempts {
+		if err == nil || attempt >= attempts(err) {
 			return err
 		}
 		select {
@@ -190,8 +191,16 @@ func (a *Adapter) retry(ctx context.Context, send func() error) error {
 	}
 }
 
-func retryable(err error) bool {
+func attempts(err error) int {
 	var nr *noResponseError
 	var ae *apiError
-	return errors.As(err, &nr) || (errors.As(err, &ae) && ae.code == codeNotReady)
+	switch {
+	case errors.Is(err, messenger.ErrMaybeSent):
+		return 1
+	case errors.As(err, &ae) && ae.code == codeNotReady:
+		return notReadyAttempts
+	case errors.As(err, &nr):
+		return sendAttempts
+	}
+	return 1
 }

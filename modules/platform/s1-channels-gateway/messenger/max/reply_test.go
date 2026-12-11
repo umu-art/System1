@@ -195,7 +195,7 @@ func TestSendReplyRetriesAttachmentNotReady(t *testing.T) {
 
 func TestSendReplyAttachmentNeverReady(t *testing.T) {
 	api, a := newFakeAPI(t)
-	api.notReady = 3
+	api.notReady = notReadyAttempts
 
 	_, err := a.SendReply(t.Context(), token, "77", messenger.Reply{Files: []messenger.ReplyFile{replyFile(messenger.KindDocument, "c.pdf")}})
 

@@ -141,24 +141,19 @@ func TestSendReplyStopsOnRefusal(t *testing.T) {
 	require.NotContains(t, err.Error(), token)
 }
 
-func TestSendReplyRetriesWhenNoResponse(t *testing.T) {
+func TestSendReplyDoesNotResendWhenResponseLost(t *testing.T) {
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		calls++
-		if calls == 1 {
-			conn, _, _ := w.(http.Hijacker).Hijack()
-			_ = conn.Close()
-			return
-		}
-		_, _ = io.WriteString(w, `{"ok":true,"result":{"message_id":5}}`)
+		conn, _, _ := w.(http.Hijacker).Hijack()
+		_ = conn.Close()
 	}))
 	t.Cleanup(srv.Close)
 	a := New(srv.URL, testutil.DiscardLog())
 	a.retryWait = 0
 
-	id, err := a.SendReply(t.Context(), token, "42", messenger.Reply{Text: "hi"})
+	_, err := a.SendReply(t.Context(), token, "42", messenger.Reply{Text: "hi"})
 
-	require.NoError(t, err)
-	require.Equal(t, "5", id)
-	require.Equal(t, 2, calls)
+	require.ErrorIs(t, err, messenger.ErrMaybeSent)
+	require.Equal(t, 1, calls)
 }
