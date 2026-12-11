@@ -22,7 +22,6 @@ import (
 	"system1/platform/s1-channels-gateway/secret"
 	"system1/platform/s1-channels-gateway/service"
 	"system1/platform/s1-channels-gateway/store/sqlc"
-	oldtelegram "system1/platform/s1-channels-gateway/telegram"
 	"system1/platform/s1-channels-gateway/worker"
 )
 
@@ -51,7 +50,6 @@ func run() error {
 	}
 	defer pool.Close()
 
-	tg := oldtelegram.New(oldtelegram.APIURL, log)
 	dc := dialogs.New(cfg.DialogsURL, log)
 	fc := files.New(cfg.FilesURL, log)
 	oc := owners.New(cfg.OwnersURL, log)
@@ -63,7 +61,7 @@ func run() error {
 	inbox := worker.New("inbox", service.NewInboxQueue(q), service.NewInbox(q, adapters, dc, fc, box, log).Handle, cfg.InboxWorkers, log)
 	outbox := worker.New("outbox", service.NewOutboxQueue(q), service.NewOutbox(q, adapters, dc, fc, box, log).Handle, cfg.OutboxWorkers, log)
 	replies := service.NewReplies(q, dc, rabbit, outbox.Wake, log)
-	e := newServer(cfg, log, pool, service.NewChannel(q, tg, dc, oc, box), service.NewWebhook(q, adapters, inbox.Wake, log))
+	e := newServer(cfg, log, pool, service.NewChannel(q, adapters, dc, oc, box, cfg.PublicDomain), service.NewWebhook(q, adapters, inbox.Wake, log))
 
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
