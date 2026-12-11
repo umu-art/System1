@@ -18,20 +18,16 @@ import (
 	"system1/platform/s1-channels-gateway/messenger"
 )
 
-// APIURL — адрес Bot API Telegram.
 const APIURL = "https://api.telegram.org"
 
 const (
-	timeout = 10 * time.Second
-	// uploadTimeout — сколько бот может отправлять один файл, столько же файловый сервис может отдавать его содержимое.
+	timeout       = 10 * time.Second
 	uploadTimeout = 10 * time.Minute
-	// retryWait — пауза перед повтором отправки после сетевой ошибки.
-	retryWait = time.Second
+	retryWait     = time.Second
 )
 
 const secretHeader = "X-Telegram-Bot-Api-Secret-Token"
 
-// Adapter работает с Bot API Telegram, токен не попадает в возвращаемые ошибки.
 type Adapter struct {
 	baseURL   string
 	http      *http.Client
@@ -72,12 +68,10 @@ func (a *Adapter) SetWebhook(ctx context.Context, token, webhookURL, secret stri
 	return a.call(ctx, token, "setWebhook", params, nil)
 }
 
-// DeleteWebhook отключает webhook бота, url не нужен: у бота Telegram один webhook.
 func (a *Adapter) DeleteWebhook(ctx context.Context, token, _ string) error {
 	return a.call(ctx, token, "deleteWebhook", struct{}{}, nil)
 }
 
-// DownloadURL возвращает ссылку на файл, в ссылке есть токен бота.
 func (a *Adapter) DownloadURL(ctx context.Context, token, ref string) (string, error) {
 	var f struct {
 		FilePath string `json:"file_path"`
@@ -88,7 +82,6 @@ func (a *Adapter) DownloadURL(ctx context.Context, token, ref string) (string, e
 	return a.baseURL + "/file/bot" + url.PathEscape(token) + "/" + f.FilePath, nil
 }
 
-// call вызывает метод Bot API с параметрами в JSON.
 func (a *Adapter) call(ctx context.Context, token, method string, params, result any) error {
 	body, err := json.Marshal(params)
 	if err != nil {
@@ -97,7 +90,6 @@ func (a *Adapter) call(ctx context.Context, token, method string, params, result
 	return a.post(ctx, a.http, token, method, "application/json", bytes.NewReader(body), result)
 }
 
-// post отправляет запрос к методу Bot API и разбирает result из ответа, отказ Telegram возвращается как *messenger.Error.
 func (a *Adapter) post(ctx context.Context, hc *http.Client, token, method, contentType string, body io.Reader, result any) error {
 	u := a.baseURL + "/bot" + url.PathEscape(token) + "/" + method
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, body)
@@ -131,7 +123,6 @@ func (a *Adapter) post(ctx context.Context, hc *http.Client, token, method, cont
 	return nil
 }
 
-// noResponseError — Telegram не ответил: сеть недоступна, соединение оборвалось или вышел таймаут.
 type noResponseError struct {
 	err error
 }
@@ -140,7 +131,6 @@ func (e *noResponseError) Error() string { return e.err.Error() }
 
 func (e *noResponseError) Unwrap() error { return e.err }
 
-// withoutURL убирает из ошибки HTTP-клиента адрес запроса, в котором есть токен.
 func withoutURL(err error) error {
 	var ue *url.Error
 	if errors.As(err, &ue) {

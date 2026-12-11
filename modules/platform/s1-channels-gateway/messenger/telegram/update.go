@@ -11,7 +11,6 @@ import (
 	"system1/platform/s1-channels-gateway/messenger"
 )
 
-// maxDownloadSize — самый большой файл, который бот может скачать через getFile.
 const maxDownloadSize = 20 << 20
 
 const chatPrivate = "private"
@@ -27,13 +26,11 @@ type message struct {
 	Chat      chat   `json:"chat"`
 	Date      int64  `json:"date"`
 	Text      string `json:"text"`
-	// Caption — подпись к файлу сообщения.
-	Caption string `json:"caption"`
-	// Photo — одна фотография в нескольких размерах, от меньшего к большему.
-	Photo    []file `json:"photo"`
-	Video    *file  `json:"video"`
-	Audio    *file  `json:"audio"`
-	Document *file  `json:"document"`
+	Caption   string `json:"caption"`
+	Photo     []file `json:"photo"`
+	Video     *file  `json:"video"`
+	Audio     *file  `json:"audio"`
+	Document  *file  `json:"document"`
 }
 
 type user struct {
@@ -55,7 +52,6 @@ type file struct {
 	FileName string `json:"file_name"`
 }
 
-// Inspect сохраняет только сообщения людей в личных чатах, в которых есть текст или файл, ключ дедупликации — update_id.
 func (a *Adapter) Inspect(body []byte) (messenger.Inspection, error) {
 	u, err := parseUpdate(body)
 	if err != nil {
@@ -75,7 +71,6 @@ func (a *Adapter) Inspect(body []byte) (messenger.Inspection, error) {
 	}, nil
 }
 
-// Parse переводит сообщение в единое, файл больше maxDownloadSize попадает только в DroppedFiles.
 func (a *Adapter) Parse(payload []byte) (messenger.Message, error) {
 	u, err := parseUpdate(payload)
 	if err != nil {
@@ -120,7 +115,6 @@ func fromPerson(m *message) bool {
 	return m != nil && m.Chat.Type == chatPrivate && m.From != nil && !m.From.IsBot
 }
 
-// text возвращает текст сообщения или подпись к его файлу, пробельный текст считается пустым.
 func text(m *message) string {
 	t := m.Text
 	if t == "" {
@@ -132,7 +126,6 @@ func text(m *message) string {
 	return t
 }
 
-// fileOf возвращает файл сообщения, у фотографии берётся самый большой размер.
 func fileOf(m *message) (messenger.Kind, *file) {
 	switch {
 	case len(m.Photo) > 0:
