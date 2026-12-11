@@ -49,6 +49,8 @@ func TestHTTPCommitsProgressBeforeRequest(t *testing.T) {
 			{"DELETE FROM workflow.inbound_messages WHERE id IN ($1, $2, $3)", []any{messageID, parallelID, expiredID}},
 			{"DELETE FROM workflow.runs WHERE workflow_id=$1", []any{workflowID}},
 			{"DELETE FROM workflow_validator.workflows WHERE id=$1", []any{workflowID}},
+			{"DELETE FROM workflow.dialog_variables WHERE service_id=$1 AND dialog_id=$2", []any{service, dialogID}},
+			{"DELETE FROM dialogs.dialogs WHERE id=$1", []any{dialogID}},
 			{"DELETE FROM owners.services WHERE id=$1", []any{service}},
 			{"DELETE FROM owners.owners WHERE id=$1", []any{owner}},
 		} {
@@ -62,7 +64,7 @@ func TestHTTPCommitsProgressBeforeRequest(t *testing.T) {
 	var requests, followups atomic.Int32
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		switch {
-		case req.Method == http.MethodPost && req.URL.Query().Get("prompt") == "video":
+		case req.Method == http.MethodPost && req.URL.Query().Get("prompt") == "video" && req.URL.Query().Get("generating") == "true":
 			if requests.Add(1) == 1 {
 				close(started)
 			}
@@ -71,7 +73,7 @@ func TestHTTPCommitsProgressBeforeRequest(t *testing.T) {
 				w.WriteHeader(http.StatusNotFound)
 			case <-req.Context().Done():
 			}
-		case req.Method == http.MethodPost && req.URL.Query().Get("prompt") == "parallel":
+		case req.Method == http.MethodPost && req.URL.Query().Get("prompt") == "parallel" && req.URL.Query().Get("generating") == "true":
 			requests.Add(1)
 			w.WriteHeader(http.StatusNotFound)
 		case req.Method == http.MethodGet && req.URL.Path == "/follow" && req.URL.Query().Get("status") == "404":
@@ -86,21 +88,29 @@ func TestHTTPCommitsProgressBeforeRequest(t *testing.T) {
 	setHTTPTestClient(t, upstream.Client())
 
 	snapshot := graph{
-		"start":    {Type: "wait_message", Metadata: json.RawMessage(`{"scope":"entry","next":"prepare"}`)},
-		"prepare":  {Type: "set_value", Metadata: json.RawMessage(`{"ref":"state.dialog.generating","value":true,"next":"progress"}`)},
+		"start": {Type: "wait_message", Metadata: json.RawMessage(`{"scope":"entry","next":"choose"}`)},
+		"choose": {Type: "condition", Metadata: json.RawMessage(`{"cases":[
+			{"expr":"event.text == 'parallel'","next":"readShared"}],"default":"prepare"}`)},
+		"readShared": {Type: "condition", Metadata: json.RawMessage(`{"cases":[
+			{"predicate":"eq","ref":"dialog.generating","value":true,"next":"progress"}],"default":"unknown"}`)},
+		"prepare":  {Type: "set_value", Metadata: json.RawMessage(`{"ref":"dialog.generating","value":true,"next":"progress"}`)},
 		"progress": {Type: "send_message", Metadata: json.RawMessage(`{"text":"Видео генерируется","next":"http"}`)},
 		"http": {Type: "http", Metadata: json.RawMessage(fmt.Sprintf(`{"method":"POST","url":%q,
-			"query":{"prompt":{"$cel":"event.text"}},"on":{"error":"check"}}`, upstream.URL))},
+			"query":{"prompt":{"$cel":"event.text"},"generating":{"$cel":"dialog.generating"}},"on":{"error":"check"}}`, upstream.URL))},
 		"check": {Type: "condition", Metadata: json.RawMessage(`{"cases":[
 			{"predicate":"eq","ref":"http.result.status","value":404,"next":"follow"}],"default":"unknown"}`)},
 		"follow": {Type: "http", Metadata: json.RawMessage(fmt.Sprintf(`{"method":"GET","url":%q,
-			"query":{"status":{"$cel":"steps.http.result.status"}},"on":{"success":"finish"}}`, upstream.URL+"/follow"))},
-		"finish":  {Type: "set_value", Metadata: json.RawMessage(`{"ref":"state.dialog.generating","value":false,"next":"reply"}`)},
-		"reply":   {Type: "send_message", Metadata: json.RawMessage(`{"text":"Видео не найдено"}`)},
-		"unknown": {Type: "send_message", Metadata: json.RawMessage(`{"text":"Результат запроса неизвестен"}`)},
+			"query":{"status":{"$cel":"steps.http.result.status"}},"on":{"success":"finishMode"}}`, upstream.URL+"/follow"))},
+		"finishMode": {Type: "condition", Metadata: json.RawMessage(`{"cases":[
+			{"expr":"event.text == 'parallel'","next":"parallelFinish"}],"default":"finish"}`)},
+		"parallelFinish": {Type: "set_value", Metadata: json.RawMessage(`{"ref":"dialog.parallel_finished","value":true,"next":"reply"}`)},
+		"finish":         {Type: "set_value", Metadata: json.RawMessage(`{"ref":"dialog.generating","value":false,"next":"reply"}`)},
+		"reply":          {Type: "send_message", Metadata: json.RawMessage(`{"text":"Видео не найдено"}`)},
+		"unknown":        {Type: "send_message", Metadata: json.RawMessage(`{"text":"Результат запроса неизвестен"}`)},
 	}
 	exec("INSERT INTO owners.owners (id, first_name, last_name, email) VALUES ($1, 'HTTP', 'Test', $2)", owner, owner+"@example.invalid")
 	exec("INSERT INTO owners.services (id, owner_id, name) VALUES ($1, $2, 'HTTP transaction test')", service, owner)
+	exec("INSERT INTO dialogs.dialogs (id, service_id, type) VALUES ($1, $2, 'private')", dialogID, service)
 	exec("INSERT INTO workflow_validator.workflows (id, service_id, compiled_graph) VALUES ($1, $2, $3)", workflowID, service, snapshot)
 	exec("INSERT INTO workflow_validator.blocks (workflow_id, id, type, metadata) VALUES ($1, 'start', 'wait_message', $2)", workflowID, snapshot["start"].Metadata)
 
@@ -163,9 +173,9 @@ func TestHTTPCommitsProgressBeforeRequest(t *testing.T) {
 	}
 
 	var status, savedEvent, generating, replyStatus, replyText string
-	err = db.QueryRow(ctx, `SELECT status, state->'events'->$2::text->>'text',
-		variables #>> '{state,dialog,generating}'
-		FROM workflow.runs WHERE id=$1`, runID, eventID).Scan(&status, &savedEvent, &generating)
+	err = db.QueryRow(ctx, `SELECT r.status, r.state->'events'->$2::text->>'text', d.variables->>'generating'
+		FROM workflow.runs r JOIN workflow.dialog_variables d ON d.service_id=r.service_id AND d.dialog_id=r.dialog_id
+		WHERE r.id=$1`, runID, eventID).Scan(&status, &savedEvent, &generating)
 	if err != nil || status != waitingHTTP || savedEvent != "video" || generating != "true" {
 		t.Fatalf("progress is not visible during HTTP: status=%q event=%q generating=%q err=%v", status, savedEvent, generating, err)
 	}
@@ -205,11 +215,13 @@ func TestHTTPCommitsProgressBeforeRequest(t *testing.T) {
 	if found, err := workOneHTTPRequest(ctx, db); err != nil || !found || followups.Load() != 2 {
 		t.Fatalf("first run did not perform its next HTTP step in order: found=%v followups=%d err=%v", found, followups.Load(), err)
 	}
-	err = db.QueryRow(ctx, `SELECT status, variables #>> '{state,dialog,generating}',
-		state #>> '{messages,0,dialogsStatus}', state #>> '{messages,1,text}'
-		FROM workflow.runs WHERE id=$1`, runID).Scan(&status, &generating, &replyStatus, &replyText)
-	if err != nil || status != completed || generating != "false" || replyStatus != "accepted" || replyText != "Видео не найдено" {
-		t.Fatalf("unexpected continuation: status=%q generating=%q reply=%q %q err=%v", status, generating, replyStatus, replyText, err)
+	var parallelFinished bool
+	err = db.QueryRow(ctx, `SELECT r.status, d.variables->>'generating', (d.variables->>'parallel_finished')::boolean,
+		r.state #>> '{messages,0,dialogsStatus}', r.state #>> '{messages,1,text}'
+		FROM workflow.runs r JOIN workflow.dialog_variables d ON d.service_id=r.service_id AND d.dialog_id=r.dialog_id
+		WHERE r.id=$1`, runID).Scan(&status, &generating, &parallelFinished, &replyStatus, &replyText)
+	if err != nil || status != completed || generating != "false" || !parallelFinished || replyStatus != "accepted" || replyText != "Видео не найдено" {
+		t.Fatalf("unexpected continuation: status=%q generating=%q parallel=%v reply=%q %q err=%v", status, generating, parallelFinished, replyStatus, replyText, err)
 	}
 
 	var historyCount int

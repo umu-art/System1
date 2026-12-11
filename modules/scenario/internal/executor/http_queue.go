@@ -123,12 +123,15 @@ func workOneHTTPRequest(ctx context.Context, db *pgxpool.Pool) (bool, error) {
 
 	workCtx, cancel := context.WithTimeout(ctx, httpRequestWorkBudget)
 	defer cancel()
+	if err := current.loadDialogVariables(workCtx, db); err != nil {
+		return true, err
+	}
 	if request.Deadline == nil {
 		deadline := time.Now().Add(inlineHTTPBudget)
 		request.Deadline = &deadline
 	}
 	requestCtx, cancelRequest := context.WithDeadline(workCtx, *request.Deadline)
-	next, outcome, stepErr := current.executeHTTP(requestCtx, current.BlockID, request.EventText, request.AlreadyStarted)
+	next, outcome, stepErr := current.executeHTTP(withCredentialDB(requestCtx, db), current.BlockID, request.EventText, request.AlreadyStarted)
 	cancelRequest()
 	if err := workCtx.Err(); err != nil {
 		return true, err
@@ -168,13 +171,16 @@ func finishQueuedHTTPRequest(ctx context.Context, db *pgxpool.Pool, prepared *ru
 			return err
 		}
 
+		if err := current.loadDialogVariables(ctx, tx); err != nil {
+			return err
+		}
 		sent := len(current.Data.Messages)
 		current.Data.Results[prepared.BlockID] = result
 		if stepErr != nil {
 			current.fail(stepErr)
 		} else {
 			current.BlockID = next
-			current.advanceSegment(ctx, request.EventText, request.SegmentSteps, request.Deadline)
+			current.advanceSegment(withCredentialDB(ctx, tx), request.EventText, request.SegmentSteps, request.Deadline)
 		}
 		return saveProgress(ctx, tx, current, sent, nil)
 	})

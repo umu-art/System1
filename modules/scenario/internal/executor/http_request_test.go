@@ -114,7 +114,7 @@ func TestHTTPBlockRejectsExternalFetchHeaderOverride(t *testing.T) {
 	  "on": {"success": "done", "error": "failed"}
 	}`
 	r := newRun("test", "", "request", graph{"request": {Type: "http", Metadata: json.RawMessage(meta)}})
-	next, err := r.executeHTTP(context.Background(), "request", "")
+	next, _, err := r.executeHTTP(context.Background(), "request", "", false)
 	if err != nil || next != "failed" {
 		t.Fatalf("expected error branch, got next=%q err=%v", next, err)
 	}

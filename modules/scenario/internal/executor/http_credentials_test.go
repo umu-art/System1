@@ -142,7 +142,13 @@ func TestWorkflowHTTPCredentialFromStorageToProvider(t *testing.T) {
 	eventPath := "/api/workflow-engine/run/" + runID + "/events?userId=" + owner
 	event := map[string]string{"eventId": uuid.NewString(), "text": "hello"}
 	call(engine, "POST", eventPath, "fixture-other", event, 404)
-	call(engine, "POST", eventPath, "fixture-owner", event, 200)
+	accepted := call(engine, "POST", eventPath, "fixture-owner", event, 200)
+	if !strings.Contains(accepted, `"status":"waiting_http"`) || len(authorization) != 0 {
+		t.Fatalf("expected a queued HTTP step before contacting the provider: %s", accepted)
+	}
+	if found, err := workOneHTTPRequest(ctx, db); err != nil || !found {
+		t.Fatalf("HTTP worker did not handle the queued step: found=%v err=%v", found, err)
+	}
 	select {
 	case header := <-authorization:
 		if header != "Bearer "+secret {
