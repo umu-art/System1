@@ -84,12 +84,17 @@ set removed = true,
 where id = @id
   and not removed;
 
--- name: ListActiveChannels :many
-select id, service_id, token
+-- name: GetWebhookChannel :one
+select platform, secret
 from channels_gateway.channels
-where status = 'active'
-  and not removed
-  and token is not null;
+where id = @id
+  and not removed;
+
+-- name: GetInboxChannel :one
+select service_id, platform, token
+from channels_gateway.channels
+where id = @id
+  and not removed;
 
 -- name: DisableChannel :exec
 update channels_gateway.channels
@@ -98,9 +103,3 @@ set status  = 'disabled',
 where id = @id
   and token = @token
   and not removed;
-
--- name: TryLockPollers :one
-select pg_try_advisory_lock(@key::bigint);
-
--- name: Ping :exec
-select 1;
