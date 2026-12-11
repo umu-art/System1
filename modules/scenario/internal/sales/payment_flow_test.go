@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -330,7 +331,11 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 		}
 		serviceOwner.Store(owner)
 		exec("UPDATE sales.payments SET attempts=0,next_check=now() WHERE id=$1", id)
-		down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
+		var deliveryStatus atomic.Int32
+		deliveryStatus.Store(http.StatusUnauthorized)
+		down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(int(deliveryStatus.Load()))
+		}))
 		defer down.Close()
 		// A fresh worker shares the retry budget persisted by the previous worker.
 		worker, err := New(salesDB)
@@ -338,16 +343,35 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 			t.Fatal(err)
 		}
 		worker.engineURL = down.URL
-		for range 3 {
+		if err := worker.Reconcile(ctx); err == nil || !strings.Contains(err.Error(), "http_status=401") {
+			t.Fatalf("reconcile must report rejected credentials: %v", err)
+		}
+		deliveryStatus.Store(http.StatusServiceUnavailable)
+		exec("UPDATE sales.payments SET attempts=0 WHERE id=$1", id)
+		var logs bytes.Buffer
+		previousLogger := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+		t.Cleanup(func() { slog.SetDefault(previousLogger) })
+		for attempt := 1; attempt <= 3; attempt++ {
 			exec("UPDATE sales.payments SET next_check=now() WHERE id=$1", id)
-			if claimed, err := worker.workPayment(ctx); !claimed || err == nil {
-				t.Fatal("expected failed event delivery", claimed, err)
+			if err := worker.Reconcile(ctx); err != nil {
+				t.Fatalf("payment attempt %d failed the job: %v", attempt, err)
+			}
+			var scheduled bool
+			if err := db.QueryRow(ctx, "SELECT attempts=$2 AND next_check>now() FROM sales.payments WHERE id=$1", id, attempt).Scan(&scheduled); err != nil || !scheduled {
+				t.Fatalf("missing persisted retry %d: scheduled=%t err=%v", attempt, scheduled, err)
 			}
 		}
 		exec("UPDATE sales.payments SET next_check=now() WHERE id=$1", id)
 		if claimed, err := s.workPayment(ctx); claimed || err != nil {
 			t.Fatal("payment retry budget not enforced", claimed, err)
 		}
+		for _, field := range []string{"level=ERROR", "sales reconciliation stopped retrying operation", "failure.operation_id=" + id, "failure.attempt=3", "failure.http_status=503"} {
+			if !strings.Contains(logs.String(), field) {
+				t.Fatalf("missing %q in reconciliation logs: %s", field, logs.String())
+			}
+		}
+		slog.SetDefault(previousLogger)
 		exec("UPDATE sales.payments SET attempts=0 WHERE id=$1", id)
 	}
 	if err := s.Reconcile(ctx); err != nil {
@@ -382,8 +406,8 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 	call("POST", api.URL+"/api/sales/payments/"+id+"/refunds", nil, nil, 502, "Cookie", cookie, "Idempotency-Key", refundKey)
 	for range 3 {
 		exec("UPDATE sales.refunds SET next_check=now() WHERE payment_id=$1", id)
-		if claimed, err := s.workRefund(ctx); !claimed || err == nil {
-			t.Fatal("expected failed refund", claimed, err)
+		if err := s.Reconcile(ctx); err != nil {
+			t.Fatalf("failed refund should leave the job running: %v", err)
 		}
 	}
 	exec("UPDATE sales.refunds SET next_check=now() WHERE payment_id=$1", id)
@@ -411,5 +435,16 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 	call("GET", history, nil, &payments, 200, "Cookie", cookie)
 	if refunds.Load() != 1 || len(payments) != 1 || payments[0].Status != "succeeded" || payments[0].RefundStatus != "succeeded" {
 		t.Fatal("refund and history", payments)
+	}
+
+	closedDB, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closedDB.Close()
+	worker := *s
+	worker.db = closedDB
+	if err := worker.Reconcile(ctx); err == nil || !strings.Contains(err.Error(), "phase=claim_payment") {
+		t.Fatalf("database failure must fail the job: %v", err)
 	}
 }

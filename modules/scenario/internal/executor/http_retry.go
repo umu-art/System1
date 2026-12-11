@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"system1/scenario/internal/workflowhttp"
 )
 
 type httpRetry struct {
@@ -86,14 +88,28 @@ func waitHTTPRetry(ctx context.Context, delay time.Duration) error {
 	}
 }
 
+type httpIOFailure struct {
+	message string
+	kind    string
+}
+
+func (e *httpIOFailure) Error() string { return e.message }
+
 func httpIOError(ctx context.Context, err error, summary string) httpOutcome {
 	var networkError net.Error
 	timeout := errors.Is(ctx.Err(), context.DeadlineExceeded) || (errors.As(err, &networkError) && networkError.Timeout())
 	if timeout {
-		return httpOutcome{port: "timeout", err: errors.New(summary + ": time limit exceeded"), retryable: true}
+		return httpOutcome{port: "timeout", err: &httpIOFailure{message: summary + ": time limit exceeded", kind: "timeout"}, retryable: true}
+	}
+	kind := workflowhttp.TransportFailure(err)
+	switch {
+	case errors.Is(err, errHTTPNoPublicAddress):
+		kind = "dns_no_public_address"
+	case errors.Is(err, errHTTPConnection):
+		kind = "connect"
 	}
 	var opError *net.OpError
-	return httpOutcome{port: "error", err: errors.New(summary),
+	return httpOutcome{port: "error", err: &httpIOFailure{message: summary, kind: kind},
 		retryable: ctx.Err() == nil && (errors.As(err, &opError) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF))}
 }
 

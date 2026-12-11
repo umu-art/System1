@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"time"
+
+	"system1/scenario/internal/workflowhttp"
 )
 
 type provider struct {
@@ -49,7 +49,7 @@ type shop struct {
 func (p provider) call(ctx context.Context, shopID, key, method, path, idem string, body []byte, out any) error {
 	req, err := http.NewRequestWithContext(ctx, method, p.base+path, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return &upstreamError{dependency: "yookassa", reason: "invalid_request"}
 	}
 	req.SetBasicAuth(shopID, key)
 	if idem != "" {
@@ -62,11 +62,14 @@ func (p provider) call(ctx context.Context, shopID, key, method, path, idem stri
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return errors.New("ЮKassa недоступна")
+		return &upstreamError{dependency: "yookassa", reason: workflowhttp.TransportFailure(err)}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return fmt.Errorf("ЮKassa: HTTP %d", resp.StatusCode)
+		return &upstreamError{dependency: "yookassa", reason: "http_status", status: resp.StatusCode}
 	}
-	return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(out)
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(out); err != nil {
+		return &upstreamError{dependency: "yookassa", reason: "invalid_response"}
+	}
+	return nil
 }

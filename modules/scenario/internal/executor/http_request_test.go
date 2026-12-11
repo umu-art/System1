@@ -1,12 +1,17 @@
 package executor
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 )
@@ -121,5 +126,31 @@ func TestHTTPBlockRejectsExternalFetchHeaderOverride(t *testing.T) {
 	result := r.Data.Results["request"].(map[string]any)
 	if result["error"] != "HTTP block cannot set a transport header" {
 		t.Fatalf("unexpected error: %v", result["error"])
+	}
+}
+
+func TestHTTPFailureLogsSafeTransportCause(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	r := newRun("fixture-run", "", "model", graph{"model": {Type: "http"}})
+	err := &url.Error{URL: "https://provider.example/?key=fixture-secret", Err: &net.DNSError{Err: "no such host"}}
+	outcome := httpIOError(context.Background(), err, "HTTP request failed")
+	result := map[string]any{"attempts": 1, "body": "fixture-prompt"}
+	if _, err := r.finishHTTP("model", map[string]string{"error": "failed"}, result, outcome.port, outcome.err); err != nil {
+		t.Fatal(err)
+	}
+	output := logs.String()
+	for _, field := range []string{`"run_id":"fixture-run"`, `"block_id":"model"`, `"transport":"dns"`, `"attempts":1`} {
+		if !strings.Contains(output, field) {
+			t.Fatalf("missing diagnostic %s: %s", field, output)
+		}
+	}
+	for _, secret := range []string{"fixture-secret", "fixture-prompt", "provider.example"} {
+		if strings.Contains(output, secret) {
+			t.Fatal("HTTP failure exposed request data")
+		}
 	}
 }

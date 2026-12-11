@@ -63,7 +63,7 @@ func (s *Server) syncRefund(ctx context.Context, p payment, id string) (string, 
 	}
 	if pid == "" {
 		if time.Since(created) >= 23*time.Hour {
-			return "", errors.New("refund requires manual reconciliation")
+			return "", reconcileReason("refund_requires_manual_reconciliation")
 		}
 		body, err := json.Marshal(map[string]any{"payment_id": p.providerID, "amount": p.Amount})
 		if err != nil {
@@ -77,7 +77,7 @@ func (s *Server) syncRefund(ctx context.Context, p payment, id string) (string, 
 		return "", err
 	}
 	if obj.ID == "" || (pid != "" && obj.ID != pid) || obj.PaymentID != p.providerID || obj.Amount.Value != p.Amount.Value || obj.Amount.Currency != string(p.Amount.Currency) || (obj.Status != "pending" && obj.Status != "succeeded" && obj.Status != "canceled") {
-		return "", errors.New("refund verification failed")
+		return "", reconcileReason("refund_verification_failed")
 	}
 	_, err = s.db.Exec(ctx, `UPDATE sales.refunds SET status=$2, provider_id=$3, attempts=0,
         next_check=CASE WHEN $2='pending' AND created + interval '7 days' > now() THEN now() + interval '1 minute' END
@@ -91,6 +91,8 @@ func (s *Server) syncRefund(ctx context.Context, p payment, id string) (string, 
 
 func (s *Server) workRefund(ctx context.Context) (bool, error) {
 	var id, paymentID string
+	var attempt int
+	var retryScheduled bool
 	err := s.db.QueryRow(ctx, `
         UPDATE sales.refunds
         SET attempts = attempts + 1,
@@ -105,17 +107,18 @@ func (s *Server) workRefund(ctx context.Context) (bool, error) {
             ORDER BY r.next_check, r.id
             LIMIT 1 FOR UPDATE OF r SKIP LOCKED
         )
-        RETURNING id, payment_id`, s.test, s.maxWorkerAttempts).Scan(&id, &paymentID)
+        RETURNING id, payment_id, attempts, attempts < $2 AND (provider_id IS NOT NULL OR next_check < created + interval '23 hours')`,
+		s.test, s.maxWorkerAttempts).Scan(&id, &paymentID, &attempt, &retryScheduled)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
-		return false, err
+		return false, failedReconcile("claim_refund", "", 0, false, err)
 	}
 	p, err := scanPayment(s.db.QueryRow(ctx, selectPayment+"WHERE p.id=$1", paymentID))
 	if err != nil {
-		return true, err
+		return true, failedReconcile("load_refund_payment", id, attempt, false, err)
 	}
 	_, err = s.syncRefund(ctx, p, id)
-	return true, err
+	return true, failedReconcile("sync_refund", id, attempt, retryScheduled, err)
 }

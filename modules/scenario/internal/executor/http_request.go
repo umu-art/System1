@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -95,6 +96,7 @@ type httpOutcome struct {
 func (r *run) finishHTTP(id string, targets map[string]string, result map[string]any, port string, err error) (string, error) {
 	if err != nil {
 		result["error"] = err.Error()
+		r.logHTTPFailure(id, port, result, err)
 	}
 	r.Data.Results[id] = result
 	target := targets[port]
@@ -103,6 +105,31 @@ func (r *run) finishHTTP(id string, targets map[string]string, result map[string
 	}
 	return target, nil
 }
+
+func (r *run) logHTTPFailure(id, port string, result map[string]any, err error) {
+	attrs := []slog.Attr{
+		slog.String("run_id", r.ID),
+		slog.String("block_id", id),
+		slog.String("block_type", r.Graph[id].Type),
+		slog.String("port", port),
+		slog.String("reason", err.Error()),
+	}
+	var transport *httpIOFailure
+	if errors.As(err, &transport) {
+		attrs = append(attrs, slog.String("transport", transport.kind))
+	}
+	for _, field := range []struct{ key, name string }{{"status", "http_status"}, {"attempts", "attempts"}, {"checks", "checks"}} {
+		if value := result[field.key]; value != nil {
+			attrs = append(attrs, slog.Any(field.name, value))
+		}
+	}
+	slog.LogAttrs(context.Background(), slog.LevelWarn, "workflow HTTP step failed", attrs...)
+}
+
+var (
+	errHTTPNoPublicAddress = errors.New("HTTP host has no public IP address")
+	errHTTPConnection      = errors.New("Could not connect to a public HTTP address")
+)
 
 func (r *run) requestHTTP(ctx context.Context, params httpParameters, eventText string) (map[string]any, httpOutcome) {
 	req, err := makeHTTPRequest(ctx, params, r.ServiceID, func(source string) (any, error) {
@@ -306,17 +333,22 @@ func dialPublicHTTP(ctx context.Context, network, address string) (net.Conn, err
 		return nil, err
 	}
 	var dialer net.Dialer
+	var publicAddress bool
 	for _, addr := range addresses {
 		addr = addr.Unmap()
 		if !isPublicHTTPAddress(addr) {
 			continue
 		}
+		publicAddress = true
 		conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(addr.String(), port))
 		if err == nil {
 			return conn, nil
 		}
 	}
-	return nil, errors.New("Could not connect to a public HTTP address")
+	if !publicAddress {
+		return nil, errHTTPNoPublicAddress
+	}
+	return nil, errHTTPConnection
 }
 
 var nonPublicHTTPRanges = []netip.Prefix{
