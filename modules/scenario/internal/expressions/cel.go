@@ -9,11 +9,22 @@ import (
 	"sync"
 
 	"github.com/google/cel-go/cel"
+	"github.com/google/cel-go/ext"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
 var environment = sync.OnceValues(func() (*cel.Env, error) {
-	options := []cel.EnvOption{cel.OptionalTypes(), cel.ParserExpressionSizeLimit(8192), cel.ParserRecursionLimit(64)}
+	options := []cel.EnvOption{
+		cel.OptionalTypes(),
+		cel.ParserExpressionSizeLimit(8192),
+		cel.ParserRecursionLimit(64),
+		ext.Strings(),
+		ext.Lists(),
+		ext.Math(),
+		ext.Encoders(),
+		ext.Bindings(),
+		ext.Sets(),
+	}
 	for _, name := range []string{"input", "state", "dialog", "event", "steps", "args", "config", "local", "response"} {
 		options = append(options, cel.Variable(name, cel.MapType(cel.StringType, cel.DynType)))
 	}

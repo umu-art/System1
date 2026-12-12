@@ -419,9 +419,7 @@ def block_issues(blocks, unconfigured_types=()):
         }
         for path in GRAPH_ROUTING["commandTargetPaths"] + routing.get("commandTargetPaths", []):
             for command in _metadata_strings(metadata, path):
-                if command not in commands:
-                    issues.append(f"{block_id}: button refers to unknown command {command!r}.")
-                else:
+                if command in commands:
                     targets.update(commands[command])
         issues.extend(f"{block_id}: transition refers to unknown block {target!r}." for target in sorted(targets - by_id.keys()))
         links[block_id] = targets

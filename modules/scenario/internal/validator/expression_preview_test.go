@@ -45,7 +45,8 @@ func TestPreviewWorkflowExpressions(t *testing.T) {
 func TestValidateWorkflowBlockExpressionsCompilesFinalBindings(t *testing.T) {
 	server := NewServer(nil, nil)
 	body := `[
-		{"id":"invalid","type":"http","metadata":"{\"path_params\":{\"name\":{\"$cel\":\"input.key.split('/')[0]\"}}}"},
+		{"id":"invalid","type":"http","metadata":"{\"path_params\":{\"name\":{\"$cel\":\"input.key.unknownFunc()\"}}}"},
+		{"id":"valid_split","type":"http","metadata":"{\"path_params\":{\"name\":{\"$cel\":\"input.key.split('/')[0]\"}}}"},
 		{"id":"valid","type":"condition","metadata":"{\"cases\":[{\"expr\":\"has(dialog.active) && dialog.active\"}]}"}
 	]`
 	request := httptest.NewRequest(http.MethodPost, "/internal/workflow-validator/cel/validate-blocks", strings.NewReader(body))
@@ -53,7 +54,7 @@ func TestValidateWorkflowBlockExpressionsCompilesFinalBindings(t *testing.T) {
 	server.ServeHTTP(response, request)
 	var issues []string
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &issues) != nil ||
-		len(issues) != 1 || !strings.Contains(issues[0], "invalid: path_params") || !strings.Contains(issues[0], "split") {
+		len(issues) != 1 || !strings.Contains(issues[0], "invalid: path_params") || !strings.Contains(issues[0], "unknownFunc") {
 		t.Fatalf("expected a single compilation error in invalid.path_params, got %d: %s", response.Code, response.Body)
 	}
 }

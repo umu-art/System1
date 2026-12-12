@@ -51,7 +51,7 @@ components:
         blockTypes:
           - type: command
             description: >-
-              Реагирует на точную команду пользователя и переводит выполнение в next. При scope run блок ждёт именно указанную команду в текущем запуске. Обычный текст и другие команды не переводят этот блок в next. Совпадающее активное ожидание команды обрабатывается раньше внешнего входа. Повтор внешней команды этого же запуска во время ожидания текста или оплаты оставляет запуск на текущем шаге и показывает системное напоминание.
+              Реагирует на точную команду пользователя и переводит выполнение в next. При scope run блок ждёт именно указанную команду в текущем запуске. Обычный текст и другие команды не переводят этот блок в next. Совпадающее активное ожидание команды обрабатывается раньше внешнего входа. Повтор внешней команды этого же запуска во время ожидания текста или оплаты оставляет запуск на текущем шаге и показывает системное напоминание. Блок command со scope run ждёт одну конкретную команду только после того, как выполнение дошло до него по переходу next. Для меню из нескольких кнопок с разными командами в одном запуске используйте send_message с next на wait_message и последующий condition по тексту команды (например, "/opt_a").
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -78,7 +78,7 @@ components:
 
           - type: wait_message
             description: >-
-              Принимает текстовое сообщение пользователя. Значение входа — строка.
+              Принимает текстовое сообщение пользователя, включая строку команды от нажатой кнопки send_message (например, "/opt_a"), если эта команда не совпадает с внешней командой входа текущего запуска. Значение входа — строка.
               Перед переходом в next блок всегда записывает эту строку в <id>.result.text.
               Если задан saveAs, блок выполняет вторую запись той же строки в input.<saveAs>.
               Например, блок ask с saveAs: first_answer после ответа пишет одну и ту же строку в ask.result.text и input.first_answer. Обе ссылки действительны, в том числе после ожидания второго ответа. Имя ключа используется буквально, включая подчёркивания.
@@ -140,7 +140,7 @@ components:
                   },
                   "readPath": {
                     "type": "string",
-                    "pattern": "^(?:event\\.text|(?:input|state|dialog|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
+                    "pattern": "^(?:event\\.text|(?:input|state|dialog|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.(?:[A-Za-z][A-Za-z0-9_]*|[0-9]+))*|.+\\.result(?:\\.(?:[A-Za-z][A-Za-z0-9_]*|[0-9]+))*)$",
                     "description": "Путь в input, state или dialog, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
                   },
                   "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."}
@@ -151,7 +151,7 @@ components:
             description: >-
               Отправляет пользователю текст или медиа, при необходимости с кнопками. Ссылка в text доставляет всю строку, на которую указывает.
               В syntaxVersion 2 выражения в {{ ... }} вычисляются стандартным CEL. Внутри выражения результат блока без отдельного имени читается как steps.<id>.result, например steps.request.result.body. Путь <id>.result используется в поле ref, у него другой синтаксис.
-              Расширения CEL, включая join для списков строк, недоступны.
+              Доступны стандартные расширения CEL: Strings (split, join, trim, lowerAscii, upperAscii, replace, substring), Lists (slice, sort, flatten, distinct), Math, Sets, Encoders, Bindings.
               Результат шаблона, отличный от строки, подставляется в виде JSON. В syntaxVersion 1 строка отправляется как задана.
               После отправки переходит в next, если он задан.
             schema: |-
@@ -176,7 +176,7 @@ components:
                     "minItems": 1,
                     "uniqueItems": true,
                     "items": {"$ref": "#/$defs/button"},
-                    "description": "Кнопки в порядке показа. У каждой есть подпись и одно действие: command или url."
+                    "description": "Кнопки в порядке показа. У каждой есть подпись и одно действие: command или url. Сам send_message не регистрирует ожидания кнопок и без next завершает запуск. Для выбора одной из нескольких кнопок внутри текущего запуска направьте next в wait_message (он получит текст команды нажатой кнопки, например '/opt_a') и разветвитесь через condition; на входной блок command (scope entry) можно ссылаться напрямую."
                   },
                   "next": {"$ref": "#/$defs/blockId", "description": "ID следующего блока после успешного шага."}
                 },
@@ -192,7 +192,7 @@ components:
                   },
                   "readPath": {
                     "type": "string",
-                    "pattern": "^(?:event\\.text|(?:input|state|dialog|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
+                    "pattern": "^(?:event\\.text|(?:input|state|dialog|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.(?:[A-Za-z][A-Za-z0-9_]*|[0-9]+))*|.+\\.result(?:\\.(?:[A-Za-z][A-Za-z0-9_]*|[0-9]+))*)$",
                     "description": "Путь в input, state или dialog, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
                   },
                   "button": {
@@ -262,10 +262,10 @@ components:
                 },
                 "required": ["ref", "value"],
                 "$defs": {
-                  "writePath": {"type": "string", "pattern": "^(?:input|state|dialog)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*$"},
+                  "writePath": {"type": "string", "pattern": "^(?:input|state|dialog)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.(?:[A-Za-z][A-Za-z0-9_]*|[0-9]+))*$"},
                   "readPath": {
                     "type": "string",
-                    "pattern": "^(?:event\\.text|(?:input|state|dialog|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
+                    "pattern": "^(?:event\\.text|(?:input|state|dialog|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.(?:[A-Za-z][A-Za-z0-9_]*|[0-9]+))*|.+\\.result(?:\\.(?:[A-Za-z][A-Za-z0-9_]*|[0-9]+))*)$",
                     "description": "Путь в input, state или dialog, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
                   },
                   "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."}
@@ -286,7 +286,7 @@ components:
                 },
                 "required": ["ref", "value"],
                 "$defs": {
-                  "writePath": {"type": "string", "pattern": "^(?:input|state|dialog)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*$"},
+                  "writePath": {"type": "string", "pattern": "^(?:input|state|dialog)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.(?:[A-Za-z][A-Za-z0-9_]*|[0-9]+))*$"},
                   "numberValue": {
                     "type": ["number", "object"],
                     "properties": {
@@ -297,7 +297,7 @@ components:
                   },
                   "readPath": {
                     "type": "string",
-                    "pattern": "^(?:event\\.text|(?:input|state|dialog|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
+                    "pattern": "^(?:event\\.text|(?:input|state|dialog|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.(?:[A-Za-z][A-Za-z0-9_]*|[0-9]+))*|.+\\.result(?:\\.(?:[A-Za-z][A-Za-z0-9_]*|[0-9]+))*)$",
                     "description": "Путь в input, state или dialog, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
                   },
                   "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."}
@@ -361,7 +361,7 @@ components:
                   }, {"type":"object","properties":{"expr":{"type":"string","minLength":1},"next":{"$ref":"#/$defs/blockId"}},"required":["expr","next"],"additionalProperties":false}]},
                   "readPath": {
                     "type": "string",
-                    "pattern": "^(?:event\\.text|(?:input|state|dialog|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*|.+\\.result(?:\\.[A-Za-z][A-Za-z0-9_]*)*)$",
+                    "pattern": "^(?:event\\.text|(?:input|state|dialog|args|local|config)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.(?:[A-Za-z][A-Za-z0-9_]*|[0-9]+))*|.+\\.result(?:\\.(?:[A-Za-z][A-Za-z0-9_]*|[0-9]+))*)$",
                     "description": "Путь в input, state или dialog, event.text либо <id>.result с необязательным путём к полю результата текущего запуска."
                   },
                   "scalar": {

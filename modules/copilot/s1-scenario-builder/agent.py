@@ -302,8 +302,8 @@ class Agent:
         refresh_validation = self.validation is not None and not self.ready
         failed_revisions = set()
         stalled = False
-        for calls in range(11):
-            wrap_up = stalled or calls == 10
+        for calls in range(18):
+            wrap_up = stalled or calls == 17
             if wrap_up:
                 output = self.respond(
                     self.history,
@@ -433,7 +433,7 @@ class Agent:
                 review_invalidated = review_invalidated or bool(build["blocks"])
                 build = review_build({
                     **build, "title": card.title, "needs_rebuild": True, "rebuild_issues": [],
-                    "workflow_issues": None, "dialog_size": None, "semantic_repair_turn": None,
+                    "workflow_issues": None, "dialog_size": None, "semantic_repair_turn": None, "semantic_repair_count": 0,
                 })
             builds[workflow_id] = build
 
@@ -468,9 +468,30 @@ class Agent:
             })
         return graphs
 
-    def invalidate_workflow_reviews(self):
+    def invalidate_workflow_reviews(self, changed_key=None, changed_blocks=None):
+        if changed_key is None or not self.specification:
+            self.workflow_builds = {
+                key: review_build({**build, "workflow_issues": None}) if build.get("workflow_issues") is not None else build
+                for key, build in self.workflow_builds.items()
+            }
+            return
+        reqs_by_key = {
+            card.workflow_id: set(card.requirement_ids)
+            for card in self.specification.workflows
+        }
+        changed_reqs = reqs_by_key.get(changed_key, set())
+        changed_uses_dialog = "dialog." in json.dumps(changed_blocks or [], ensure_ascii=False)
         self.workflow_builds = {
-            key: review_build({**build, "workflow_issues": None}) if build.get("workflow_issues") is not None else build
+            key: (
+                review_build({**build, "workflow_issues": None})
+                if build.get("workflow_issues") is not None and (
+                    key == changed_key
+                    or bool(changed_reqs & reqs_by_key.get(key, set()))
+                    or changed_uses_dialog
+                    or "dialog." in json.dumps(build.get("blocks") or [], ensure_ascii=False)
+                )
+                else build
+            )
             for key, build in self.workflow_builds.items()
         }
 
@@ -485,7 +506,12 @@ class Agent:
         previous = self.workflow_builds.get(key)
         dialogue_size = len(self.dialog)
         reported_issues = previous["summary"]["workflow_issues"] if previous else None
-        repair_requested = bool(reported_issues) and previous.get("semantic_repair_turn") != dialogue_size
+        repairs_this_turn = (
+            previous.get("semantic_repair_count", 0)
+            if previous and previous.get("semantic_repair_turn") == dialogue_size
+            else 0
+        )
+        repair_requested = bool(reported_issues) and repairs_this_turn < 3
         if previous and (
             previous["summary"]["status"] == "ready"
             or (previous["dialog_size"] == dialogue_size and not repair_requested)
@@ -566,11 +592,12 @@ class Agent:
             previous and candidate["blocks"] and
             (was_stale or bool(candidate["summary"]["block_issues"]) != bool(previous["summary"]["block_issues"]))
         ):
-            self.invalidate_workflow_reviews()
+            self.invalidate_workflow_reviews(changed_key=key, changed_blocks=candidate["blocks"] + previous_blocks)
         self.workflow_builds = {
             **self.workflow_builds, key: {
                 **candidate, "id": str(uuid4()), "dialog_size": dialogue_size,
-                "semantic_repair_turn": dialogue_size if repair_requested else None,
+                "semantic_repair_turn": dialogue_size if repair_requested else (previous.get("semantic_repair_turn") if previous else None),
+                "semantic_repair_count": (repairs_this_turn + 1) if repair_requested else repairs_this_turn,
             },
         }
         return candidate["summary"]
