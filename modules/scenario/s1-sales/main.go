@@ -3,7 +3,8 @@ package main
 import (
 	"context"
 	"errors"
-	"log"
+	"fmt"
+	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
@@ -13,27 +14,34 @@ import (
 )
 
 func main() {
-	if err := run(); err != nil {
-		log.Fatal(err)
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
+	reconcile := len(os.Args) == 2 && os.Args[1] == "reconcile"
+	if err := run(reconcile); err != nil {
+		if reconcile {
+			slog.Error("sales reconciliation failed", "failure", err)
+			return
+		}
+		slog.Error("s1-sales stopped", "failure", err)
+		os.Exit(1)
 	}
 }
 
-func run() error {
+func run(reconcile bool) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	db, err := workflowhttp.OpenDB(ctx)
 	if err != nil {
-		return err
+		return errors.New("invalid or missing sales DATABASE_URL")
 	}
 	defer db.Close()
 	s, err := sales.New(db)
 	if err != nil {
-		return err
+		return fmt.Errorf("configure s1-sales: %w", err)
 	}
 	switch {
 	case len(os.Args) == 1:
 		return s.Serve(ctx)
-	case len(os.Args) == 2 && os.Args[1] == "reconcile":
+	case reconcile:
 		return s.Reconcile(ctx)
 	default:
 		return errors.New("usage: s1-sales [reconcile]")

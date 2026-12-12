@@ -126,7 +126,7 @@ func (s *Server) CreateSalesPayment(c echo.Context) error {
 func (s *Server) secret(p payment) (string, error) {
 	b, err := s.box.Open(nil, nil, p.connection.Secret, []byte(p.ServiceId+"/"+p.connection.ShopID))
 	if err != nil {
-		return "", errors.New("cannot open shop credentials")
+		return "", reconcileReason("cannot_open_shop_credentials")
 	}
 	return string(b), nil
 }
@@ -139,7 +139,7 @@ func (s *Server) syncPayment(ctx context.Context, p *payment) error {
 	var data providerPayment
 	if p.providerID == "" {
 		if time.Since(p.created) >= 23*time.Hour {
-			return errors.New("attempt requires manual reconciliation")
+			return reconcileReason("payment_requires_manual_reconciliation")
 		}
 		err = s.provider.call(ctx, p.connection.ShopID, key, "POST", "/payments", p.Id, p.body, &data)
 	} else {
@@ -149,21 +149,21 @@ func (s *Server) syncPayment(ctx context.Context, p *payment) error {
 		return err
 	}
 	if data.ID == "" || (p.providerID != "" && p.providerID != data.ID) || data.Test == nil || *data.Test != p.connection.Test || data.Recipient.Account != p.connection.ShopID || data.Amount.Value != p.Amount.Value || data.Amount.Currency != string(p.Amount.Currency) {
-		return errors.New("payment verification failed")
+		return reconcileReason("payment_verification_failed")
 	}
 	switch data.Status {
 	case "succeeded":
 		if !data.Paid {
-			return errors.New("payment not paid")
+			return reconcileReason("payment_not_paid")
 		}
 	case "pending":
 		u, err := url.Parse(data.Confirmation.URL)
 		if p.providerID == "" && (err != nil || u.Scheme != "https" || u.Host == "") {
-			return errors.New("missing payment confirmation URL")
+			return reconcileReason("missing_payment_confirmation_url")
 		}
 	case "canceled":
 	default:
-		return errors.New("unexpected payment status")
+		return reconcileReason("unexpected_payment_status")
 	}
 	_, err = s.db.Exec(ctx, `UPDATE sales.payments SET provider_id=$2,status=$3,attempts=0,payment_url=coalesce(nullif($4,''),payment_url),updated=now(),
         next_check=CASE

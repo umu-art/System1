@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -38,6 +39,7 @@ type httpParameters struct {
 	Response  struct{ Type string }
 	TimeoutMS int `json:"timeout_ms"`
 	On        map[string]string
+	OnError   string
 	Retry     httpRetry
 }
 
@@ -53,13 +55,35 @@ var workflowHTTPClient = &http.Client{
 	},
 }
 
-func (r *run) executeHTTP(ctx context.Context, id, eventText string) (string, error) {
+func (r *run) executeHTTP(ctx context.Context, id, eventText string, alreadyStarted bool) (string, string, error) {
 	var params httpParameters
 	if err := json.Unmarshal(r.Graph[id].Metadata, &params); err != nil {
-		return "", errors.New("Invalid HTTP block metadata")
+		err := errors.New("Invalid HTTP block metadata")
+		result := emptyHTTPResult()
+		result["error"] = err.Error()
+		r.Data.Results[id] = result
+		if params.OnError != "" {
+			return params.OnError, "error", nil
+		}
+		return "", "error", err
 	}
-	result, outcome := r.requestHTTP(ctx, params, eventText)
-	return r.finishHTTP(id, params.On, result, outcome.port, outcome.err)
+
+	// An expired lease cannot tell us whether the provider already accepted the request.
+	result, outcome := emptyHTTPResult(), httpOutcome{
+		port: "error", err: errors.New("HTTP attempt was interrupted before its result was saved"),
+	}
+	if !alreadyStarted {
+		if ctx.Err() != nil {
+			outcome = httpIOError(ctx, ctx.Err(), "HTTP request interrupted")
+		} else {
+			result, outcome = r.requestHTTP(ctx, params, eventText)
+		}
+	}
+	next, err := r.finishHTTP(id, params.On, result, outcome.port, outcome.err)
+	if err != nil && params.OnError != "" {
+		return params.OnError, outcome.port, nil
+	}
+	return next, outcome.port, err
 }
 
 type httpOutcome struct {
@@ -72,6 +96,7 @@ type httpOutcome struct {
 func (r *run) finishHTTP(id string, targets map[string]string, result map[string]any, port string, err error) (string, error) {
 	if err != nil {
 		result["error"] = err.Error()
+		r.logHTTPFailure(id, port, result, err)
 	}
 	r.Data.Results[id] = result
 	target := targets[port]
@@ -80,6 +105,31 @@ func (r *run) finishHTTP(id string, targets map[string]string, result map[string
 	}
 	return target, nil
 }
+
+func (r *run) logHTTPFailure(id, port string, result map[string]any, err error) {
+	attrs := []slog.Attr{
+		slog.String("run_id", r.ID),
+		slog.String("block_id", id),
+		slog.String("block_type", r.Graph[id].Type),
+		slog.String("port", port),
+		slog.String("reason", err.Error()),
+	}
+	var transport *httpIOFailure
+	if errors.As(err, &transport) {
+		attrs = append(attrs, slog.String("transport", transport.kind))
+	}
+	for _, field := range []struct{ key, name string }{{"status", "http_status"}, {"attempts", "attempts"}, {"checks", "checks"}} {
+		if value := result[field.key]; value != nil {
+			attrs = append(attrs, slog.Any(field.name, value))
+		}
+	}
+	slog.LogAttrs(context.Background(), slog.LevelWarn, "workflow HTTP step failed", attrs...)
+}
+
+var (
+	errHTTPNoPublicAddress = errors.New("HTTP host has no public IP address")
+	errHTTPConnection      = errors.New("Could not connect to a public HTTP address")
+)
 
 func (r *run) requestHTTP(ctx context.Context, params httpParameters, eventText string) (map[string]any, httpOutcome) {
 	req, err := makeHTTPRequest(ctx, params, r.ServiceID, func(source string) (any, error) {
@@ -103,7 +153,7 @@ func readHTTP(ctx context.Context, client *http.Client, req *http.Request, p htt
 	}
 	defer res.Body.Close()
 
-	result["status"] = res.StatusCode
+	result["status"] = float64(res.StatusCode)
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return httpOutcome{port: "error", err: errors.New("HTTP response status " + strconv.Itoa(res.StatusCode)), retryable: transientHTTPStatus(res.StatusCode), retryAfter: retryAfter(res.Header.Get("Retry-After"), time.Now())}
 	}
@@ -283,17 +333,22 @@ func dialPublicHTTP(ctx context.Context, network, address string) (net.Conn, err
 		return nil, err
 	}
 	var dialer net.Dialer
+	var publicAddress bool
 	for _, addr := range addresses {
 		addr = addr.Unmap()
 		if !isPublicHTTPAddress(addr) {
 			continue
 		}
+		publicAddress = true
 		conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(addr.String(), port))
 		if err == nil {
 			return conn, nil
 		}
 	}
-	return nil, errors.New("Could not connect to a public HTTP address")
+	if !publicAddress {
+		return nil, errHTTPNoPublicAddress
+	}
+	return nil, errHTTPConnection
 }
 
 var nonPublicHTTPRanges = []netip.Prefix{

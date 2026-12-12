@@ -44,6 +44,7 @@ func start() error {
 		group.Go(func() error { return messaging.Run(ctx) })
 	}
 	group.Go(func() error { return executor.RunHTTPPoller(ctx, db) })
+	group.Go(func() error { return executor.RunHTTPRequests(ctx, db) })
 	server := executor.NewServer(db, messaging)
 	group.Go(func() error {
 		return workflowhttp.ServeContext(ctx, server, paymentconfig.WriteTimeout(policy.Timeout))

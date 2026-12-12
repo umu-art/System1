@@ -52,6 +52,7 @@ type run struct {
 	Recipient      participant
 	Data           runState
 	NextHTTPPollAt *time.Time
+	PendingHTTP    *queuedHTTPRequest
 }
 
 type runVariables struct {
@@ -134,11 +135,14 @@ type storedMessage struct {
 const inlineHTTPBudget = 20 * time.Second
 
 func (r *run) advance(ctx context.Context, eventText string) {
-	var httpCtx context.Context
+	r.advanceSegment(ctx, eventText, 0, nil)
+}
+
+func (r *run) advanceSegment(ctx context.Context, eventText string, steps int, httpDeadline *time.Time) {
 	if r.Status == failed {
 		return
 	}
-	for steps := 0; r.BlockID != ""; steps++ {
+	for ; r.BlockID != ""; steps++ {
 		if steps >= 128 || r.Data.Steps >= 10000 {
 			r.fail(errors.New("Execution step limit exceeded"))
 			return
@@ -157,16 +161,11 @@ func (r *run) advance(ctx context.Context, eventText string) {
 
 		r.Data.Steps++
 		r.Status = ""
-		stepCtx := ctx
 		if current.Type == "http" {
-			if httpCtx == nil {
-				var cancel context.CancelFunc
-				httpCtx, cancel = context.WithTimeout(ctx, inlineHTTPBudget)
-				defer cancel()
-			}
-			stepCtx = httpCtx
+			r.scheduleHTTPRequest(eventText, steps+1, httpDeadline)
+			return
 		}
-		next, err := r.execute(stepCtx, id, current.Type, params, eventText)
+		next, err := r.execute(ctx, id, current.Type, params, eventText)
 		if err != nil {
 			if params.OnError == "" {
 				r.fail(err)
@@ -267,8 +266,6 @@ func (r *run) execute(ctx context.Context, id, kind string, p parameters, eventT
 		return "", err
 	case "poll_http":
 		return "", r.beginHTTPPoll(id, eventText)
-	case "http":
-		return r.executeHTTP(ctx, id, eventText)
 	case "condition":
 		return r.choose(p, eventText)
 	case "set_value", "add_value":
@@ -340,6 +337,7 @@ func (r *run) acceptAt(ctx context.Context, key string, event runEvent) error {
 func (r *run) fail(err error) {
 	r.Status = failed
 	r.NextHTTPPollAt, r.Data.HTTPPoll = nil, nil
+	r.PendingHTTP = nil
 	r.Data.PaymentID = ""
 	r.Data.Waits = nil
 	r.Data.Error = err.Error()

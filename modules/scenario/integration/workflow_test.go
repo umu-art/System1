@@ -123,6 +123,11 @@ func TestWorkflowServices(t *testing.T) {
 		t.Fatalf("unexpected block snapshot: service %q, %d blocks", blocks.ServiceId, len(blocks.Blocks))
 	}
 
+	// Use a deterministic provider failure for the run and snapshot assertions.
+	call("PUT", voicePath+"/block?blockId=voice.generate", validatorapi.UpdateWorkflowBlockRequest{
+		Type: "handoff_support", Metadata: `{"next":"voice.deliver","onError":"voice.failed"}`,
+	}, nil, 200)
+
 	runID, paymentRunID, canceledRunID, transferRunID := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
 	offlineRunID := uuid.NewString()
 	defer func() {
@@ -208,7 +213,7 @@ func TestWorkflowServices(t *testing.T) {
 	request(t, engine.URL, "POST", "/api/workflow-engine/run", ownerID, startBody, &state, 200)
 	saved = savedRun(runID)
 	if state.Status != "completed" || state.BlockId != "" || saved.Input["text"] != event.Text || len(saved.Messages) != 3 ||
-		saved.Results["voice.generate"] != nil || saved.Messages[2].Text != "Озвучить текст не удалось. Чтобы попробовать ещё раз, отправьте /voice." {
+		saved.Results["voice.generate"]["code"] != "handoff_unavailable" || saved.Messages[2].Text != "Озвучить текст не удалось. Чтобы попробовать ещё раз, отправьте /voice." {
 		t.Fatalf("start retry changed run: %+v", state)
 	}
 

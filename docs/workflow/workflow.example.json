@@ -28,7 +28,7 @@
     {
       "id": "voice.generate",
       "type": "http",
-      "metadata": "{\"method\": \"POST\", \"url\": \"https://api.example.invalid/tts\", \"response\": {\"type\": \"json\"}, \"body\": {\"type\": \"json\", \"value\": {\"text\": {\"$cel\": \"input.text\"}}}, \"next\": \"voice.deliver\", \"onError\": \"voice.failed\"}"
+      "metadata": "{\"method\": \"POST\", \"url\": \"https://api.example.invalid/tts\", \"response\": {\"type\": \"json\"}, \"body\": {\"type\": \"json\", \"value\": {\"text\": {\"$cel\": \"input.text\"}}}, \"on\": {\"success\": \"voice.deliver\", \"error\": \"voice.failed\", \"timeout\": \"voice.failed\"}}"
     },
     {
       "id": "voice.deliver",

@@ -27,7 +27,7 @@ type handler struct {
 }
 
 func NewServer(db *pgxpool.Pool, messaging *Messaging) *echo.Echo {
-	e := workflowhttp.NewServer(db, `SELECT r.current_block_id, r.status, r.variables, r.state, r.next_http_poll_at,
+	e := workflowhttp.NewServer(db, `SELECT r.current_block_id, r.status, r.variables, r.state, r.next_http_poll_at, q.run_id, q.sequence_number, q.ready_at, q.completed_at,
 		r.dialog_id, r.client_id, s.owner_id, s.removed, w.service_id, b.workflow_id, b.id, b.type, b.metadata,
 		i.id, i.run_id, o.run_id, o.sequence, o.text, o.next_attempt
 		FROM workflow.runs r
@@ -36,6 +36,7 @@ func NewServer(db *pgxpool.Pool, messaging *Messaging) *echo.Echo {
 		CROSS JOIN workflow_validator.blocks b
 		CROSS JOIN workflow.inbound_messages i
 		CROSS JOIN workflow.outbound_messages o
+		CROSS JOIN workflow.http_requests q
 		WHERE false`)
 	workflowhttp.SetTemporaryUserID(e, func(path string) bool {
 		const prefix = "/api/workflow-engine/run"
@@ -157,7 +158,6 @@ func (h *handler) start(request *http.Request, runID, workflowID, entry string, 
 			current, err = loadRun(ctx, tx, runID, false)
 			return err
 		}
-		// Claim the run ID in this transaction before executing outbound requests.
 		current.advance(ctx, "")
 		return saveProgress(ctx, tx, current, 0, &ownerID)
 	})
@@ -177,7 +177,7 @@ func insertRun(ctx context.Context, tx pgx.Tx, current *run, serviceID string, o
 	if err != nil || tag.RowsAffected() == 0 {
 		return false, err
 	}
-	return true, enqueueReplies(ctx, tx, current, 0)
+	return true, enqueueRunWork(ctx, tx, current, 0)
 }
 
 const workflowSnapshot = `COALESCE(w.compiled_graph, (
@@ -340,7 +340,8 @@ type rowQuerier interface {
 
 const runColumns = `r.id::text, r.workflow_id::text, r.service_id::text, r.entry_block_id, r.snapshot,
 	COALESCE(r.current_block_id, ''), r.status, r.variables, r.state,
-	COALESCE(r.dialog_id::text, ''), COALESCE(r.client_id::text, ''), COALESCE(r.updated, r.created), r.next_http_poll_at`
+	COALESCE(r.dialog_id::text, ''), COALESCE(r.client_id::text, ''), COALESCE(r.updated, r.created),
+	r.next_http_poll_at`
 
 func loadRun(ctx context.Context, db rowQuerier, id string, lock bool) (*run, error) {
 	query := `SELECT ` + runColumns + `
@@ -356,13 +357,14 @@ func loadRun(ctx context.Context, db rowQuerier, id string, lock bool) (*run, er
 	return current, nil
 }
 
-func scanRun(row pgx.Row) (*run, error) {
+func scanRun(row pgx.Row, trailing ...any) (*run, error) {
 	var current run
 	var opened time.Time
-	err := row.Scan(&current.ID, &current.WorkflowID, &current.ServiceID, &current.EntryBlock, &current.Graph,
+	fields := []any{&current.ID, &current.WorkflowID, &current.ServiceID, &current.EntryBlock, &current.Graph,
 		&current.BlockID, &current.Status, &current.Variables, &current.Data,
-		&current.Recipient.DialogID, &current.Recipient.ClientID, &opened, &current.NextHTTPPollAt)
-	if err != nil {
+		&current.Recipient.DialogID, &current.Recipient.ClientID, &opened,
+		&current.NextHTTPPollAt}
+	if err := row.Scan(append(fields, trailing...)...); err != nil {
 		return nil, err
 	}
 	if len(current.Data.Waits) == 0 && (current.Status == waitingMessage || current.Status == waitingPayment) {
@@ -393,7 +395,7 @@ func persistProgress(ctx context.Context, tx pgx.Tx, current *run, sent int, sco
 	if tag.RowsAffected() == 0 {
 		return pgx.ErrNoRows
 	}
-	return enqueueReplies(ctx, tx, current, sent)
+	return enqueueRunWork(ctx, tx, current, sent)
 }
 
 func runError(err error) error {
