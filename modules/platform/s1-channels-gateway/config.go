@@ -10,7 +10,9 @@ type Config struct {
 	FilesURL    string `env:"FILES_URL,required"`
 	RabbitMQURL string `env:"RABBITMQ_URL,required"`
 	// TokenKey — ключ шифрования токенов ботов, 32 байта в base64.
-	TokenKey string `env:"CHANNEL_TOKEN_KEY,required"`
-	// ChannelWorkers — сколько событий одного канала шлюз обрабатывает одновременно.
-	ChannelWorkers int `env:"CHANNEL_WORKERS,required"`
+	TokenKey      string `env:"CHANNEL_TOKEN_KEY,required"`
+	InboxWorkers  int    `env:"INBOX_WORKERS,required"`
+	OutboxWorkers int    `env:"OUTBOX_WORKERS,required"`
+	// PublicDomain — домен, по которому платформы присылают обновления шлюзу.
+	PublicDomain string `env:"PUBLIC_DOMAIN,required"`
 }

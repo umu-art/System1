@@ -112,6 +112,8 @@ func TestCreateMessageStatusErrors(t *testing.T) {
 		{status: http.StatusBadRequest, kind: apperr.KindInvalid},
 		{status: http.StatusNotFound, kind: apperr.KindNotFound},
 		{status: http.StatusNotImplemented, kind: apperr.KindNotImplemented},
+		{status: http.StatusRequestTimeout, retry: true},
+		{status: http.StatusTooManyRequests, retry: true},
 		{status: http.StatusInternalServerError, retry: true},
 	} {
 		t.Run(http.StatusText(tc.status), func(t *testing.T) {

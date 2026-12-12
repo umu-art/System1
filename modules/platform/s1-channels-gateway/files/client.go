@@ -110,16 +110,20 @@ func (c *Client) do(hc *http.Client, r *http.Request, op string, want int, resp 
 	return nil
 }
 
-// statusError делает apperr из ответов 4xx: повтор того же запроса их не исправит.
+// statusError делает apperr из ответов 4xx, кроме 408 и 429, и 501: повтор того же запроса их не исправит.
 func statusError(op string, status int) error {
 	msg := fmt.Sprintf("%s: status %d", op, status)
 	switch {
+	case status == http.StatusRequestTimeout || status == http.StatusTooManyRequests:
+		return fmt.Errorf("%s: unexpected status %d", op, status)
 	case status == http.StatusNotFound:
 		return apperr.NotFound(msg)
 	case status == http.StatusUnprocessableEntity:
 		return apperr.Unprocessable(msg)
 	case status >= http.StatusBadRequest && status < http.StatusInternalServerError:
 		return apperr.Invalid(msg)
+	case status == http.StatusNotImplemented:
+		return &apperr.Error{Kind: apperr.KindNotImplemented, Message: msg}
 	default:
 		return fmt.Errorf("%s: unexpected status %d", op, status)
 	}

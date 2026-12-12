@@ -1,0 +1,286 @@
+package service_test
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/stretchr/testify/require"
+
+	dialogsapi "s1_dialogs_api/models"
+	filesapi "s1_files_api/models"
+	"system1/platform/internal/apperr"
+	"system1/platform/internal/testutil"
+	"system1/platform/s1-channels-gateway/messenger"
+	"system1/platform/s1-channels-gateway/secret"
+	"system1/platform/s1-channels-gateway/service"
+	"system1/platform/s1-channels-gateway/store/sqlc"
+)
+
+const outboxToken = "123456789:bot-token"
+
+type outboxDB struct {
+	sqlc.Querier
+	serviceID  uuid.UUID
+	token      []byte
+	channelErr error
+	sent       []sqlc.SetOutboxSentExternalIDParams
+	disabled   []sqlc.DisableChannelParams
+}
+
+func (f *outboxDB) GetOutboxChannel(_ context.Context, _ uuid.UUID) (sqlc.GetOutboxChannelRow, error) {
+	return sqlc.GetOutboxChannelRow{ServiceID: f.serviceID, Platform: "telegram", Token: f.token}, f.channelErr
+}
+
+func (f *outboxDB) SetOutboxSentExternalID(_ context.Context, arg sqlc.SetOutboxSentExternalIDParams) error {
+	f.sent = append(f.sent, arg)
+	return nil
+}
+
+func (f *outboxDB) DisableChannel(_ context.Context, arg sqlc.DisableChannelParams) error {
+	f.disabled = append(f.disabled, arg)
+	return nil
+}
+
+type outboxDialogs struct {
+	service.Dialogs
+	reports   []dialogsapi.MessageDeliveryRequest
+	reportErr error
+}
+
+func (f *outboxDialogs) ReportMessageDelivery(_ context.Context, req dialogsapi.MessageDeliveryRequest) error {
+	f.reports = append(f.reports, req)
+	return f.reportErr
+}
+
+type outboxFiles struct {
+	service.Files
+}
+
+func (f *outboxFiles) GetFile(_ context.Context, id, _ uuid.UUID) (filesapi.FileDto, error) {
+	return filesapi.FileDto{Id: id.String(), Kind: filesapi.FILEKIND_PHOTO, Name: "cat.jpg", Size: 3}, nil
+}
+
+func (f *outboxFiles) GetFileContent(_ context.Context, _, _ uuid.UUID) (io.ReadCloser, error) {
+	return io.NopCloser(strings.NewReader("cat")), nil
+}
+
+type outboxAdapter struct {
+	messenger.Adapter
+	replies []messenger.Reply
+	content []string
+	err     error
+}
+
+func (f *outboxAdapter) SendReply(ctx context.Context, token, chatID string, r messenger.Reply) (string, error) {
+	if token != outboxToken || chatID != "42" {
+		return "", errors.New("wrong chat")
+	}
+	f.replies = append(f.replies, r)
+	for _, file := range r.Files {
+		body, err := file.Open(ctx)
+		if err != nil {
+			return "", err
+		}
+		b, err := io.ReadAll(body)
+		if err != nil {
+			return "", err
+		}
+		f.content = append(f.content, string(b))
+	}
+	if f.err != nil {
+		return "", f.err
+	}
+	return "77", nil
+}
+
+type outboxEnv struct {
+	db      *outboxDB
+	dialogs *outboxDialogs
+	adapter *outboxAdapter
+	outbox  *service.Outbox
+	row     sqlc.ClaimOutboxRow
+}
+
+func newOutboxEnv(t *testing.T) *outboxEnv {
+	t.Helper()
+	key := make([]byte, 32)
+	_, err := rand.Read(key)
+	require.NoError(t, err)
+	box, err := secret.New(base64.StdEncoding.EncodeToString(key))
+	require.NoError(t, err)
+	token, err := box.Encrypt(outboxToken)
+	require.NoError(t, err)
+	env := &outboxEnv{
+		db:      &outboxDB{serviceID: uuid.New(), token: token},
+		dialogs: &outboxDialogs{},
+		adapter: &outboxAdapter{},
+		row: sqlc.ClaimOutboxRow{
+			ID:             1,
+			Created:        time.Now(),
+			MessageID:      uuid.New(),
+			ChannelID:      uuid.New(),
+			ExternalChatID: "42",
+			Payload:        []byte(`{"messageId":"m","dialogId":"d","text":"Здравствуйте"}`),
+		},
+	}
+	env.outbox = service.NewOutbox(env.db, service.Adapters{"telegram": env.adapter}, env.dialogs, &outboxFiles{}, box, testutil.DiscardLog())
+	return env
+}
+
+func (env *outboxEnv) handle(t *testing.T) error {
+	t.Helper()
+	return env.outbox.Handle(t.Context(), env.row)
+}
+
+func (env *outboxEnv) failed() []dialogsapi.MessageDeliveryRequest {
+	return []dialogsapi.MessageDeliveryRequest{{MessageId: env.row.MessageID.String(), Result: dialogsapi.MESSAGEDELIVERYRESULT_FAILED}}
+}
+
+func TestOutboxSendsReply(t *testing.T) {
+	env := newOutboxEnv(t)
+	fileID := uuid.New()
+	env.row.Payload = []byte(`{"messageId":"m","dialogId":"d","text":"Здравствуйте","fileIds":["` + fileID.String() + `"]}`)
+
+	require.NoError(t, env.handle(t))
+
+	require.Len(t, env.adapter.replies, 1)
+	r := env.adapter.replies[0]
+	require.Equal(t, "Здравствуйте", r.Text)
+	require.Len(t, r.Files, 1)
+	require.Equal(t, messenger.KindPhoto, r.Files[0].Kind)
+	require.Equal(t, "cat.jpg", r.Files[0].Name)
+	require.Equal(t, int64(3), r.Files[0].Size)
+	require.Equal(t, []string{"cat"}, env.adapter.content)
+	external := "77"
+	require.Equal(t, []sqlc.SetOutboxSentExternalIDParams{{ID: 1, SentExternalID: &external}}, env.db.sent)
+	require.Equal(t, []dialogsapi.MessageDeliveryRequest{{
+		MessageId:  env.row.MessageID.String(),
+		Result:     dialogsapi.MESSAGEDELIVERYRESULT_SENT,
+		ExternalId: "77",
+	}}, env.dialogs.reports)
+}
+
+func TestOutboxOnlyRetriesReport(t *testing.T) {
+	env := newOutboxEnv(t)
+	external := "77"
+	env.row.SentExternalID = &external
+	env.row.Created = time.Now().Add(-time.Hour)
+
+	require.NoError(t, env.handle(t))
+
+	require.Empty(t, env.adapter.replies)
+	require.Equal(t, dialogsapi.MESSAGEDELIVERYRESULT_SENT, env.dialogs.reports[0].Result)
+	require.Equal(t, "77", env.dialogs.reports[0].ExternalId)
+}
+
+func TestOutboxInvalidTokenDisablesChannel(t *testing.T) {
+	env := newOutboxEnv(t)
+	env.adapter.err = &messenger.Error{Status: http.StatusUnauthorized, Message: "telegram sendMessage: Unauthorized"}
+
+	require.NoError(t, env.handle(t))
+
+	require.Len(t, env.db.disabled, 1)
+	require.Equal(t, env.db.token, env.db.disabled[0].Token)
+	require.Equal(t, env.failed(), env.dialogs.reports)
+}
+
+func TestOutboxForbiddenKeepsChannel(t *testing.T) {
+	env := newOutboxEnv(t)
+	env.adapter.err = &messenger.Error{Status: http.StatusForbidden, Message: "telegram sendMessage: Forbidden"}
+
+	require.NoError(t, env.handle(t))
+
+	require.Empty(t, env.db.disabled)
+	require.Equal(t, env.failed(), env.dialogs.reports)
+}
+
+func TestOutboxChannelGone(t *testing.T) {
+	env := newOutboxEnv(t)
+	env.db.channelErr = pgx.ErrNoRows
+
+	require.NoError(t, env.handle(t))
+
+	require.Empty(t, env.adapter.replies)
+	require.Equal(t, env.failed(), env.dialogs.reports)
+}
+
+func TestOutboxRetriesSendAfterDeadline(t *testing.T) {
+	env := newOutboxEnv(t)
+	env.row.Created = time.Now().Add(-40 * time.Second)
+	env.row.Attempts = 2
+	env.adapter.err = &messenger.Error{Status: http.StatusBadGateway, Message: "telegram sendMessage: Bad Gateway"}
+
+	err := env.handle(t)
+
+	require.Error(t, err)
+	require.Empty(t, env.dialogs.reports)
+	delay, retry := service.NewOutboxQueue(nil).Delay(service.OutboxJob{Attempts: 2, Row: env.row}, err)
+	require.True(t, retry)
+	require.Equal(t, 4*time.Second, delay)
+}
+
+func TestOutboxDeadline(t *testing.T) {
+	for name, tc := range map[string]struct {
+		created   time.Duration
+		attempts  int32
+		reclaimed bool
+		err       error
+		sends     int
+	}{
+		"deadline passed before first send": {created: 31 * time.Second},
+		"reclaimed after lease expired":     {attempts: 2, reclaimed: true},
+		"attempts used up":                  {attempts: 4, err: errors.New("connection refused"), sends: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newOutboxEnv(t)
+			env.row.Created = time.Now().Add(-tc.created)
+			env.row.Attempts = tc.attempts
+			env.row.Reclaimed = tc.reclaimed
+			env.adapter.err = tc.err
+
+			require.NoError(t, env.handle(t))
+
+			require.Len(t, env.adapter.replies, tc.sends)
+			require.Equal(t, env.failed(), env.dialogs.reports)
+		})
+	}
+}
+
+func TestOutboxReportRetry(t *testing.T) {
+	env := newOutboxEnv(t)
+	env.dialogs.reportErr = errors.New("connection refused")
+
+	err := env.handle(t)
+
+	require.Error(t, err)
+	delay, retry := service.NewOutboxQueue(nil).Delay(service.OutboxJob{Attempts: 4, Row: env.row}, err)
+	require.True(t, retry)
+	require.Equal(t, 5*time.Second, delay)
+
+	external := "7"
+	env.row.SentExternalID = &external
+	err = env.handle(t)
+
+	require.Error(t, err)
+	delay, retry = service.NewOutboxQueue(nil).Delay(service.OutboxJob{Attempts: 1, Row: env.row}, err)
+	require.True(t, retry)
+	require.Equal(t, 10*time.Second, delay)
+	_, retry = service.NewOutboxQueue(nil).Delay(service.OutboxJob{Attempts: 17, Row: env.row}, err)
+	require.False(t, retry)
+}
+
+func TestOutboxReportRejected(t *testing.T) {
+	env := newOutboxEnv(t)
+	env.dialogs.reportErr = apperr.NotFound("message not found")
+
+	require.NoError(t, env.handle(t))
+}

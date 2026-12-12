@@ -42,8 +42,8 @@ select exists(select 1
                 and not removed);
 
 -- name: CreateChannel :one
-insert into channels_gateway.channels (service_id, platform, token, external_bot_id, bot_username)
-values (@service_id, @platform, @token, @external_bot_id, @bot_username)
+insert into channels_gateway.channels (service_id, platform, token, secret, external_bot_id, bot_username)
+values (@service_id, @platform, @token, @secret, @external_bot_id, @bot_username)
 returning id,
     created,
     updated,
@@ -70,6 +70,12 @@ returning id,
     bot_username,
     status;
 
+-- name: GetChannelBot :one
+select platform, external_bot_id, token, secret
+from channels_gateway.channels
+where id = @id
+  and not removed;
+
 -- name: ListChannelDialogIDs :many
 select distinct dialog_id::uuid
 from channels_gateway.channel_bindings
@@ -84,12 +90,17 @@ set removed = true,
 where id = @id
   and not removed;
 
--- name: ListActiveChannels :many
-select id, service_id, token
+-- name: GetWebhookChannel :one
+select platform, secret
 from channels_gateway.channels
-where status = 'active'
-  and not removed
-  and token is not null;
+where id = @id
+  and not removed;
+
+-- name: GetInboxChannel :one
+select service_id, platform, token
+from channels_gateway.channels
+where id = @id
+  and not removed;
 
 -- name: DisableChannel :exec
 update channels_gateway.channels
@@ -99,8 +110,9 @@ where id = @id
   and token = @token
   and not removed;
 
--- name: TryLockPollers :one
-select pg_try_advisory_lock(@key::bigint);
-
--- name: Ping :exec
-select 1;
+-- name: GetOutboxChannel :one
+select service_id, platform, token
+from channels_gateway.channels
+where id = @id
+  and status = 'active'
+  and not removed;
