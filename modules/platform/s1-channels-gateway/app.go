@@ -106,8 +106,8 @@ func poolConfig(name string, workers int) worker.Config {
 		Workers:   workers,
 		Lease:     30 * time.Second,
 		Heartbeat: 10 * time.Second,
-		Timeout:   11 * time.Minute,
+		Timeout:   5 * time.Minute,
 		Idle:      5 * time.Second,
-		Backoff:   worker.Backoff{First: 5 * time.Second, Max: 5 * time.Minute, For: time.Hour},
+		Backoff:   worker.Backoff{First: time.Second, Max: time.Minute, For: 5 * time.Minute},
 	}
 }
