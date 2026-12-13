@@ -94,6 +94,17 @@ func (h *Channel) DeleteChannel(c echo.Context) error {
 	return c.NoContent(http.StatusNoContent)
 }
 
+func (h *Channel) DeleteServiceChannels(c echo.Context) error {
+	serviceID, err := httpx.QueryUUID(c, "serviceId")
+	if err != nil {
+		return err
+	}
+	if err := h.svc.DeleteByService(c.Request().Context(), serviceID); err != nil {
+		return err
+	}
+	return c.NoContent(http.StatusNoContent)
+}
+
 func (h *Channel) ListChannels(c echo.Context) error {
 	serviceID, err := httpx.QueryUUID(c, "serviceId")
 	if err != nil {

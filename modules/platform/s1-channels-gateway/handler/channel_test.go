@@ -51,6 +51,10 @@ type fakeQueries struct {
 	removedRows  int64
 	removeErr    error
 	removedID    *uuid.UUID
+
+	serviceID          *uuid.UUID
+	serviceChannelIDs  []uuid.UUID
+	serviceChannelsErr error
 }
 
 func (f *fakeQueries) GetChannel(_ context.Context, id uuid.UUID) (sqlc.GetChannelRow, error) {
@@ -116,6 +120,11 @@ func (f *fakeQueries) UpdateChannelToken(_ context.Context, arg sqlc.UpdateChann
 
 func (f *fakeQueries) ListChannelDialogIDs(_ context.Context, _ uuid.UUID) ([]uuid.UUID, error) {
 	return f.dialogIDs, nil
+}
+
+func (f *fakeQueries) ListServiceChannelIDs(_ context.Context, serviceID uuid.UUID) ([]uuid.UUID, error) {
+	f.serviceID = &serviceID
+	return f.serviceChannelIDs, f.serviceChannelsErr
 }
 
 func (f *fakeQueries) RemoveChannel(_ context.Context, id uuid.UUID) (int64, error) {
@@ -754,4 +763,78 @@ func TestDeleteChannelInvalidID(t *testing.T) {
 
 	require.Equal(t, http.StatusBadRequest, deleteChannel(t, e, "abc"))
 	require.Nil(t, q.removedID)
+}
+
+func deleteServiceChannels(t *testing.T, e *echo.Echo, serviceID string) int {
+	t.Helper()
+	return testutil.Do(t, e, http.MethodDelete, "/api/channels-gateway/channel/by-service?serviceId="+serviceID, nil).Code
+}
+
+func TestDeleteServiceChannels(t *testing.T) {
+	box := newBox(t)
+	row, q := storedChannel(t, box)
+	q.serviceChannelIDs = []uuid.UUID{row.ID}
+	q.dialogIDs = []uuid.UUID{uuid.New()}
+	dialogs := &fakeDialogs{}
+	a := &fakeAdapter{}
+	e := setupFull(q, a, dialogs, &fakeOwners{}, box)
+
+	require.Equal(t, http.StatusNoContent, deleteServiceChannels(t, e, row.ServiceID.String()))
+	require.Equal(t, row.ServiceID, *q.serviceID)
+	require.Equal(t, []webhookCall{{token: botToken, url: webhookURL(row.ID)}}, a.deleted)
+	require.Equal(t, [][]uuid.UUID{q.dialogIDs}, dialogs.batches)
+	require.Equal(t, row.ID, *q.removedID)
+}
+
+func TestDeleteServiceChannelsNone(t *testing.T) {
+	q := &fakeQueries{}
+	a := &fakeAdapter{}
+	e := setupFull(q, a, &fakeDialogs{}, &fakeOwners{}, newBox(t))
+
+	require.Equal(t, http.StatusNoContent, deleteServiceChannels(t, e, uuid.NewString()))
+	require.Empty(t, a.deleted)
+	require.Nil(t, q.removedID)
+}
+
+func TestDeleteServiceChannelsRemovedMeanwhile(t *testing.T) {
+	box := newBox(t)
+	row, q := storedChannel(t, box)
+	q.serviceChannelIDs = []uuid.UUID{uuid.New(), row.ID}
+	a := &fakeAdapter{}
+	e := setupFull(q, a, &fakeDialogs{}, &fakeOwners{}, box)
+
+	require.Equal(t, http.StatusNoContent, deleteServiceChannels(t, e, row.ServiceID.String()))
+	require.Len(t, a.deleted, 1)
+	require.Equal(t, row.ID, *q.removedID)
+}
+
+func TestDeleteServiceChannelsDeleteWebhookError(t *testing.T) {
+	box := newBox(t)
+	row, q := storedChannel(t, box)
+	q.serviceChannelIDs = []uuid.UUID{row.ID}
+	e := setupFull(q, &fakeAdapter{deleteErr: errPlatform}, &fakeDialogs{}, &fakeOwners{}, box)
+
+	require.Equal(t, http.StatusBadGateway, deleteServiceChannels(t, e, row.ServiceID.String()))
+	require.Nil(t, q.removedID)
+}
+
+func TestDeleteServiceChannelsListError(t *testing.T) {
+	q := &fakeQueries{serviceChannelsErr: errors.New("connection refused")}
+	a := &fakeAdapter{}
+	e := setupFull(q, a, &fakeDialogs{}, &fakeOwners{}, newBox(t))
+
+	require.Equal(t, http.StatusInternalServerError, deleteServiceChannels(t, e, uuid.NewString()))
+	require.Empty(t, a.deleted)
+}
+
+func TestDeleteServiceChannelsInvalidServiceID(t *testing.T) {
+	for _, id := range []string{"", "abc"} {
+		t.Run(id, func(t *testing.T) {
+			q := &fakeQueries{}
+			e := setupFull(q, &fakeAdapter{}, &fakeDialogs{}, &fakeOwners{}, newBox(t))
+
+			require.Equal(t, http.StatusBadRequest, deleteServiceChannels(t, e, id))
+			require.Nil(t, q.serviceID)
+		})
+	}
 }

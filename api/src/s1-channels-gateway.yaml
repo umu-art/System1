@@ -84,6 +84,27 @@ paths:
         '204':
           description: Канал удалён, шлюз больше не получает сообщения бота
 
+  /api/channels-gateway/channel/by-service:
+    delete:
+      tags:
+        - channel
+      operationId: deleteServiceChannels
+      summary: Отключить всех ботов от сервиса
+      description: >-
+        Удаляет все каналы сервиса так же, как удаление одного канала, например перед удалением самого сервиса.
+        Если удалить часть каналов не удалось, запрос можно повторить: уже удалённые каналы пропускаются.
+      parameters:
+        - name: serviceId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+            description: Сервис владельца.
+      responses:
+        '204':
+          description: Каналов сервиса не осталось, шлюз больше не получает сообщения его ботов
+
   /api/channels-gateway/channel/list:
     get:
       tags:

@@ -12,6 +12,8 @@ type Config struct {
 	LogLevel    string `env:"LOG_LEVEL" envDefault:"info"`
 	DatabaseURL string `env:"DATABASE_URL,required"`
 
+	ChannelsGatewayURL string `env:"CHANNELS_GATEWAY_URL,required"`
+
 	JWTSecret               string        `env:"JWT_SECRET,required"`
 	TokenTTL                time.Duration `env:"TOKEN_TTL,required"`
 	LoginCodeTTL            time.Duration `env:"LOGIN_CODE_TTL,required"`

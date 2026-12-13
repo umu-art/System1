@@ -17,12 +17,13 @@ import (
 const uniqueEmail = "uk_owners_email"
 
 type Owner struct {
-	tx Tx
-	q  sqlc.Querier
+	tx       Tx
+	q        sqlc.Querier
+	channels Channels
 }
 
-func NewOwner(tx Tx, q sqlc.Querier) *Owner {
-	return &Owner{tx: tx, q: q}
+func NewOwner(tx Tx, q sqlc.Querier, channels Channels) *Owner {
+	return &Owner{tx: tx, q: q, channels: channels}
 }
 
 // Create регистрирует владельца.
@@ -65,8 +66,17 @@ func (s *Owner) Update(ctx context.Context, id uuid.UUID, firstName, lastName st
 	return ownerDto(sqlc.GetOwnerRow(row)), nil
 }
 
-// Delete в одной транзакции мягко удаляет владельца и все его сервисы.
+// Delete удаляет каналы всех сервисов владельца, затем в одной транзакции мягко удаляет владельца и его сервисы.
 func (s *Owner) Delete(ctx context.Context, id uuid.UUID) error {
+	serviceIDs, err := s.q.ListOwnerServiceIDs(ctx, id)
+	if err != nil {
+		return fmt.Errorf("list owner services: %w", err)
+	}
+	for _, serviceID := range serviceIDs {
+		if err := s.channels.DeleteServiceChannels(ctx, serviceID); err != nil {
+			return err
+		}
+	}
 	return s.tx(ctx, func(q sqlc.Querier) error {
 		n, err := q.RemoveOwner(ctx, id)
 		if err != nil {

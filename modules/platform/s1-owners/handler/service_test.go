@@ -93,9 +93,23 @@ func (f *fakeQueries) CountServices(_ context.Context, ownerID *uuid.UUID) (int6
 	return f.total, f.err
 }
 
+type fakeChannels struct {
+	err     error
+	deleted []uuid.UUID
+}
+
+func (f *fakeChannels) DeleteServiceChannels(_ context.Context, serviceID uuid.UUID) error {
+	f.deleted = append(f.deleted, serviceID)
+	return f.err
+}
+
 func setupService(q *fakeQueries) *echo.Echo {
+	return setupServiceWith(q, &fakeChannels{})
+}
+
+func setupServiceWith(q *fakeQueries, channels *fakeChannels) *echo.Echo {
 	e := httpx.New(slog.New(slog.DiscardHandler))
-	ownersroutes.RouteServiceAPI(e, handler.NewService(service.NewService(q)))
+	ownersroutes.RouteServiceAPI(e, handler.NewService(service.NewService(q, channels)))
 	return e
 }
 
@@ -310,12 +324,25 @@ func TestUpdateServiceDBError(t *testing.T) {
 
 func TestDeleteService(t *testing.T) {
 	q := &fakeQueries{removed: 1}
+	channels := &fakeChannels{}
 	id := uuid.New()
 
-	rec := testutil.Do(t, setupService(q), http.MethodDelete, servicePath+"?id="+id.String(), nil)
+	rec := testutil.Do(t, setupServiceWith(q, channels), http.MethodDelete, servicePath+"?id="+id.String(), nil)
 
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 	require.Equal(t, id, q.id)
+	require.Equal(t, []uuid.UUID{id}, channels.deleted)
+}
+
+func TestDeleteServiceChannelsError(t *testing.T) {
+	q := &fakeQueries{removed: 1}
+	channels := &fakeChannels{err: errors.New("delete service channels: unexpected status 502")}
+
+	rec := testutil.Do(t, setupServiceWith(q, channels), http.MethodDelete, servicePath+"?id="+uuid.NewString(), nil)
+
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+	require.NotContains(t, rec.Body.String(), "unexpected status")
+	require.Zero(t, q.calls)
 }
 
 func TestDeleteServiceNotFound(t *testing.T) {

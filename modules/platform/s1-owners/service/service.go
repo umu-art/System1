@@ -14,11 +14,12 @@ import (
 )
 
 type Service struct {
-	q sqlc.Querier
+	q        sqlc.Querier
+	channels Channels
 }
 
-func NewService(q sqlc.Querier) *Service {
-	return &Service{q: q}
+func NewService(q sqlc.Querier, channels Channels) *Service {
+	return &Service{q: q, channels: channels}
 }
 
 // Get возвращает неудалённый сервис, удалённый или несуществующий даёт apperr.NotFound.
@@ -67,6 +68,9 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, name, description st
 
 // Delete мягко удаляет неудалённый сервис.
 func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
+	if err := s.channels.DeleteServiceChannels(ctx, id); err != nil {
+		return err
+	}
 	n, err := s.q.RemoveService(ctx, id)
 	if err != nil {
 		return fmt.Errorf("remove service: %w", err)

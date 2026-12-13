@@ -82,6 +82,12 @@ from channels_gateway.channel_bindings
 where channel_id = @channel_id
   and dialog_id is not null;
 
+-- name: ListServiceChannelIDs :many
+select id
+from channels_gateway.channels
+where service_id = @service_id
+  and not removed;
+
 -- name: RemoveChannel :execrows
 update channels_gateway.channels
 set removed = true,
