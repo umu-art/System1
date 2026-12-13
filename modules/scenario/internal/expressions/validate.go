@@ -73,6 +73,14 @@ func Validate(kind string, m map[string]any) error {
 }
 
 func validateHTTPRequest(m map[string]any) error {
+	response, _ := m["response"].(map[string]any)
+	files, _ := response["files"].([]any)
+	for i, raw := range files {
+		rule, _ := raw.(map[string]any)
+		if err := Check(rule["source"], false); err != nil {
+			return fmt.Errorf("response.files[%d].source: %w", i, err)
+		}
+	}
 	for _, field := range []string{"path_params", "query", "headers", "body"} {
 		_, err := BindJSON(m[field], func(source string) (any, error) {
 			return nil, Check(source, false)

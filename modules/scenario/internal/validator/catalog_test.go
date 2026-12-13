@@ -68,6 +68,32 @@ func TestCatalogExamples(t *testing.T) {
 	}
 }
 
+func TestResponseFileRules(t *testing.T) {
+	catalog, err := LoadCatalog(filepath.Join("..", "..", "..", "..", "api", "src", "workflow-blocks.schema.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		response string
+		valid    bool
+	}{
+		{`{"type":"json","files":[{"source":"response.body.files.map(f, f.url)","kind":"photo"},{"source":"response.body.video","kind":"video","name":"video.mp4"}]}`, true},
+		{`{"type":"text","files":[{"source":"response.body"}]}`, false},
+		{`{"type":"file","files":[{"source":"response.body"}]}`, false},
+		{`{"type":"json","files":[{"source":"response.body."}]}`, false},
+		{`{"type":"json","files":[{"source":"response.body","kind":"other"}]}`, false},
+		{`{"type":"json","files":[]}`, false},
+	} {
+		request := `{"method":"GET","url":"https://example.org","response":` + test.response + `}`
+		for kind, meta := range map[string]string{"http": request, "poll_http": `{"request":` + request + `,"success_when":"response.body.ready"}`} {
+			err := catalog.validate(models.WorkflowBlockDto{Id: "job", Type: kind, Metadata: meta})
+			if (err == nil) != test.valid {
+				t.Errorf("%s %s: %v", kind, meta, err)
+			}
+		}
+	}
+}
+
 func TestRejectsInvalidMetadata(t *testing.T) {
 	catalog, err := LoadCatalog(filepath.Join("..", "..", "..", "..", "api", "src", "workflow-blocks.schema.yaml"))
 	if err != nil {

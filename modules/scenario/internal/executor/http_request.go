@@ -36,7 +36,10 @@ type httpParameters struct {
 		Type  string
 		Value any
 	}
-	Response  struct{ Type, Kind, Name string }
+	Response struct {
+		Type, Kind, Name string
+		Files            []httpFileSource
+	}
 	uploadURL *url.URL
 	TimeoutMS int `json:"timeout_ms"`
 	On        map[string]string
@@ -79,6 +82,10 @@ func (r *run) executeHTTP(ctx context.Context, id, eventText string, alreadyStar
 		} else {
 			result, outcome = r.requestHTTP(ctx, params, eventText)
 		}
+	}
+	if outcome.port == "success" && len(params.Response.Files) > 0 {
+		r.Data.Results[id] = result
+		return "", filesPending, nil
 	}
 	next, err := r.finishHTTP(id, params.On, result, outcome.port, outcome.err)
 	if err != nil && params.OnError != "" {
@@ -133,12 +140,14 @@ var (
 )
 
 func (r *run) requestHTTP(ctx context.Context, params httpParameters, eventText string) (map[string]any, httpOutcome) {
-	if params.Response.Type == "file" {
+	if params.Response.Type == "file" || len(params.Response.Files) > 0 {
 		target, err := r.fileUploadURL(params.Response.Kind, params.Response.Name)
 		if err != nil {
 			return emptyHTTPResult(), httpOutcome{port: "error", err: err}
 		}
-		params.uploadURL = target
+		if params.Response.Type == "file" {
+			params.uploadURL = target
+		}
 	}
 	req, err := makeHTTPRequest(ctx, params, r.ServiceID, func(source string) (any, error) {
 		return r.evaluate(source, eventText, nil)
