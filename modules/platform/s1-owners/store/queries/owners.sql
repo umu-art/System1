@@ -25,12 +25,6 @@ set removed = true,
 where id = @id
   and not removed;
 
--- name: ListOwnerServiceIDs :many
-select id
-from owners.services
-where owner_id = @owner_id
-  and not removed;
-
 -- name: RemoveOwnerServices :exec
 update owners.services
 set removed = true,

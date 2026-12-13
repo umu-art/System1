@@ -82,11 +82,12 @@ from channels_gateway.channel_bindings
 where channel_id = @channel_id
   and dialog_id is not null;
 
--- name: ListServiceChannelIDs :many
-select id
-from channels_gateway.channels
-where service_id = @service_id
-  and not removed;
+-- name: ListRemovedServiceChannelIDs :many
+select c.id
+from channels_gateway.channels c
+         join owners.services s on s.id = c.service_id
+where s.removed
+  and not c.removed;
 
 -- name: RemoveChannel :execrows
 update channels_gateway.channels
@@ -97,16 +98,20 @@ where id = @id
   and not removed;
 
 -- name: GetWebhookChannel :one
-select platform, secret
-from channels_gateway.channels
-where id = @id
-  and not removed;
+select c.platform, c.secret
+from channels_gateway.channels c
+         join owners.services s on s.id = c.service_id
+where c.id = @id
+  and not c.removed
+  and not s.removed;
 
 -- name: GetInboxChannel :one
-select service_id, platform, token
-from channels_gateway.channels
-where id = @id
-  and not removed;
+select c.service_id, c.platform, c.token
+from channels_gateway.channels c
+         join owners.services s on s.id = c.service_id
+where c.id = @id
+  and not c.removed
+  and not s.removed;
 
 -- name: DisableChannel :exec
 update channels_gateway.channels
@@ -117,8 +122,10 @@ where id = @id
   and not removed;
 
 -- name: GetOutboxChannel :one
-select service_id, platform, token
-from channels_gateway.channels
-where id = @id
-  and status = 'active'
-  and not removed;
+select c.service_id, c.platform, c.token
+from channels_gateway.channels c
+         join owners.services s on s.id = c.service_id
+where c.id = @id
+  and c.status = 'active'
+  and not c.removed
+  and not s.removed;

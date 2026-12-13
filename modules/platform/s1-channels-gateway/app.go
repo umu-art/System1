@@ -70,7 +70,8 @@ func run() error {
 		return err
 	}
 	replies := service.NewReplies(q, dc, rabbit, outbox.Wake, log)
-	e := newServer(cfg, log, pool, service.NewChannel(q, adapters, dc, oc, box, cfg.PublicDomain), service.NewWebhook(q, adapters, inbox.Wake, log))
+	channels := service.NewChannel(q, adapters, dc, oc, box, cfg.PublicDomain)
+	e := newServer(cfg, log, pool, channels, service.NewWebhook(q, adapters, inbox.Wake, log))
 
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
@@ -90,6 +91,9 @@ func run() error {
 	})
 	g.Go(func() error {
 		return service.Clean(ctx, q, log)
+	})
+	g.Go(func() error {
+		return channels.Sweep(ctx, log)
 	})
 	log.Info("service started", "server.port", cfg.Port)
 

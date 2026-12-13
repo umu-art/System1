@@ -9,7 +9,6 @@ import (
 
 	ownersroutes "s1_owners_api/handlers"
 	"system1/platform/internal/httpx"
-	"system1/platform/s1-owners/gateway"
 	"system1/platform/s1-owners/handler"
 	"system1/platform/s1-owners/mail"
 	"system1/platform/s1-owners/service"
@@ -24,9 +23,8 @@ func registerRoutes(e *echo.Echo, cfg Config, pool *pgxpool.Pool, log *slog.Logg
 	tx := service.NewTx(pool)
 	tokens := service.NewTokens(cfg.JWTSecret, cfg.TokenTTL)
 	e.Use(handler.RequireOwner(tokens, "GET /api/owners/me", "PUT /api/owners/me", "GET /api/owners/context"))
-	channels := gateway.New(cfg.ChannelsGatewayURL, log)
-	ownersroutes.RouteOwnerAPI(e, handler.NewOwner(service.NewOwner(tx, q, channels)))
-	ownersroutes.RouteServiceAPI(e, handler.NewService(service.NewService(q, channels)))
+	ownersroutes.RouteOwnerAPI(e, handler.NewOwner(service.NewOwner(tx, q)))
+	ownersroutes.RouteServiceAPI(e, handler.NewService(service.NewService(q)))
 	sender := mail.NewSender(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUsername, cfg.SMTPPassword)
 	codes := service.CodeSettings{
 		TTL:            cfg.LoginCodeTTL,

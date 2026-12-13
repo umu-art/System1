@@ -40,8 +40,6 @@ type fakeOwners struct {
 	removedServices []uuid.UUID
 	inTx            bool
 	list            *sqlc.ListOwnersParams
-	serviceIDs      []uuid.UUID
-	serviceIDsErr   error
 	rows            []sqlc.ListOwnersRow
 	total           int64
 }
@@ -85,10 +83,6 @@ func (f *fakeOwners) RemoveOwner(_ context.Context, id uuid.UUID) (int64, error)
 	return f.removed, f.err
 }
 
-func (f *fakeOwners) ListOwnerServiceIDs(_ context.Context, _ uuid.UUID) ([]uuid.UUID, error) {
-	return f.serviceIDs, f.serviceIDsErr
-}
-
 func (f *fakeOwners) RemoveOwnerServices(_ context.Context, ownerID uuid.UUID) error {
 	if !f.inTx {
 		return errors.New("remove services outside transaction")
@@ -117,12 +111,8 @@ func fakeTx(q *fakeOwners) service.Tx {
 }
 
 func setupOwner(q *fakeOwners) *echo.Echo {
-	return setupOwnerWith(q, &fakeChannels{})
-}
-
-func setupOwnerWith(q *fakeOwners, channels *fakeChannels) *echo.Echo {
 	e := httpx.New(slog.New(slog.DiscardHandler))
-	ownersroutes.RouteOwnerAPI(e, handler.NewOwner(service.NewOwner(fakeTx(q), q, channels)))
+	ownersroutes.RouteOwnerAPI(e, handler.NewOwner(service.NewOwner(fakeTx(q), q)))
 	return e
 }
 
@@ -309,41 +299,14 @@ func TestUpdateOwnerNotFound(t *testing.T) {
 }
 
 func TestDeleteOwner(t *testing.T) {
-	serviceIDs := []uuid.UUID{uuid.New(), uuid.New()}
-	q := &fakeOwners{removed: 1, serviceIDs: serviceIDs}
-	channels := &fakeChannels{}
+	q := &fakeOwners{removed: 1}
 	id := uuid.New()
 
-	rec := testutil.Do(t, setupOwnerWith(q, channels), http.MethodDelete, ownerPath+"?id="+id.String(), nil)
+	rec := testutil.Do(t, setupOwner(q), http.MethodDelete, ownerPath+"?id="+id.String(), nil)
 
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 	require.Equal(t, id, q.id)
 	require.Equal(t, []uuid.UUID{id}, q.removedServices)
-	require.Equal(t, serviceIDs, channels.deleted)
-}
-
-func TestDeleteOwnerChannelsError(t *testing.T) {
-	serviceIDs := []uuid.UUID{uuid.New(), uuid.New()}
-	q := &fakeOwners{removed: 1, serviceIDs: serviceIDs}
-	channels := &fakeChannels{err: errors.New("delete service channels: unexpected status 502")}
-
-	rec := testutil.Do(t, setupOwnerWith(q, channels), http.MethodDelete, ownerPath+"?id="+uuid.NewString(), nil)
-
-	require.Equal(t, http.StatusInternalServerError, rec.Code)
-	require.Equal(t, serviceIDs[:1], channels.deleted)
-	require.Zero(t, q.calls)
-	require.Empty(t, q.removedServices)
-}
-
-func TestDeleteOwnerListServicesError(t *testing.T) {
-	q := &fakeOwners{removed: 1, serviceIDsErr: errors.New("connection refused")}
-	channels := &fakeChannels{}
-
-	rec := testutil.Do(t, setupOwnerWith(q, channels), http.MethodDelete, ownerPath+"?id="+uuid.NewString(), nil)
-
-	require.Equal(t, http.StatusInternalServerError, rec.Code)
-	require.Empty(t, channels.deleted)
-	require.Zero(t, q.calls)
 }
 
 func TestDeleteOwnerNotFound(t *testing.T) {

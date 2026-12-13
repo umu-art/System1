@@ -157,23 +157,6 @@ func (s *Channel) Delete(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-func (s *Channel) DeleteByService(ctx context.Context, serviceID uuid.UUID) error {
-	ids, err := s.q.ListServiceChannelIDs(ctx, serviceID)
-	if err != nil {
-		return fmt.Errorf("list service channels: %w", err)
-	}
-	for _, id := range ids {
-		err := s.Delete(ctx, id)
-		if ae, ok := apperr.As(err); ok && ae.Kind == apperr.KindNotFound {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // Get возвращает неудалённый канал.
 func (s *Channel) Get(ctx context.Context, id uuid.UUID) (gatewayapi.ChannelDto, error) {
 	row, err := s.q.GetChannel(ctx, id)
