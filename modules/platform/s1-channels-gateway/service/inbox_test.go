@@ -20,6 +20,7 @@ import (
 	"system1/platform/s1-channels-gateway/secret"
 	"system1/platform/s1-channels-gateway/service"
 	"system1/platform/s1-channels-gateway/store/sqlc"
+	"system1/platform/s1-channels-gateway/worker"
 )
 
 const inboxToken = "123456789:bot-token"
@@ -154,7 +155,7 @@ func newInboxEnv(t *testing.T, msg messenger.Message) *inboxEnv {
 
 func (env *inboxEnv) handle(t *testing.T) error {
 	t.Helper()
-	return env.inbox.Handle(t.Context(), sqlc.ClaimInboxRow{ID: 1, ChannelID: uuid.New(), ExternalChatID: "42", Payload: []byte(`{}`)})
+	return env.inbox.Execute(t.Context(), service.InboxJob{ID: 1, Row: sqlc.ClaimInboxRow{ID: 1, ChannelID: uuid.New(), ExternalChatID: "42", Payload: []byte(`{}`)}})
 }
 
 func textMessage() messenger.Message {
@@ -222,6 +223,8 @@ func TestHandleInvalidTokenDisablesChannel(t *testing.T) {
 
 	err := env.handle(t)
 
+	var stop *worker.StopError
+	require.ErrorAs(t, err, &stop)
 	var me *messenger.Error
 	require.ErrorAs(t, err, &me)
 	require.Equal(t, http.StatusUnauthorized, me.Status)

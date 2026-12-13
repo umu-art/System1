@@ -23,6 +23,7 @@ import (
 	"system1/platform/s1-channels-gateway/secret"
 	"system1/platform/s1-channels-gateway/service"
 	"system1/platform/s1-channels-gateway/store/sqlc"
+	"system1/platform/s1-channels-gateway/worker"
 )
 
 const outboxToken = "123456789:bot-token"
@@ -138,7 +139,7 @@ func newOutboxEnv(t *testing.T) *outboxEnv {
 
 func (env *outboxEnv) handle(t *testing.T) error {
 	t.Helper()
-	return env.outbox.Handle(t.Context(), env.row)
+	return env.outbox.Execute(t.Context(), service.OutboxJob{ID: env.row.ID, Attempts: int(env.row.Attempts), Row: env.row})
 }
 
 func (env *outboxEnv) failed() []dialogsapi.MessageDeliveryRequest {
@@ -223,9 +224,9 @@ func TestOutboxRetriesSendAfterDeadline(t *testing.T) {
 
 	require.Error(t, err)
 	require.Empty(t, env.dialogs.reports)
-	delay, retry := service.NewOutboxQueue(nil).Delay(service.OutboxJob{Attempts: 2, Row: env.row}, err)
-	require.True(t, retry)
-	require.Equal(t, 4*time.Second, delay)
+	var after *worker.RetryAfterError
+	require.ErrorAs(t, err, &after)
+	require.Equal(t, 4*time.Second, after.Delay)
 }
 
 func TestOutboxDeadline(t *testing.T) {
@@ -261,21 +262,18 @@ func TestOutboxReportRetry(t *testing.T) {
 
 	err := env.handle(t)
 
-	require.Error(t, err)
-	delay, retry := service.NewOutboxQueue(nil).Delay(service.OutboxJob{Attempts: 4, Row: env.row}, err)
-	require.True(t, retry)
-	require.Equal(t, 5*time.Second, delay)
+	var after *worker.RetryAfterError
+	require.ErrorAs(t, err, &after)
+	require.Equal(t, 5*time.Second, after.Delay)
 
 	external := "7"
 	env.row.SentExternalID = &external
 	err = env.handle(t)
 
 	require.Error(t, err)
-	delay, retry = service.NewOutboxQueue(nil).Delay(service.OutboxJob{Attempts: 1, Row: env.row}, err)
-	require.True(t, retry)
-	require.Equal(t, 10*time.Second, delay)
-	_, retry = service.NewOutboxQueue(nil).Delay(service.OutboxJob{Attempts: 17, Row: env.row}, err)
-	require.False(t, retry)
+	require.False(t, errors.As(err, &after))
+	var stop *worker.StopError
+	require.False(t, errors.As(err, &stop))
 }
 
 func TestOutboxReportRejected(t *testing.T) {

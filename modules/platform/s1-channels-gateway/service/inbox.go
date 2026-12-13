@@ -45,7 +45,11 @@ type inboxChat struct {
 	token     string
 }
 
-func (s *Inbox) Handle(ctx context.Context, row sqlc.ClaimInboxRow) error {
+func (s *Inbox) Execute(ctx context.Context, job InboxJob) error {
+	return stopPermanent(s.handle(ctx, job.Row))
+}
+
+func (s *Inbox) handle(ctx context.Context, row sqlc.ClaimInboxRow) error {
 	ctx = httpx.WithRequestID(ctx, uuid.NewString())
 	ch, err := s.q.GetInboxChannel(ctx, row.ChannelID)
 	if errors.Is(err, pgx.ErrNoRows) {

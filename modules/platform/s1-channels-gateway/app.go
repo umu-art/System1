@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/caarlos0/env/v11"
 	"golang.org/x/sync/errgroup"
@@ -60,8 +61,14 @@ func run() error {
 		string(gatewayapi.CHANNELPLATFORM_TELEGRAM): telegram.New(telegram.APIURL, log),
 		string(gatewayapi.CHANNELPLATFORM_MAX):      max.New(max.APIURL, log),
 	}
-	inbox := worker.New("inbox", service.NewInboxQueue(q), service.NewInbox(q, adapters, dc, fc, box, log).Handle, cfg.InboxWorkers, log)
-	outbox := worker.New("outbox", service.NewOutboxQueue(q), service.NewOutbox(q, adapters, dc, fc, box, log).Handle, cfg.OutboxWorkers, log)
+	inbox, err := worker.New(service.NewInboxStore(q), service.NewInbox(q, adapters, dc, fc, box, log), poolConfig("inbox", cfg.InboxWorkers), log)
+	if err != nil {
+		return err
+	}
+	outbox, err := worker.New(service.NewOutboxStore(q), service.NewOutbox(q, adapters, dc, fc, box, log), poolConfig("outbox", cfg.OutboxWorkers), log)
+	if err != nil {
+		return err
+	}
 	replies := service.NewReplies(q, dc, rabbit, outbox.Wake, log)
 	e := newServer(cfg, log, pool, service.NewChannel(q, adapters, dc, oc, box, cfg.PublicDomain), service.NewWebhook(q, adapters, inbox.Wake, log))
 
@@ -91,4 +98,16 @@ func run() error {
 	}
 	log.Info("service stopped")
 	return nil
+}
+
+func poolConfig(name string, workers int) worker.Config {
+	return worker.Config{
+		Name:      name,
+		Workers:   workers,
+		Lease:     30 * time.Second,
+		Heartbeat: 10 * time.Second,
+		Timeout:   11 * time.Minute,
+		Idle:      5 * time.Second,
+		Backoff:   worker.Backoff{First: 5 * time.Second, Max: 5 * time.Minute, For: time.Hour},
+	}
 }

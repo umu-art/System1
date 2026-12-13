@@ -17,6 +17,7 @@ create table if not exists channels_gateway.inbox
     attempts         integer                     default 0                  not null,
     next_try_at      timestamp(6) with time zone default now()              not null,
     locked_until     timestamp(6) with time zone,
+    locked_by        uuid,
     processed_at     timestamp(6) with time zone,
     failed           boolean                     default false              not null,
     constraint pk_inbox primary key (id),
@@ -36,6 +37,7 @@ create table if not exists channels_gateway.outbox
     attempts         integer                     default 0                  not null,
     next_try_at      timestamp(6) with time zone default now()              not null,
     locked_until     timestamp(6) with time zone,
+    locked_by        uuid,
     processed_at     timestamp(6) with time zone,
     failed           boolean                     default false              not null,
     constraint pk_outbox primary key (id),
@@ -56,6 +58,7 @@ comment on column channels_gateway.inbox.payload is 'Обновление в т�
 comment on column channels_gateway.inbox.attempts is 'Сколько попыток обработки завершилось временной ошибкой.';
 comment on column channels_gateway.inbox.next_try_at is 'Раньше этого времени строку не берут в обработку.';
 comment on column channels_gateway.inbox.locked_until is 'До этого времени строку обрабатывает взявший её обработчик.';
+comment on column channels_gateway.inbox.locked_by is 'Обработчик, который взял строку. Пусто, пока строку никто не обрабатывает.';
 comment on column channels_gateway.inbox.processed_at is 'Когда обработка закончилась. Пусто, пока строка не обработана.';
 comment on column channels_gateway.inbox.failed is 'Обработка закончилась ошибкой, строка больше не обрабатывается.';
 
@@ -70,5 +73,6 @@ comment on column channels_gateway.outbox.sent_external_id is 'Идентифи�
 comment on column channels_gateway.outbox.attempts is 'Сколько попыток обработки завершилось временной ошибкой.';
 comment on column channels_gateway.outbox.next_try_at is 'Раньше этого времени строку не берут в обработку.';
 comment on column channels_gateway.outbox.locked_until is 'До этого времени строку обрабатывает взявший её обработчик.';
+comment on column channels_gateway.outbox.locked_by is 'Обработчик, который взял строку. Пусто, пока строку никто не обрабатывает.';
 comment on column channels_gateway.outbox.processed_at is 'Когда обработка закончилась. Пусто, пока строка не обработана.';
 comment on column channels_gateway.outbox.failed is 'Обработка закончилась ошибкой, строка больше не обрабатывается.';

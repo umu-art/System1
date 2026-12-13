@@ -21,6 +21,7 @@ import (
 	"system1/platform/s1-channels-gateway/messenger"
 	"system1/platform/s1-channels-gateway/secret"
 	"system1/platform/s1-channels-gateway/store/sqlc"
+	"system1/platform/s1-channels-gateway/worker"
 )
 
 type Outbox struct {
@@ -36,7 +37,11 @@ func NewOutbox(q sqlc.Querier, adapters Adapters, dialogs Dialogs, files Files, 
 	return &Outbox{q: q, adapters: adapters, dialogs: dialogs, files: files, box: box, log: log}
 }
 
-func (s *Outbox) Handle(ctx context.Context, row sqlc.ClaimOutboxRow) error {
+func (s *Outbox) Execute(ctx context.Context, job OutboxJob) error {
+	return stopPermanent(s.handle(ctx, job.Row))
+}
+
+func (s *Outbox) handle(ctx context.Context, row sqlc.ClaimOutboxRow) error {
 	ctx = httpx.WithRequestID(ctx, uuid.NewString())
 	ctx = logx.With(ctx, slog.String("messaging.message.id", row.MessageID.String()))
 	if row.SentExternalID != nil {
@@ -56,7 +61,7 @@ func (s *Outbox) Handle(ctx context.Context, row sqlc.ClaimOutboxRow) error {
 			return err
 		}
 		if delay, ok := sendDelay(row, err); ok && externalID == "" {
-			return &sendRetry{err: err, delay: delay}
+			return worker.RetryAfter(err, delay)
 		}
 		s.log.WarnContext(ctx, "reply not sent", slog.String("exception.message", err.Error()))
 		return reportDelivery(ctx, s.dialogs, s.log, failed(row.MessageID))
@@ -66,7 +71,7 @@ func (s *Outbox) Handle(ctx context.Context, row sqlc.ClaimOutboxRow) error {
 	}
 	s.log.DebugContext(ctx, logx.EventReplySent)
 	if err := reportDelivery(ctx, s.dialogs, s.log, sent(row.MessageID, externalID)); err != nil {
-		return &sendRetry{err: err, delay: firstDelay}
+		return worker.RetryAfter(err, reportRetryDelay)
 	}
 	return nil
 }
