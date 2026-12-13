@@ -2,7 +2,6 @@ package telegram
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -50,9 +49,8 @@ func (a *Adapter) SendReply(ctx context.Context, token, chatID string, r messeng
 func (a *Adapter) retry(ctx context.Context, send func() (int64, error)) (int64, error) {
 	for attempt := 1; ; attempt++ {
 		id, err := send()
-		var nr *noResponseError
-		if err == nil || !errors.As(err, &nr) || !nr.notSent() || attempt == sendAttempts {
-			return id, maybeSent(err)
+		if err == nil || !messenger.NotSent(err) || attempt == sendAttempts {
+			return id, messenger.MaybeSent(err)
 		}
 		select {
 		case <-ctx.Done():

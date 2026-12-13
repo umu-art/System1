@@ -4,11 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -100,7 +98,7 @@ func (a *Adapter) post(ctx context.Context, hc *http.Client, token, method, cont
 	req.Header.Set("Content-Type", contentType)
 	resp, err := hc.Do(req)
 	if err != nil {
-		return fmt.Errorf("telegram %s: %w", method, &noResponseError{err: withoutURL(err)})
+		return fmt.Errorf("telegram %s: %w", method, messenger.NoResponse(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -129,33 +127,4 @@ func (a *Adapter) post(ctx context.Context, hc *http.Client, token, method, cont
 		return fmt.Errorf("telegram %s: decode result: %w", method, err)
 	}
 	return nil
-}
-
-type noResponseError struct {
-	err error
-}
-
-func (e *noResponseError) Error() string { return e.err.Error() }
-
-func (e *noResponseError) Unwrap() error { return e.err }
-
-func (e *noResponseError) notSent() bool {
-	var oe *net.OpError
-	return errors.As(e.err, &oe) && oe.Op == "dial"
-}
-
-func maybeSent(err error) error {
-	var nr *noResponseError
-	if errors.As(err, &nr) && !nr.notSent() {
-		return fmt.Errorf("%w: %w", messenger.ErrMaybeSent, err)
-	}
-	return err
-}
-
-func withoutURL(err error) error {
-	var ue *url.Error
-	if errors.As(err, &ue) {
-		return ue.Err
-	}
-	return err
 }

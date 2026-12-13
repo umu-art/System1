@@ -4,11 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -130,7 +128,7 @@ func (a *Adapter) call(ctx context.Context, token, method, path string, query ur
 func (a *Adapter) do(hc *http.Client, req *http.Request, op string, result any) error {
 	resp, err := hc.Do(req)
 	if err != nil {
-		return fmt.Errorf("max %s: %w", op, &noResponseError{err: withoutURL(err)})
+		return fmt.Errorf("max %s: %w", op, messenger.NoResponse(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -162,32 +160,3 @@ type apiError struct {
 func (e *apiError) Error() string { return e.err.Error() }
 
 func (e *apiError) Unwrap() error { return e.err }
-
-type noResponseError struct {
-	err error
-}
-
-func (e *noResponseError) Error() string { return e.err.Error() }
-
-func (e *noResponseError) Unwrap() error { return e.err }
-
-func (e *noResponseError) notSent() bool {
-	var oe *net.OpError
-	return errors.As(e.err, &oe) && oe.Op == "dial"
-}
-
-func maybeSent(err error) error {
-	var nr *noResponseError
-	if errors.As(err, &nr) && !nr.notSent() {
-		return fmt.Errorf("%w: %w", messenger.ErrMaybeSent, err)
-	}
-	return err
-}
-
-func withoutURL(err error) error {
-	var ue *url.Error
-	if errors.As(err, &ue) {
-		return ue.Err
-	}
-	return err
-}

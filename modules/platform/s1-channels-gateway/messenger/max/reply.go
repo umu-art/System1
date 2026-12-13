@@ -92,7 +92,7 @@ func (a *Adapter) sendMessage(ctx context.Context, token, chatID, text string, f
 		} `json:"message"`
 	}
 	err := a.retry(ctx, func() error {
-		return maybeSent(a.call(ctx, token, http.MethodPost, "/messages", url.Values{"chat_id": {chatID}}, msg, &sent))
+		return messenger.MaybeSent(a.call(ctx, token, http.MethodPost, "/messages", url.Values{"chat_id": {chatID}}, msg, &sent))
 	})
 	if err != nil {
 		return "", err
@@ -192,7 +192,7 @@ func (a *Adapter) retry(ctx context.Context, send func() error) error {
 }
 
 func attempts(err error) int {
-	var nr *noResponseError
+	var nr *messenger.NoResponseError
 	var ae *apiError
 	switch {
 	case errors.Is(err, messenger.ErrMaybeSent):
