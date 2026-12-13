@@ -26,6 +26,7 @@ type queuedHTTPRequest struct {
 	Deadline       *time.Time
 	LeaseUntil     time.Time
 	AlreadyStarted bool
+	Files          bool
 }
 
 func (r *run) scheduleHTTPRequest(eventText string, steps int, deadline *time.Time) {
@@ -42,12 +43,13 @@ func enqueueRunWork(ctx context.Context, tx pgx.Tx, current *run, sent int) erro
 		return nil
 	}
 	tag, err := tx.Exec(ctx, `INSERT INTO workflow.http_requests AS q
-		(run_id, sequence_number, block_id, event_text, segment_steps, deadline)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		(run_id, sequence_number, block_id, event_text, segment_steps, deadline, outcome)
+		VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $7 THEN 'files_pending' END)
 		ON CONFLICT (run_id, sequence_number) DO UPDATE
-		SET event_text = excluded.event_text, segment_steps = excluded.segment_steps, deadline = excluded.deadline
+		SET event_text = excluded.event_text, segment_steps = excluded.segment_steps,
+		    deadline = excluded.deadline, outcome = excluded.outcome
 		WHERE q.block_id = excluded.block_id AND q.started_at IS NULL AND q.completed_at IS NULL`,
-		current.ID, current.Data.Steps, current.BlockID, request.EventText, request.SegmentSteps, request.Deadline)
+		current.ID, current.Data.Steps, current.BlockID, request.EventText, request.SegmentSteps, request.Deadline, request.Files)
 	if err != nil {
 		return err
 	}
@@ -85,7 +87,7 @@ func claimHTTPRequest(ctx context.Context, db *pgxpool.Pool) (*run, queuedHTTPRe
 	var request queuedHTTPRequest
 	// Only the queue row is locked, and the lease commits before any external call.
 	current, err := scanRun(db.QueryRow(ctx, `WITH due AS (
-		SELECT q.run_id, q.sequence_number, q.started_at IS NOT NULL AS already_started
+		SELECT q.run_id, q.sequence_number, q.started_at IS NOT NULL AND q.outcome IS DISTINCT FROM 'files_pending' AS already_started
 		FROM workflow.http_requests q
 		WHERE q.completed_at IS NULL AND q.ready_at <= now()
 		  AND q.sequence_number = (
@@ -103,12 +105,13 @@ func claimHTTPRequest(ctx context.Context, db *pgxpool.Pool) (*run, queuedHTTPRe
 	)
 	UPDATE workflow.http_requests q
 	SET ready_at = clock_timestamp() + $1::integer * interval '1 second',
-	    started_at = COALESCE(q.started_at, clock_timestamp())
+	    started_at = COALESCE(q.started_at, clock_timestamp()),
+	    outcome = CASE WHEN q.outcome = 'files_pending' THEN 'downloading' ELSE q.outcome END
 	FROM due, workflow.runs r
 	WHERE q.run_id = due.run_id AND q.sequence_number = due.sequence_number AND r.id = q.run_id
-	RETURNING `+runColumns+`, q.sequence_number, q.event_text, q.segment_steps, q.deadline, q.ready_at, due.already_started`,
+	RETURNING `+runColumns+`, q.sequence_number, q.event_text, q.segment_steps, q.deadline, q.ready_at, due.already_started, COALESCE(q.outcome = 'downloading', false)`,
 		int(httpRequestLease/time.Second)),
-		&request.SequenceNumber, &request.EventText, &request.SegmentSteps, &request.Deadline, &request.LeaseUntil, &request.AlreadyStarted)
+		&request.SequenceNumber, &request.EventText, &request.SegmentSteps, &request.Deadline, &request.LeaseUntil, &request.AlreadyStarted, &request.Files)
 	return current, request, err
 }
 
@@ -131,7 +134,11 @@ func workOneHTTPRequest(ctx context.Context, db *pgxpool.Pool) (bool, error) {
 		request.Deadline = &deadline
 	}
 	requestCtx, cancelRequest := context.WithDeadline(workCtx, *request.Deadline)
-	next, outcome, stepErr := current.executeHTTP(withCredentialDB(requestCtx, db), current.BlockID, request.EventText, request.AlreadyStarted)
+	execute := current.executeHTTP
+	if request.Files {
+		execute = current.executeHTTPFiles
+	}
+	next, outcome, stepErr := execute(withCredentialDB(requestCtx, db), current.BlockID, request.EventText, request.AlreadyStarted)
 	cancelRequest()
 	if err := workCtx.Err(); err != nil {
 		return true, err
@@ -154,12 +161,28 @@ func finishQueuedHTTPRequest(ctx context.Context, db *pgxpool.Pool, prepared *ru
 		}
 
 		result := prepared.Data.Results[prepared.BlockID].(map[string]any)
+		if outcome == filesPending {
+			// Сохраняем ответ и переводим ту же запись очереди на скачивание без повтора запроса генерации.
+			tag, err := tx.Exec(ctx, `UPDATE workflow.http_requests
+				SET outcome = 'files_pending', ready_at = clock_timestamp(), deadline = $4
+				WHERE run_id = $1 AND sequence_number = $2 AND ready_at = $3
+				  AND ready_at > clock_timestamp() AND completed_at IS NULL`,
+				prepared.ID, request.SequenceNumber, request.LeaseUntil, request.Deadline)
+			if err != nil || tag.RowsAffected() == 0 {
+				return err
+			}
+			current.Data.Results[prepared.BlockID] = result
+			return saveProgress(ctx, tx, current, len(current.Data.Messages), nil)
+		}
 		var status *int
 		if value, ok := result["status"].(float64); ok {
 			code := int(value)
 			status = &code
 		}
 		attempts, _ := result["attempts"].(int)
+		if n, ok := result["attempts"].(float64); ok {
+			attempts = int(n)
+		}
 		message, _ := result["error"].(string)
 		tag, err := tx.Exec(ctx, `UPDATE workflow.http_requests
 			SET completed_at = clock_timestamp(), outcome = $4, http_status = $5, attempts = $6,

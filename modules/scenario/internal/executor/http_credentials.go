@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,12 +16,11 @@ import (
 	"github.com/labstack/echo/v4"
 
 	"s1_workflow_engine_api/models"
+	"system1/scenario/internal/expressions"
 	"system1/scenario/internal/workflowhttp"
 )
 
 const httpCredentialEncryptionKey = "WORKFLOW_HTTP_ENCRYPTION_KEY"
-
-var httpCredentialName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
 
 type credentialDBKey struct{}
 
@@ -111,7 +109,7 @@ func (h *handler) SaveHttpCredentials(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "Укажите ключи API")
 	}
 	for name, value := range settings.Values {
-		if !httpCredentialName.MatchString(name) || len(value) > 2048 || strings.TrimSpace(value) != value || value == "" ||
+		if !expressions.ValidCredentialName(name) || len(value) > 2048 || strings.TrimSpace(value) != value || value == "" ||
 			strings.ContainsFunc(value, func(r rune) bool { return r < ' ' || r == 127 }) {
 			return echo.NewHTTPError(http.StatusBadRequest, "Некорректное имя или значение ключа API")
 		}

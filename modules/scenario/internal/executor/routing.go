@@ -14,6 +14,24 @@ import (
 
 func routeMessage(ctx context.Context, tx pgx.Tx, message dialogsapi.MessageDto, serviceID, eventID string) (*run, error) {
 	event := runEvent{EventId: eventID, Text: message.Text}
+	if len(message.FileIds) > 0 {
+		err := tx.QueryRow(ctx, `SELECT
+            COALESCE(array_agg(f.id::text ORDER BY i.n), '{}'::text[]),
+            COALESCE(jsonb_agg(jsonb_build_object(
+                'id', f.id, 'kind', f.kind, 'mimeType', f.mime_type,
+                'size', f.size, 'name', COALESCE(f.name, '')
+            ) ORDER BY i.n), '[]'::jsonb)
+        FROM unnest($1::uuid[]) WITH ORDINALITY AS i(id, n)
+        JOIN files.files f ON f.id = i.id
+        WHERE f.service_id = $2 AND (f.dialog_id IS NULL OR f.dialog_id = $3) AND NOT f.removed`,
+			message.FileIds, serviceID, message.DialogId).Scan(&event.FileIDs, &event.Files)
+		if err != nil {
+			return nil, err
+		}
+		if len(event.FileIDs) == 0 && event.Text == "" {
+			return nil, nil
+		}
+	}
 	recipient := participant{DialogID: message.DialogId, ClientID: message.ClientId}
 	runID, key, err := selectWait(ctx, tx, "", serviceID, recipient, event)
 	var current *run
@@ -67,13 +85,13 @@ func selectWait(ctx context.Context, tx pgx.Tx, runID, serviceID string, recipie
 		WHERE r.status IN ('waiting_message', 'waiting_payment') AND
 			(r.id = NULLIF($1, '')::uuid OR
 			 (r.service_id = NULLIF($2, '')::uuid AND r.dialog_id = NULLIF($3, '')::uuid AND r.client_id = NULLIF($4, '')::uuid))
-		  AND (($5::text <> '' AND (b.block ->> 'type' = 'wait_message'
-		       OR (b.block ->> 'type' = 'command' AND b.block -> 'metadata' ->> 'command' = $5)))
+		  AND ((($5::text <> '' OR $7) AND b.block ->> 'type' = 'wait_message')
+		       OR ($5 <> '' AND b.block ->> 'type' = 'command' AND b.block -> 'metadata' ->> 'command' = $5)
 		       OR ($6::text <> '' AND wait.value ->> 'paymentId' = $6))
 		ORDER BY (b.block ->> 'type' = 'command') DESC,
 			COALESCE((b.block -> 'metadata' ->> 'priority')::numeric, 0) DESC,
 			(wait.value ->> 'opened')::timestamptz DESC, r.id, wait.key
-		LIMIT 1 FOR UPDATE OF r`, runID, serviceID, recipient.DialogID, recipient.ClientID, event.Text, event.PaymentId).Scan(&id, &key)
+		LIMIT 1 FOR UPDATE OF r`, runID, serviceID, recipient.DialogID, recipient.ClientID, event.Text, event.PaymentId, len(event.FileIDs) > 0).Scan(&id, &key)
 	return id, key, err
 }
 

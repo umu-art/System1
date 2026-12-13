@@ -5,9 +5,9 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -74,11 +74,25 @@ func TestWorkflowHTTPCredentialFromStorageToProvider(t *testing.T) {
 	defer owners.Close()
 	t.Setenv("OWNERS_URL", owners.URL)
 
-	const secret = "provider-private-fixture-value"
+	const secret = "provider-private-fixture-value+&="
 	authorization := make(chan string, 4)
 	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/form" {
+			if r.Header.Get("Content-Type") != "application/x-www-form-urlencoded" || r.ParseForm() != nil ||
+				r.PostForm.Get("client_secret") != secret || r.PostForm.Get("title") != "Привет & мир" || r.PostForm.Get("count") != "42" || r.PostForm.Get("flag") != "true" {
+				t.Error("invalid encoded form")
+			}
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(422)
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": "invalid", "nested": []any{secret, url.QueryEscape(secret)}, "access_token": "sensitive"})
+			return
+		}
 		authorization <- r.Header.Get("Authorization")
-		_, _ = io.WriteString(w, `{"ok":true}`)
+		var data struct{ Keys []string }
+		if r.URL.Query().Get("key") != secret || json.NewDecoder(r.Body).Decode(&data) != nil || len(data.Keys) != 1 || data.Keys[0] != "prefix "+secret {
+			t.Error("missing query or nested JSON credential")
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "echo": r.URL.String(), secret: secret})
 	}))
 	defer provider.Close()
 	setHTTPTestClient(t, provider.Client())
@@ -123,6 +137,8 @@ func TestWorkflowHTTPCredentialFromStorageToProvider(t *testing.T) {
 
 	raw, err := json.Marshal(map[string]any{
 		"method": "POST", "url": provider.URL + "/speech", "response": map[string]string{"type": "json"},
+		"query":   map[string]any{"key": map[string]string{"$secret": "speech_key"}},
+		"body":    map[string]any{"type": "json", "value": map[string]any{"keys": []any{map[string]string{"$secret": "speech_key", "prefix": "prefix "}}}},
 		"headers": map[string]any{"Authorization": map[string]string{"$secret": "speech_key", "prefix": "Bearer "}},
 	})
 	if err != nil {
@@ -156,6 +172,23 @@ func TestWorkflowHTTPCredentialFromStorageToProvider(t *testing.T) {
 		}
 	default:
 		t.Fatal("provider did not receive the HTTP request")
+	}
+	var state string
+	if err := db.QueryRow(ctx, "SELECT state::text FROM workflow.runs WHERE id=$1", runID).Scan(&state); err != nil || !strings.Contains(state, "[REDACTED]") || strings.Contains(state, secret) || strings.Contains(state, url.QueryEscape(secret)) {
+		t.Fatalf("echoed credential was not masked in persisted state: %v", err)
+	}
+	var params httpParameters
+	if err := json.Unmarshal([]byte(`{"method":"POST","body":{"type":"form","value":{"client_secret":{"$secret":"speech_key"},"title":{"$cel":"event.text"},"count":42,"flag":true}}}`), &params); err != nil {
+		t.Fatal(err)
+	}
+	params.URL = provider.URL + "/form"
+	run := newRun("test", "", "call", graph{})
+	run.ServiceID = service
+	result, outcome := run.requestHTTP(withCredentialDB(ctx, db), params, "Привет & мир")
+	body, _ := result["body"].(map[string]any)
+	data, _ := json.Marshal(result)
+	if outcome.port != "error" || result["status"] != float64(422) || body["code"] != "invalid" || body["access_token"] != "[REDACTED]" || bytes.Count(data, []byte("[REDACTED]")) != 3 {
+		t.Error("missing error details or unsafe response")
 	}
 	for _, scope := range [][2]string{{otherService, provider.URL}, {service, "https://different.example.org"}} {
 		_, err := resolveHTTPCredential(withCredentialDB(ctx, db), scope[0], scope[1], "speech_key")

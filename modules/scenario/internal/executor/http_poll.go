@@ -49,7 +49,7 @@ func (r *run) pollParameters(id string) (httpPollParameters, error) {
 	if p.Request.Method == "" {
 		p.Request.Method = http.MethodGet
 	}
-	if p.Request.Method != http.MethodGet || p.Request.Body != nil || p.Request.Retry.MaxAttempts > 1 {
+	if p.Request.Response.Type == "file" || p.Request.Method != http.MethodGet || p.Request.Body != nil || p.Request.Retry.MaxAttempts > 1 {
 		return p, errors.New("HTTP polling requires a GET status request")
 	}
 	return p, nil
@@ -112,6 +112,12 @@ func (r *run) resumeHTTPPoll(ctx context.Context) error {
 
 	r.NextHTTPPollAt, r.Data.HTTPPoll = nil, nil
 	delete(result, "error")
+	if outcome.port == "success" && len(p.Request.Response.Files) > 0 {
+		r.Data.Results[id] = result
+		r.scheduleHTTPRequest(poll.EventText, 0, nil)
+		r.PendingHTTP.Files = true
+		return nil
+	}
 	next, err := r.finishHTTP(id, p.On, result, outcome.port, outcome.err)
 	if err != nil {
 		r.fail(err)

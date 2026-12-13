@@ -83,7 +83,7 @@ func (r *run) message(p parameters, eventText string) (storedMessage, error) {
 			return message, err
 		}
 		text, ok := value.(string)
-		if !ok || text == "" {
+		if !ok || (text == "" && p.FileIDs == nil) {
 			return message, errors.New("send_message text must resolve to a non-empty string")
 		}
 		if p.SyntaxVersion == 2 {
@@ -95,7 +95,7 @@ func (r *run) message(p parameters, eventText string) (storedMessage, error) {
 			}
 		}
 		message.Text = text
-	} else {
+	} else if p.Media != nil {
 		value, err := r.resolve(p.Media, eventText)
 		if err != nil {
 			return message, err
@@ -104,10 +104,25 @@ func (r *run) message(p parameters, eventText string) (storedMessage, error) {
 		if !ok || media["kind"] == nil {
 			return message, errors.New("send_message media reference must resolve to a media object")
 		}
+		if r.Recipient.DialogID != "" {
+			id, _ := media["id"].(string)
+			p.FileIDs = []any{id}
+		}
 		message.Media, err = json.Marshal(media)
 		if err != nil {
 			return message, err
 		}
+	}
+
+	if p.FileIDs != nil {
+		ids, err := r.messageFileIDs(p.FileIDs, eventText)
+		if err != nil {
+			return message, err
+		}
+		message.FileIDs = ids
+	}
+	if len(message.FileIDs) == 0 && strings.TrimSpace(message.Text) == "" && (r.Recipient.DialogID != "" || p.Media == nil) {
+		return message, errors.New("send_message requires text or files")
 	}
 
 	if len(p.Buttons) != 0 {
