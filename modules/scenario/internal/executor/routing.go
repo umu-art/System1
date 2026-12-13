@@ -13,7 +13,7 @@ import (
 )
 
 func routeMessage(ctx context.Context, tx pgx.Tx, message dialogsapi.MessageDto, serviceID, eventID string) (*run, error) {
-	event := runEvent{EventId: eventID, Text: message.Text}
+	event := runEvent{EventId: eventID, Text: message.Text, FileIDs: message.FileIds}
 	recipient := participant{DialogID: message.DialogId, ClientID: message.ClientId}
 	runID, key, err := selectWait(ctx, tx, "", serviceID, recipient, event)
 	var current *run
@@ -67,13 +67,13 @@ func selectWait(ctx context.Context, tx pgx.Tx, runID, serviceID string, recipie
 		WHERE r.status IN ('waiting_message', 'waiting_payment') AND
 			(r.id = NULLIF($1, '')::uuid OR
 			 (r.service_id = NULLIF($2, '')::uuid AND r.dialog_id = NULLIF($3, '')::uuid AND r.client_id = NULLIF($4, '')::uuid))
-		  AND (($5::text <> '' AND (b.block ->> 'type' = 'wait_message'
-		       OR (b.block ->> 'type' = 'command' AND b.block -> 'metadata' ->> 'command' = $5)))
+		  AND ((($5::text <> '' OR $7) AND b.block ->> 'type' = 'wait_message')
+		       OR ($5 <> '' AND b.block ->> 'type' = 'command' AND b.block -> 'metadata' ->> 'command' = $5)
 		       OR ($6::text <> '' AND wait.value ->> 'paymentId' = $6))
 		ORDER BY (b.block ->> 'type' = 'command') DESC,
 			COALESCE((b.block -> 'metadata' ->> 'priority')::numeric, 0) DESC,
 			(wait.value ->> 'opened')::timestamptz DESC, r.id, wait.key
-		LIMIT 1 FOR UPDATE OF r`, runID, serviceID, recipient.DialogID, recipient.ClientID, event.Text, event.PaymentId).Scan(&id, &key)
+		LIMIT 1 FOR UPDATE OF r`, runID, serviceID, recipient.DialogID, recipient.ClientID, event.Text, event.PaymentId, len(event.FileIDs) > 0).Scan(&id, &key)
 	return id, key, err
 }
 

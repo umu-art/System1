@@ -27,14 +27,14 @@ func TestCatalogExamples(t *testing.T) {
 	}
 	examples := map[string][]string{
 		"poll_http":       {`{"request":{"url":"https://example.org/api/jobs/{id}","path_params":{"id":{"$cel":"steps.submit.result.body.id"}},"headers":{"Authorization":{"$secret":"job_api_key","prefix":"Bearer "}},"response":{"type":"json"}},"success_when":"response.body.done == true","on":{"success":"done"}}`},
-		"http":            {`{"method":"GET","url":"https://example.org","query":{"search":{"$cel":"input.text"}},"response":{"type":"json"},"on":{"success":"done"}}`},
+		"http":            {`{"method":"GET","url":"https://example.org","response":{"type":"file","kind":"video","name":"clip.mp4"}}`, `{"method":"GET","url":"https://example.org","query":{"search":{"$cel":"input.text"}},"response":{"type":"json"},"on":{"success":"done"}}`},
 		"set":             {`{"assign":[{"var":"state.count","op":"increment","value":1}]}`},
 		"handoff_support": {`{"onError":"fallback"}`},
 		"component":       {`{"definition":{"name":"ask","version":1,"description":"Ask","entry":"reply","ports":["done"],"blocks":[{"id":"reply","type":"wait_message","metadata":{"next":"@done"}}]},"on":{}}`},
 		"command":         {`{"command":"/video","scope":"entry","next":"VIDEO.greeting"}`},
 		"wait_message":    {`{"priority":0,"resetAfterReceive":true,"next":"VIDEO.check"}`, `{"scope":"entry","saveAs":"request","next":"SUPPORT.reply"}`},
 		"wait_payment":    {`{"paymentId":{"ref":"VIDEO.invoice.result.paymentId"},"onSucceeded":"VIDEO.credit","onCanceled":"VIDEO.payment_issue"}`},
-		"send_message":    {`{"text":{"ref":"event.text"}}`, `{"text":"Оплатить видеопоздравление","buttons":[{"text":"Оплатить","url":{"ref":"VIDEO.invoice.result.paymentUrl"}}],"next":"VIDEO.paid"}`},
+		"send_message":    {`{"fileIds":{"ref":"ask.result.fileIds"}}`, `{"text":"Видео","fileIds":[{"ref":"download.result.body.id"},"00000000-0000-0000-0000-000000000001"]}`, `{"text":{"ref":"event.text"}}`, `{"text":"Оплатить видеопоздравление","buttons":[{"text":"Оплатить","url":{"ref":"VIDEO.invoice.result.paymentUrl"}}],"next":"VIDEO.paid"}`},
 		"set_value":       {`{"ref":"input.savedAudio","value":{"ref":"VIDEO.voice.result"},"next":"VIDEO.clip"}`},
 		"add_value":       {`{"ref":"state.generations_allowed","value":1,"next":"VIDEO.voice"}`},
 		"condition":       {`{"cases":[{"ref":"VIDEO.greeting.result.text","transform":"length","predicate":"lt","value":30,"next":"VIDEO.ask_again"}],"default":"VIDEO.invoice"}`},
@@ -83,6 +83,8 @@ func TestRejectsInvalidMetadata(t *testing.T) {
 		{`null`, 422, "invalid JSON"},
 		{`"{"`, 422, "invalid JSON"},
 		{`"{} {}"`, 422, "invalid JSON"},
+		{`"{\"fileIds\":[\"bad\"]}"`, 422, "fileIds"},
+		{`"{\"fileIds\":[]}"`, 422, "fileIds"},
 		{`"{\"text\":100}"`, 422, "text"},
 		{`"{\"unknown\":true}"`, 422, "metadata"},
 	} {

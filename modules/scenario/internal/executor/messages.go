@@ -251,8 +251,10 @@ func (m *Messaging) sendReply(ctx context.Context) (bool, error) {
 		var runID uuid.UUID
 		var sequence int
 		var removed bool
+		var serviceID string
 		err := tx.QueryRow(ctx, `
-			SELECT o.run_id, o.sequence, r.dialog_id::text, o.text, s.removed
+			SELECT o.run_id, o.sequence, r.dialog_id::text, o.text, s.removed, r.service_id::text,
+			       r.state -> 'messages' -> (o.sequence - 1) -> 'fileIds'
 			FROM workflow.outbound_messages o
 			JOIN workflow.runs r ON r.id = o.run_id
 			JOIN owners.services s ON s.id = r.service_id
@@ -261,7 +263,7 @@ func (m *Messaging) sendReply(ctx context.Context) (bool, error) {
 				WHERE earlier.run_id = o.run_id AND earlier.sequence < o.sequence
 			)
 			ORDER BY o.next_attempt, o.run_id, o.sequence
-			LIMIT 1 FOR NO KEY UPDATE OF r, o SKIP LOCKED`).Scan(&runID, &sequence, &reply.DialogId, &reply.Text, &removed)
+			LIMIT 1 FOR NO KEY UPDATE OF r, o SKIP LOCKED`).Scan(&runID, &sequence, &reply.DialogId, &reply.Text, &removed, &serviceID, &reply.FileIds)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -271,9 +273,25 @@ func (m *Messaging) sendReply(ctx context.Context) (bool, error) {
 		sent = true
 		reply.Direction = dialogsapi.MESSAGEDIRECTION_OUTBOUND
 
+		allowed := true
+		if !removed && len(reply.FileIds) != 0 {
+			err = tx.QueryRow(ctx, `SELECT NOT EXISTS (
+				SELECT FROM unnest($1::uuid[]) AS requested(id)
+				WHERE NOT EXISTS (
+					SELECT FROM files.files f WHERE f.id = requested.id AND NOT f.removed
+					  AND f.service_id = $2 AND (f.dialog_id IS NULL OR f.dialog_id = $3)
+				)
+			)`, reply.FileIds, serviceID, reply.DialogId).Scan(&allowed)
+			if err != nil {
+				return err
+			}
+		}
+
 		dialogsStatus := "rejected"
 		if removed {
 			slog.Warn("workflow reply discarded for a removed service", "run_id", runID, "sequence", sequence)
+		} else if !allowed {
+			slog.Warn("workflow reply discarded for an inaccessible file", "run_id", runID, "sequence", sequence)
 		} else {
 			status, err := m.dialogs.request(ctx, http.MethodPost, "/api/dialogs/message", reply, http.StatusCreated, nil)
 			switch {

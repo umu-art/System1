@@ -34,6 +34,7 @@ type participant struct {
 
 // Stored in workflow.runs.state for replay detection across engine versions.
 type runEvent struct {
+	FileIDs       []string                     `json:"fileIds,omitempty"`
 	EventId       string                       `json:"eventId"`
 	Text          string                       `json:"text,omitempty"`
 	PaymentId     string                       `json:"paymentId,omitempty"`
@@ -98,6 +99,7 @@ type parameters struct {
 	Ref               string
 	Text              any
 	Media             any
+	FileIDs           any
 	Value             any
 	PaymentID         any
 	Cases             []condition
@@ -125,6 +127,7 @@ func newRun(id, workflowID, entry string, snapshot graph) *run {
 }
 
 type storedMessage struct {
+	FileIDs       []string        `json:"fileIds,omitempty"`
 	BlockId       string          `json:"blockId"`
 	Text          string          `json:"text,omitempty"`
 	Media         json.RawMessage `json:"media,omitempty"`
@@ -246,15 +249,9 @@ func (r *run) execute(ctx context.Context, id, kind string, p parameters, eventT
 		r.Data.PaymentID = paymentID
 		r.Status = waitingPayment
 	case "send_message":
-		if r.Recipient.DialogID != "" && p.Text == nil {
-			return "", errors.New("Dialog messages require text")
-		}
 		message, err := r.message(p, eventText)
 		if err != nil {
 			return "", err
-		}
-		if r.Recipient.DialogID != "" && strings.TrimSpace(message.Text) == "" {
-			return "", errors.New("Dialog messages require text")
 		}
 		r.addMessage(message)
 	case "$enter", "$return":
@@ -315,11 +312,15 @@ func (r *run) acceptAt(ctx context.Context, key string, event runEvent) error {
 			r.BlockID = p.OnCanceled
 		}
 	} else {
-		if event.Text == "" || (current.Type == "command" && event.Text != p.Command) {
+		if (event.Text == "" && len(event.FileIDs) == 0) || (current.Type == "command" && event.Text != p.Command) {
 			return errors.New("Run is waiting for a different message")
 		}
 		if current.Type == "wait_message" {
-			r.Data.Results[id] = map[string]any{"text": event.Text}
+			files := make([]any, len(event.FileIDs))
+			for i, fileID := range event.FileIDs {
+				files[i] = fileID
+			}
+			r.Data.Results[id] = map[string]any{"text": event.Text, "fileIds": files}
 			if p.SaveAs != "" {
 				r.Variables.Input[p.SaveAs] = event.Text
 			}

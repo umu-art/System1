@@ -78,8 +78,8 @@ components:
 
           - type: wait_message
             description: >-
-              Принимает текстовое сообщение пользователя, включая строку команды от нажатой кнопки send_message (например, "/opt_a"), если эта команда не совпадает с внешней командой входа текущего запуска. Значение входа — строка.
-              Перед переходом в next блок всегда записывает эту строку в <id>.result.text.
+              Принимает сообщение пользователя, включая строку команды от нажатой кнопки send_message (например, "/opt_a"), если эта команда не совпадает с внешней командой входа текущего запуска. Вложения из диалога доступны в <id>.result.fileIds в исходном порядке. Без вложений это пустой массив, без текста result.text равен пустой строке.
+              Перед переходом в next блок записывает текст сообщения в <id>.result.text.
               Если задан saveAs, блок выполняет вторую запись той же строки в input.<saveAs>.
               Например, блок ask с saveAs: first_answer после ответа пишет одну и ту же строку в ask.result.text и input.first_answer. Обе ссылки действительны, в том числе после ожидания второго ответа. Имя ключа используется буквально, включая подчёркивания.
               Ожидание другого сообщения с иным saveAs или без него эту переменную не меняет.
@@ -92,7 +92,7 @@ components:
                 "properties": {
                   "scope": {
                     "default": "run",
-                    "description": "entry разрешает открыть запуск по тексту личного диалога при отсутствии подходящего ожидания. У сервиса один такой вход. Первое сообщение сразу удовлетворяет это ожидание и записывается так же, как при scope run. run принимает текст в уже открытом запуске.",
+                    "description": "entry разрешает открыть запуск по сообщению личного диалога при отсутствии подходящего ожидания. У сервиса один такой вход. Первое сообщение сразу удовлетворяет это ожидание и записывается так же, как при scope run. run принимает сообщение в уже открытом запуске.",
                     "$ref": "#/$defs/scope"
                   },
                   "priority": {
@@ -149,7 +149,7 @@ components:
 
           - type: send_message
             description: >-
-              Отправляет пользователю текст или медиа, при необходимости с кнопками. Ссылка в text доставляет всю строку, на которую указывает.
+              Отправляет текст, файлы с подписью или без неё либо один медиаобъект. Ссылка в text доставляет всю строку, на которую указывает.
               В syntaxVersion 2 выражения в {{ ... }} вычисляются стандартным CEL. Внутри выражения результат блока без отдельного имени читается как steps.<id>.result, например steps.request.result.body. Путь <id>.result используется в поле ref, у него другой синтаксис.
               Доступны стандартные расширения CEL: Strings (split, join, trim, lowerAscii, upperAscii, replace, substring), Lists (slice, sort, flatten, distinct), Math, Sets, Encoders, Bindings.
               Результат шаблона, отличный от строки, подставляется в виде JSON. В syntaxVersion 1 строка отправляется как задана.
@@ -161,7 +161,7 @@ components:
                 "properties": {
                   "syntaxVersion": {"type":"integer","enum":[1,2],"default":2, "description": "Version 2 evaluates {{ CEL }} in text."},
                   "text": {
-                    "description": "Текст сообщения или ссылка на строку. Передайте text либо media.",
+                    "description": "Текст сообщения или ссылка на строку. Можно добавить подпись к fileIds.",
                     "type": ["string", "object"],
                     "minLength": 1,
                     "properties": {
@@ -170,7 +170,17 @@ components:
                     "required": ["ref"],
                     "maxProperties": 1
                   },
-                  "media": {"$ref": "#/$defs/reference", "description": "Ссылка на медиаобъект, например результат генерации."},
+                  "fileIds": {
+                    "description": "Упорядоченный массив UUID или ссылок на UUID, например [{\"ref\":\"download.result.body.id\"}]. Можно сослаться на весь массив через {\"ref\":\"ask.result.fileIds\"}. Допустимы общие файлы своего сервиса и файлы текущего диалога.",
+                    "oneOf": [
+                      {"$ref": "#/$defs/reference"},
+                      {"type": "array", "minItems": 1, "items": {"oneOf": [
+                        {"type": "string", "format": "uuid"},
+                        {"$ref": "#/$defs/reference"}
+                      ]}}
+                    ]
+                  },
+                  "media": {"$ref": "#/$defs/reference", "description": "Ссылка на один объект с kind и id файла, например download.result.body. Используется отдельно от text и fileIds."},
                   "buttons": {
                     "type": "array",
                     "minItems": 1,
@@ -227,7 +237,7 @@ components:
                   "blockId": {"type": "string", "minLength": 1, "description": "Непустой ID целевого блока в этом воркфлоу. Регистр учитывается."}
                 },
                 "if": {
-                  "required": ["text"]
+                  "anyOf": [{"required": ["text"]}, {"required": ["fileIds"]}]
                 },
                 "then": {
                   "not": {
@@ -627,7 +637,8 @@ components:
           - type: http
             description: >-
               Выполняет один запрос к публичному HTTPS API. При ответе 2xx сохраняет result.status
-              и result.body. Пустой ответ JSON записывается как null. При ошибке result.error —
+              и result.body. При response.type=file сохраняет файл в текущем диалоге (до 20 МиБ),
+              в result.body записывает id, kind, mimeType, name и size. Пустой ответ JSON записывается как null. При ошибке result.error —
               строка с описанием, а result.status — отдельное поле с числовым HTTP-статусом
               или null, если ответ не получен. Выбирает переход on.success, on.error или on.timeout.
             schema: |-
@@ -733,12 +744,13 @@ components:
                     ],
                     "properties": {
                       "type": {
-                        "enum": [
-                          "json",
-                          "text"
-                        ]
-                      }
-                    }
+                        "enum": ["json", "text", "file"]
+                      },
+                      "kind": {"enum": ["photo", "video", "audio", "document"], "default": "document", "description": "Вид файла для канала."},
+                      "name": {"type": "string", "minLength": 1, "maxLength": 255, "description": "Имя файла с расширением."}
+                    },
+                    "if": {"properties": {"type": {"const": "file"}}},
+                    "else": {"not": {"anyOf": [{"required": ["kind"]}, {"required": ["name"]}]}}
                   },
                   "timeout_ms": {
                     "type": "integer",

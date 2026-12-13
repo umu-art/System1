@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"reflect"
 	"strings"
 	"time"
 
@@ -246,6 +247,9 @@ func (h *handler) AcceptWorkflowRunEvent(c echo.Context) error {
 	if body.PaymentId != "" || body.PaymentStatus != "" {
 		return echo.NewHTTPError(403, "Payment results require service authentication")
 	}
+	if body.FileIDs != nil {
+		return echo.NewHTTPError(400, "File attachments must come from s1-dialogs")
+	}
 	if body.Text == "" {
 		return echo.NewHTTPError(400, "Text is required")
 	}
@@ -303,7 +307,7 @@ func (h *handler) acceptEvent(c echo.Context, body runEvent, serviceID string) e
 			return echo.NewHTTPError(http.StatusConflict, "Dialog text must come from s1-dialogs")
 		}
 		if previous, exists := current.Data.Events[body.EventId]; exists {
-			if previous != body {
+			if !reflect.DeepEqual(previous, body) {
 				return echo.NewHTTPError(http.StatusConflict, "eventId is already used with different data")
 			}
 			return nil

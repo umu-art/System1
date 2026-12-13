@@ -36,7 +36,8 @@ type httpParameters struct {
 		Type  string
 		Value any
 	}
-	Response  struct{ Type string }
+	Response  struct{ Type, Kind, Name string }
+	uploadURL *url.URL
 	TimeoutMS int `json:"timeout_ms"`
 	On        map[string]string
 	OnError   string
@@ -132,6 +133,13 @@ var (
 )
 
 func (r *run) requestHTTP(ctx context.Context, params httpParameters, eventText string) (map[string]any, httpOutcome) {
+	if params.Response.Type == "file" {
+		target, err := r.fileUploadURL(params.Response.Kind, params.Response.Name)
+		if err != nil {
+			return emptyHTTPResult(), httpOutcome{port: "error", err: err}
+		}
+		params.uploadURL = target
+	}
 	req, err := makeHTTPRequest(ctx, params, r.ServiceID, func(source string) (any, error) {
 		return r.evaluate(source, eventText, nil)
 	})
@@ -156,6 +164,9 @@ func readHTTP(ctx context.Context, client *http.Client, req *http.Request, p htt
 	result["status"] = float64(res.StatusCode)
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return httpOutcome{port: "error", err: errors.New("HTTP response status " + strconv.Itoa(res.StatusCode)), retryable: transientHTTPStatus(res.StatusCode), retryAfter: retryAfter(res.Header.Get("Retry-After"), time.Now())}
+	}
+	if p.uploadURL != nil {
+		return uploadHTTPFile(ctx, p.uploadURL, res, result)
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, maxHTTPBody+1))
 	if err != nil {
