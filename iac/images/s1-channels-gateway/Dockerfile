@@ -1,4 +1,10 @@
 FROM alpine:3.21
+
+RUN apk add --no-cache ca-certificates
+COPY /iac/images/rus-certificates/russian_trusted_root_ca.crt /usr/local/share/ca-certificates/russian_trusted_root_ca.crt
+COPY /iac/images/rus-certificates/russian_trusted_sub_ca.crt /usr/local/share/ca-certificates/russian_trusted_sub_ca.crt
+RUN update-ca-certificates
+
 WORKDIR /application
 
 COPY /modules/platform/bin/s1-channels-gateway .
