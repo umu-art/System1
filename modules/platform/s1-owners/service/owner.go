@@ -65,7 +65,7 @@ func (s *Owner) Update(ctx context.Context, id uuid.UUID, firstName, lastName st
 	return ownerDto(sqlc.GetOwnerRow(row)), nil
 }
 
-// Delete в одной транзакции мягко удаляет владельца и все его сервисы.
+// Delete в одной транзакции мягко удаляет владельца и его сервисы.
 func (s *Owner) Delete(ctx context.Context, id uuid.UUID) error {
 	return s.tx(ctx, func(q sqlc.Querier) error {
 		n, err := q.RemoveOwner(ctx, id)

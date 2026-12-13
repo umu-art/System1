@@ -42,8 +42,8 @@ select exists(select 1
                 and not removed);
 
 -- name: CreateChannel :one
-insert into channels_gateway.channels (service_id, platform, token, external_bot_id, bot_username)
-values (@service_id, @platform, @token, @external_bot_id, @bot_username)
+insert into channels_gateway.channels (service_id, platform, token, secret, external_bot_id, bot_username)
+values (@service_id, @platform, @token, @secret, @external_bot_id, @bot_username)
 returning id,
     created,
     updated,
@@ -70,11 +70,24 @@ returning id,
     bot_username,
     status;
 
+-- name: GetChannelBot :one
+select platform, external_bot_id, token, secret
+from channels_gateway.channels
+where id = @id
+  and not removed;
+
 -- name: ListChannelDialogIDs :many
 select distinct dialog_id::uuid
 from channels_gateway.channel_bindings
 where channel_id = @channel_id
   and dialog_id is not null;
+
+-- name: ListRemovedServiceChannelIDs :many
+select c.id
+from channels_gateway.channels c
+         join owners.services s on s.id = c.service_id
+where s.removed
+  and not c.removed;
 
 -- name: RemoveChannel :execrows
 update channels_gateway.channels
@@ -84,12 +97,21 @@ set removed = true,
 where id = @id
   and not removed;
 
--- name: ListActiveChannels :many
-select id, service_id, token
-from channels_gateway.channels
-where status = 'active'
-  and not removed
-  and token is not null;
+-- name: GetWebhookChannel :one
+select c.platform, c.secret
+from channels_gateway.channels c
+         join owners.services s on s.id = c.service_id
+where c.id = @id
+  and not c.removed
+  and not s.removed;
+
+-- name: GetInboxChannel :one
+select c.service_id, c.platform, c.token
+from channels_gateway.channels c
+         join owners.services s on s.id = c.service_id
+where c.id = @id
+  and not c.removed
+  and not s.removed;
 
 -- name: DisableChannel :exec
 update channels_gateway.channels
@@ -99,8 +121,11 @@ where id = @id
   and token = @token
   and not removed;
 
--- name: TryLockPollers :one
-select pg_try_advisory_lock(@key::bigint);
-
--- name: Ping :exec
-select 1;
+-- name: GetOutboxChannel :one
+select c.service_id, c.platform, c.token
+from channels_gateway.channels c
+         join owners.services s on s.id = c.service_id
+where c.id = @id
+  and c.status = 'active'
+  and not c.removed
+  and not s.removed;

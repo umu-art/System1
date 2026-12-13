@@ -1,0 +1,86 @@
+package messenger
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"time"
+)
+
+type Adapter interface {
+	SecretFromHeader(h http.Header) string
+	Inspect(body []byte) (Inspection, error)
+
+	Parse(payload []byte) (Message, error)
+	DownloadURL(ctx context.Context, token, ref string) (string, error)
+
+	SendReply(ctx context.Context, token, chatID string, r Reply) (string, error)
+
+	GetBot(ctx context.Context, token string) (Bot, error)
+	SetWebhook(ctx context.Context, token, url, secret string) error
+	DeleteWebhook(ctx context.Context, token, url string) error
+}
+
+type Inspection struct {
+	Store          bool
+	ExternalChatID string
+	DedupKey       string
+}
+
+type Message struct {
+	ExternalChatID    string
+	ExternalUserID    string
+	DisplayName       string
+	Language          string
+	ExternalMessageID string
+	SentAt            time.Time
+	Text              string
+	Files             []File
+	DroppedFiles      int
+}
+
+type Kind string
+
+const (
+	KindPhoto    Kind = "photo"
+	KindVideo    Kind = "video"
+	KindAudio    Kind = "audio"
+	KindDocument Kind = "document"
+)
+
+type File struct {
+	Kind Kind
+	Ref  string
+	Name string
+}
+
+type Reply struct {
+	Text  string
+	Files []ReplyFile
+}
+
+type ReplyFile struct {
+	Kind Kind
+	Name string
+	Size int64
+	Open func(ctx context.Context) (io.ReadCloser, error)
+}
+
+type Bot struct {
+	ExternalID string
+	Username   string
+}
+
+var ErrMaybeSent = errors.New("request may have reached the platform")
+
+type Error struct {
+	Status     int
+	Message    string
+	RetryAfter time.Duration
+}
+
+func (e *Error) Error() string {
+	return fmt.Sprintf("%s: status %d", e.Message, e.Status)
+}

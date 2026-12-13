@@ -6,22 +6,25 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/caarlos0/env/v11"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/sync/errgroup"
 
+	gatewayapi "s1_channels_gateway_api/models"
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/logx"
 	"system1/platform/internal/mq"
 	"system1/platform/internal/pg"
 	"system1/platform/s1-channels-gateway/dialogs"
 	"system1/platform/s1-channels-gateway/files"
+	"system1/platform/s1-channels-gateway/messenger/max"
+	"system1/platform/s1-channels-gateway/messenger/telegram"
 	"system1/platform/s1-channels-gateway/owners"
 	"system1/platform/s1-channels-gateway/secret"
 	"system1/platform/s1-channels-gateway/service"
 	"system1/platform/s1-channels-gateway/store/sqlc"
-	"system1/platform/s1-channels-gateway/telegram"
+	"system1/platform/s1-channels-gateway/worker"
 )
 
 const serviceName = "s1-channels-gateway"
@@ -49,27 +52,48 @@ func run() error {
 	}
 	defer pool.Close()
 
-	tg := telegram.New(telegram.APIURL, log)
 	dc := dialogs.New(cfg.DialogsURL, log)
 	fc := files.New(cfg.FilesURL, log)
+	oc := owners.New(cfg.OwnersURL, log)
 	rabbit := mq.New(cfg.RabbitMQURL, log, mq.QueueOutbound)
 	q := sqlc.New(pool)
-	oc := owners.New(cfg.OwnersURL, log)
-	e := newServer(cfg, log, pool, tg, dc, oc, box)
-	out := service.NewOutbound(q, tg, dc, fc, rabbit, log, service.PollRetry)
-	remove := service.NewChannel(q, tg, dc, oc, box).Delete
-	pollers := service.NewPollers(q, tg, box, service.NewInbound(q, dc, tg, fc, log).Handle, out, oc, remove, lockConn(pool), log,
-		service.PollInterval, service.PollRetry, cfg.ChannelWorkers)
+	adapters := service.Adapters{
+		string(gatewayapi.CHANNELPLATFORM_TELEGRAM): telegram.New(telegram.APIURL, log),
+		string(gatewayapi.CHANNELPLATFORM_MAX):      max.New(max.APIURL, log),
+	}
+	inbox, err := worker.New(service.NewInboxStore(q), service.NewInbox(q, adapters, dc, fc, box, log), poolConfig("inbox", cfg.InboxWorkers), log)
+	if err != nil {
+		return err
+	}
+	outbox, err := worker.New(service.NewOutboxStore(q), service.NewOutbox(q, adapters, dc, fc, box, log), poolConfig("outbox", cfg.OutboxWorkers), log)
+	if err != nil {
+		return err
+	}
+	replies := service.NewReplies(q, dc, rabbit, outbox.Wake, log)
+	channels := service.NewChannel(q, adapters, dc, oc, box, cfg.PublicDomain)
+	e := newServer(cfg, log, pool, channels, service.NewWebhook(q, adapters, inbox.Wake, log))
 
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
 		return httpx.Serve(ctx, e, cfg.Port)
 	})
 	g.Go(func() error {
+		return inbox.Run(ctx)
+	})
+	g.Go(func() error {
 		return rabbit.Run(ctx)
 	})
 	g.Go(func() error {
-		return pollers.Run(ctx)
+		return outbox.Run(ctx)
+	})
+	g.Go(func() error {
+		return replies.Run(ctx)
+	})
+	g.Go(func() error {
+		return service.Clean(ctx, q, log)
+	})
+	g.Go(func() error {
+		return channels.Sweep(ctx, log)
 	})
 	log.Info("service started", "server.port", cfg.Port)
 
@@ -80,14 +104,14 @@ func run() error {
 	return nil
 }
 
-// lockConn забирает соединение из пула насовсем, чтобы блокировка ведущего не уходила вместе с ним другим запросам.
-func lockConn(pool *pgxpool.Pool) service.Connect {
-	return func(ctx context.Context) (sqlc.Querier, func(), error) {
-		c, err := pool.Acquire(ctx)
-		if err != nil {
-			return nil, nil, fmt.Errorf("acquire connection: %w", err)
-		}
-		conn := c.Hijack()
-		return sqlc.New(conn), func() { _ = conn.Close(context.Background()) }, nil
+func poolConfig(name string, workers int) worker.Config {
+	return worker.Config{
+		Name:      name,
+		Workers:   workers,
+		Lease:     30 * time.Second,
+		Heartbeat: 10 * time.Second,
+		Timeout:   5 * time.Minute,
+		Idle:      5 * time.Second,
+		Backoff:   worker.Backoff{First: time.Second, Max: time.Minute, For: 5 * time.Minute},
 	}
 }
