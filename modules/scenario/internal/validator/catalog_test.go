@@ -68,6 +68,33 @@ func TestCatalogExamples(t *testing.T) {
 	}
 }
 
+func TestHTTPRequestFileBodies(t *testing.T) {
+	catalog, err := LoadCatalog(filepath.Join("..", "..", "..", "..", "api", "src", "workflow-blocks.schema.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const raw = `"body":{"type":"file","value":{"$cel":"steps.ask.result.fileIds[0]"}}`
+	for _, tc := range []struct {
+		method, fields string
+		valid          bool
+	}{
+		{"POST", raw, true},
+		{"GET", raw, false},
+		{"PUT", raw + `,"headers":{"content-type":"text/plain"}`, false},
+		{"POST", `"body":{"type":"file","value":"invalid"}`, false},
+		{"POST", `"body":{"type":"multipart","value":{"fields":{"prompt":{"$cel":"steps.ask.result.text"}},"files":{"image[]":{"$cel":"steps.ask.result.fileIds"}}}}`, true},
+		{"PATCH", `"body":{"type":"multipart","value":{"files":{"file":{"$cel":"bad."}}}}`, false},
+		{"POST", `"body":{"type":"multipart","value":{"files":{}}}`, false},
+		{"POST", `"body":{"type":"multipart","value":{"files":{"bad\\nname":{"$cel":"input.file"}}}}`, false},
+	} {
+		meta := `{"method":"` + tc.method + `","url":"https://example.org","response":{"type":"json"},` + tc.fields + `}`
+		err := catalog.validate(models.WorkflowBlockDto{Id: "job", Type: "http", Metadata: meta})
+		if (err == nil) != tc.valid {
+			t.Errorf("%s: %v", meta, err)
+		}
+	}
+}
+
 func TestResponseFileRules(t *testing.T) {
 	catalog, err := LoadCatalog(filepath.Join("..", "..", "..", "..", "api", "src", "workflow-blocks.schema.yaml"))
 	if err != nil {

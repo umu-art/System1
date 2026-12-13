@@ -11,8 +11,8 @@ import (
 )
 
 const (
-	filesPending     = "files_pending"
-	maxResponseFiles = 10
+	filesPending = "files_pending"
+	maxHTTPFiles = 10
 )
 
 type httpFileSource struct {
@@ -71,7 +71,7 @@ func (r *run) downloadHTTPFiles(ctx context.Context, p httpParameters, text stri
 		if !ok {
 			items = []any{value}
 		}
-		if len(jobs)+len(items) > maxResponseFiles {
+		if len(jobs)+len(items) > maxHTTPFiles {
 			return nil, errors.New("HTTP response contains more than 10 files")
 		}
 		for _, item := range items {

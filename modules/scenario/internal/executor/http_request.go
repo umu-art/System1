@@ -40,6 +40,7 @@ type httpParameters struct {
 		Type, Kind, Name string
 		Files            []httpFileSource
 	}
+	fileBody  *httpFileBody
 	uploadURL *url.URL
 	TimeoutMS int `json:"timeout_ms"`
 	On        map[string]string
@@ -149,9 +150,19 @@ func (r *run) requestHTTP(ctx context.Context, params httpParameters, eventText 
 			params.uploadURL = target
 		}
 	}
-	req, err := makeHTTPRequest(ctx, params, r.ServiceID, func(source string) (any, error) {
-		return r.evaluate(source, eventText, nil)
-	})
+	eval := func(source string) (any, error) { return r.evaluate(source, eventText, nil) }
+	if params.Body != nil && (params.Body.Type == "file" || params.Body.Type == "multipart") {
+		value, err := expressions.BindJSON(params.Body.Value, eval)
+		if err != nil {
+			return emptyHTTPResult(), httpOutcome{port: "error", err: errors.New("Could not evaluate HTTP file body")}
+		}
+		params.fileBody, err = r.prepareFileBody(ctx, params, value)
+		if err != nil {
+			return emptyHTTPResult(), httpOutcome{port: "error", err: err}
+		}
+		params.Body = nil
+	}
+	req, err := makeHTTPRequest(ctx, params, r.ServiceID, eval)
 	if err != nil {
 		return emptyHTTPResult(), httpOutcome{port: "error", err: err}
 	}
@@ -163,6 +174,14 @@ func emptyHTTPResult() map[string]any {
 }
 
 func readHTTP(ctx context.Context, client *http.Client, req *http.Request, p httpParameters, result map[string]any) httpOutcome {
+	if p.fileBody != nil {
+		if err := p.fileBody.open(ctx, req); err != nil {
+			if ctx.Err() != nil {
+				return httpIOError(ctx, ctx.Err(), "Could not read request file")
+			}
+			return httpOutcome{port: "error", err: err}
+		}
+	}
 	res, err := client.Do(req)
 	if err != nil {
 		// The client error can include the full URL, including private query values.

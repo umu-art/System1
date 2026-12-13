@@ -54,13 +54,21 @@ var filesHTTPClient = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
-func (r *run) fileUploadURL(kind, name string) (*url.URL, error) {
+func (r *run) filesURL(endpoint string) (*url.URL, error) {
 	if r.ServiceID == "" || r.Recipient.DialogID == "" {
-		return nil, errors.New("HTTP file response requires a dialog")
+		return nil, errors.New("HTTP file transfer requires a dialog")
 	}
 	u, err := url.Parse(os.Getenv("FILES_URL"))
 	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return nil, errors.New("FILES_URL must be an HTTP(S) base URL")
+	}
+	return u.JoinPath("api/files/file", endpoint), nil
+}
+
+func (r *run) fileUploadURL(kind, name string) (*url.URL, error) {
+	u, err := r.filesURL("upload")
+	if err != nil {
+		return nil, err
 	}
 	if kind == "" {
 		kind = "document"
@@ -69,7 +77,6 @@ func (r *run) fileUploadURL(kind, name string) (*url.URL, error) {
 	if name != "" {
 		q.Set("name", name)
 	}
-	u = u.JoinPath("api/files/file/upload")
 	u.RawQuery = q.Encode()
 	return u, nil
 }

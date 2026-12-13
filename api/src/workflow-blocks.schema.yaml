@@ -636,7 +636,7 @@ components:
 
           - type: http
             description: >-
-              Выполняет один запрос к публичному HTTPS API. При ответе 2xx сохраняет result.status
+              Выполняет один запрос к публичному HTTPS API. Для передачи файлов используйте body.type=file или multipart с идентификаторами из steps.ask.result.fileIds. При ответе 2xx сохраняет result.status
               и result.body. При response.type=json и заданном response.files автоматически скачивает выбранные вложения и записывает их ID в result.fileIds. При response.type=file сохраняет файл в текущем диалоге (до 20 МиБ),
               в result.body записывает id, kind, mimeType, name и size. Пустой ответ JSON записывается как null. При ошибке result.error —
               строка с описанием, а result.status — отдельное поле с числовым HTTP-статусом
@@ -729,12 +729,23 @@ components:
                     ],
                     "properties": {
                       "type": {
-                        "const": "json"
+                        "enum": ["json", "file", "multipart"],
+                        "description": "Для file отправляется содержимое одного файла, для multipart — форма с файлами и текстовыми полями. Только POST, PUT, PATCH с диалогом. Content-Type движок устанавливает сам."
                       },
                       "value": {
-                        "description": "Значение JSON. Свойства вида {\"$cel\":\"input.message\"} подставляются из контекста."
+                        "description": "JSON, UUID файла или объект формы. Значения вида {\"$cel\":\"steps.ask.result.fileIds[0]\"} вычисляются из контекста."
                       }
-                    }
+                    },
+                    "allOf": [
+                      {
+                        "if": {"properties": {"type": {"const": "file"}}},
+                        "then": {"properties": {"value": {"$ref": "#/$defs/fileId"}}}
+                      },
+                      {
+                        "if": {"properties": {"type": {"const": "multipart"}}},
+                        "then": {"properties": {"value": {"$ref": "#/$defs/multipart"}}}
+                      }
+                    ]
                   },
                   "response": {
                     "type": "object",
@@ -838,7 +849,47 @@ components:
                     "description": "Повторяет временные сетевые ошибки, таймауты и HTTP 408, 429, 500, 502, 503, 504. Для POST и PATCH требуется allow_non_idempotent."
                   }
                 },
+                "if": {
+                  "required": ["body"],
+                  "properties": {"body": {"properties": {"type": {"enum": ["file", "multipart"]}}}}
+                },
+                "then": {
+                  "properties": {
+                    "method": {"enum": ["POST", "PUT", "PATCH"]},
+                    "headers": {"propertyNames": {"not": {"pattern": "^[Cc][Oo][Nn][Tt][Ee][Nn][Tt]-[Tt][Yy][Pp][Ee]$"}}}
+                  }
+                },
                 "$defs": {
+                  "fileId": {
+                    "oneOf": [
+                      {"type": "string", "format": "uuid"},
+                      {"$ref": "#/$defs/binding"}
+                    ]
+                  },
+                  "multipart": {
+                    "type": "object", "required": ["files"], "additionalProperties": false,
+                    "properties": {
+                      "fields": {
+                        "type": "object", "maxProperties": 64,
+                        "propertyNames": {"$ref": "#/$defs/formName"},
+                        "additionalProperties": {"oneOf": [
+                          {"type": ["string", "number", "boolean"]},
+                          {"$ref": "#/$defs/binding"}
+                        ]},
+                        "description": "Обычные поля формы, например model и prompt."
+                      },
+                      "files": {
+                        "type": "object", "minProperties": 1, "maxProperties": 10,
+                        "propertyNames": {"$ref": "#/$defs/formName"},
+                        "additionalProperties": {"oneOf": [
+                          {"$ref": "#/$defs/fileId"},
+                          {"type": "array", "minItems": 1, "maxItems": 10, "items": {"$ref": "#/$defs/fileId"}}
+                        ]},
+                        "description": "Имя поля и UUID или массив UUID. При нескольких файлах поле повторяется в порядке массива. Всего до 10 файлов и 20 МиБ."
+                      }
+                    }
+                  },
+                  "formName": {"type": "string", "pattern": "^[A-Za-z0-9_.\\[\\]-]{1,128}$"},
                   "secret_header": {
                     "type": "object",
                     "additionalProperties": false,
