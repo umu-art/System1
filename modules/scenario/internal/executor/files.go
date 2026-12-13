@@ -106,25 +106,35 @@ func uploadHTTPFile(ctx context.Context, target *url.URL, res *http.Response, re
 		return fail(errors.New("Invalid file upload URL"))
 	}
 	req.Header.Set("Content-Type", "application/octet-stream")
-	reply, err := filesHTTPClient.Do(req)
+	file, err := saveHTTPFile(req, q.Get("serviceId"), q.Get("dialogId"), filesapi.FileKind(q.Get("kind")), res.ContentLength)
 	if err != nil {
-		// После начала загрузки нельзя безопасно повторить создание файла.
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return httpOutcome{port: "timeout", err: errors.New("File upload timed out")}
 		}
-		return fail(errors.New("File upload failed"))
-	}
-	defer reply.Body.Close()
-	if reply.StatusCode != http.StatusCreated {
-		return fail(fmt.Errorf("File upload returned HTTP %d", reply.StatusCode))
-	}
-	var file filesapi.FileDto
-	if err := json.NewDecoder(io.LimitReader(reply.Body, 16<<10)).Decode(&file); err != nil ||
-		file.ServiceId != q.Get("serviceId") || file.DialogId != q.Get("dialogId") ||
-		file.Size <= 0 || file.Size > maxHTTPFile || (res.ContentLength > 0 && file.Size != res.ContentLength) ||
-		file.Kind != filesapi.FileKind(q.Get("kind")) || uuid.Validate(file.Id) != nil || file.Id == uuid.Nil.String() {
-		return fail(errors.New("Invalid file upload response"))
+		return fail(err)
 	}
 	result["body"] = map[string]any{"id": file.Id, "name": file.Name, "kind": string(file.Kind), "mimeType": file.MimeType, "size": float64(file.Size)}
 	return httpOutcome{port: "success"}
+}
+
+// После начала загрузки нельзя безопасно повторить создание файла.
+func saveHTTPFile(req *http.Request, serviceID, dialogID string, kind filesapi.FileKind, expectedSize int64) (filesapi.FileDto, error) {
+	var file filesapi.FileDto
+	reply, err := filesHTTPClient.Do(req)
+	if err != nil {
+		return file, errors.New("File upload failed")
+	}
+	defer reply.Body.Close()
+	if reply.StatusCode != http.StatusCreated {
+		return file, fmt.Errorf("File upload returned HTTP %d", reply.StatusCode)
+	}
+	if err := json.NewDecoder(io.LimitReader(reply.Body, 16<<10)).Decode(&file); err != nil ||
+		file.ServiceId != serviceID || file.DialogId != dialogID || file.Kind != kind ||
+		file.Size <= 0 || expectedSize > 0 && file.Size != expectedSize || uuid.Validate(file.Id) != nil || file.Id == uuid.Nil.String() {
+		return file, errors.New("Invalid file upload response")
+	}
+	if file.Size > maxHTTPFile {
+		return file, errors.New("HTTP file exceeds 20 MiB")
+	}
+	return file, nil
 }

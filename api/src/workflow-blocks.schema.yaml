@@ -78,7 +78,7 @@ components:
 
           - type: wait_message
             description: >-
-              Принимает сообщение пользователя, включая строку команды от нажатой кнопки send_message (например, "/opt_a"), если эта команда не совпадает с внешней командой входа текущего запуска. Вложения из диалога доступны в <id>.result.fileIds в исходном порядке. Без вложений это пустой массив, без текста result.text равен пустой строке.
+              Принимает сообщение пользователя, включая строку команды от нажатой кнопки send_message (например, "/opt_a"), если эта команда не совпадает с внешней командой входа текущего запуска. Вложения из диалога и общие файлы своего сервиса доступны в <id>.result.fileIds и <id>.result.files в исходном порядке. Каждый объект files содержит id, kind, mimeType, name и size в байтах. Без вложений это пустой массив, без текста result.text равен пустой строке.
               Перед переходом в next блок записывает текст сообщения в <id>.result.text.
               Если задан saveAs, блок выполняет вторую запись той же строки в input.<saveAs>.
               Например, блок ask с saveAs: first_answer после ответа пишет одну и ту же строку в ask.result.text и input.first_answer. Обе ссылки действительны, в том числе после ожидания второго ответа. Имя ключа используется буквально, включая подчёркивания.
@@ -637,8 +637,8 @@ components:
           - type: http
             description: >-
               Выполняет один запрос к публичному HTTPS API. Для передачи файлов используйте body.type=file или multipart с идентификаторами из steps.ask.result.fileIds. При ответе 2xx сохраняет result.status
-              и result.body. При response.type=json и заданном response.files автоматически скачивает выбранные вложения и записывает их ID в result.fileIds. При response.type=file сохраняет файл в текущем диалоге (до 20 МиБ),
-              в result.body записывает id, kind, mimeType, name и size. Пустой ответ JSON записывается как null. При ошибке result.error —
+              и result.body. При response.type=json и заданном response.files передаёт ссылки на выбранные вложения в s1-files для импорта и записывает их ID в result.fileIds. При response.type=file сохраняет файл в текущем диалоге (до 20 МиБ),
+              в result.body записывает id, kind, mimeType, name и size. Пустой ответ JSON записывается как null. При ответах 4xx/5xx result.body может содержать JSON или текст ошибки до 64 КиБ. При ошибке result.error —
               строка с описанием, а result.status — отдельное поле с числовым HTTP-статусом
               или null, если ответ не получен. Выбирает переход on.success, on.error или on.timeout.
             schema: |-
@@ -646,7 +646,7 @@ components:
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
                 "additionalProperties": false,
-                "x-s1-copilot-secret-bindings": ["headers"],
+                "x-s1-copilot-secret-bindings": ["headers", "query"],
                 "x-s1-copilot-form-bindings": {
                   "model": [
                     ["body", "value", "model"],
@@ -694,10 +694,11 @@ components:
                         },
                         {
                           "$ref": "#/$defs/binding"
-                        }
+                        },
+                        {"$ref": "#/$defs/secret_header"}
                       ]
                     },
-                    "description": "Параметры URL. Поддерживает вычисляемые значения."
+                    "description": "Параметры URL. Поддерживаются $cel и $secret. Значения query видны получателю и могут попасть в журналы URL."
                   },
                   "headers": {
                     "type": "object",
@@ -729,17 +730,21 @@ components:
                     ],
                     "properties": {
                       "type": {
-                        "enum": ["json", "file", "multipart"],
-                        "description": "Для file отправляется содержимое одного файла, для multipart — форма с файлами и текстовыми полями. Только POST, PUT, PATCH с диалогом. Content-Type движок устанавливает сам."
+                        "enum": ["json", "form", "file", "multipart"],
+                        "description": "json — JSON, form — application/x-www-form-urlencoded. Для file отправляется один файл, для multipart — форма с файлами. Файловые режимы требуют диалога и POST, PUT или PATCH. Для form, file и multipart Content-Type задаётся автоматически."
                       },
                       "value": {
-                        "description": "JSON, UUID файла или объект формы. Значения вида {\"$cel\":\"steps.ask.result.fileIds[0]\"} вычисляются из контекста."
+                        "description": "JSON, UUID файла или объект формы. В JSON, form и fields формы multipart можно указать {\"$secret\":\"api_key\"} вместо значения. Значения вида {\"$cel\":\"steps.ask.result.fileIds[0]\"} вычисляются из контекста."
                       }
                     },
                     "allOf": [
                       {
                         "if": {"properties": {"type": {"const": "file"}}},
                         "then": {"properties": {"value": {"$ref": "#/$defs/fileId"}}}
+                      },
+                      {
+                        "if": {"properties": {"type": {"const": "form"}}},
+                        "then": {"properties": {"value": {"$ref": "#/$defs/formFields", "minProperties": 1}}}
                       },
                       {
                         "if": {"properties": {"type": {"const": "multipart"}}},
@@ -855,8 +860,15 @@ components:
                 },
                 "then": {
                   "properties": {
-                    "method": {"enum": ["POST", "PUT", "PATCH"]},
-                    "headers": {"propertyNames": {"not": {"pattern": "^[Cc][Oo][Nn][Tt][Ee][Nn][Tt]-[Tt][Yy][Pp][Ee]$"}}}
+                    "method": {"enum": ["POST", "PUT", "PATCH"]}
+                  }
+                },
+                "dependentSchemas": {
+                  "body": {
+                    "if": {"properties": {"body": {"properties": {"type": {"enum": ["form", "file", "multipart"]}}}}},
+                    "then": {"properties": {
+                      "headers": {"propertyNames": {"not": {"pattern": "^[Cc][Oo][Nn][Tt][Ee][Nn][Tt]-[Tt][Yy][Pp][Ee]$"}}}
+                    }}
                   }
                 },
                 "$defs": {
@@ -866,16 +878,20 @@ components:
                       {"$ref": "#/$defs/binding"}
                     ]
                   },
+                  "formFields": {
+                    "type": "object", "maxProperties": 64,
+                    "propertyNames": {"$ref": "#/$defs/formName"},
+                    "additionalProperties": {"oneOf": [
+                      {"type": ["string", "number", "boolean"]},
+                      {"$ref": "#/$defs/binding"},
+                      {"$ref": "#/$defs/secret_header"}
+                    ]}
+                  },
                   "multipart": {
                     "type": "object", "required": ["files"], "additionalProperties": false,
                     "properties": {
                       "fields": {
-                        "type": "object", "maxProperties": 64,
-                        "propertyNames": {"$ref": "#/$defs/formName"},
-                        "additionalProperties": {"oneOf": [
-                          {"type": ["string", "number", "boolean"]},
-                          {"$ref": "#/$defs/binding"}
-                        ]},
+                        "$ref": "#/$defs/formFields",
                         "description": "Обычные поля формы, например model и prompt."
                       },
                       "files": {
@@ -942,12 +958,12 @@ components:
             description: >-
               Ожидает результата внешнего задания. Выполняет GET после входа и повторяет его
               с заданным интервалом до выполнения условия CEL, ошибки задания или дедлайна.
-              Сохраняет результат последней проверки и число проверок в result.checks. При наличии request.response.files скачивает вложения только после выполнения success_when и записывает их ID в result.fileIds.
+              Сохраняет результат последней проверки и число проверок в result.checks. При наличии request.response.files передаёт ссылки в s1-files только после выполнения success_when и записывает их ID в result.fileIds.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
-                "x-s1-copilot-secret-bindings": ["request.headers"],
+                "x-s1-copilot-secret-bindings": ["request.headers", "request.query"],
                 "additionalProperties": false,
                 "required": [
                   "request",
@@ -986,10 +1002,11 @@ components:
                             },
                             {
                               "$ref": "#/$defs/binding"
-                            }
+                            },
+                            {"$ref": "#/$defs/secret_header"}
                           ]
                         },
-                        "description": "Параметры URL. Поддерживает вычисляемые значения."
+                        "description": "Параметры URL. Поддерживаются $cel и $secret. Значения query видны получателю и могут попасть в журналы URL."
                       },
                       "headers": {
                         "type": "object",

@@ -2,6 +2,7 @@ package executor
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"sync/atomic"
+	"system1/scenario/internal/workflowhttp"
 	"testing"
 
 	"github.com/google/uuid"
@@ -86,7 +88,7 @@ func TestHTTPRequestFiles(t *testing.T) {
 				return
 			}
 			parts := req.MultipartForm.File["image[]"]
-			if len(parts) != 2 || req.FormValue("prompt") != "Привет" || req.FormValue("n") != "2" {
+			if len(parts) != 2 || req.FormValue("prompt") != "Привет" || req.FormValue("n") != "2" || req.FormValue("api_key") != "private-key" {
 				t.Error("wrong form fields")
 				return
 			}
@@ -114,6 +116,13 @@ func TestHTTPRequestFiles(t *testing.T) {
 	}))
 	defer provider.Close()
 	setHTTPTestClient(t, provider.Client())
+	t.Setenv(httpCredentialEncryptionKey, base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)))
+	box, err := workflowhttp.CredentialBox(httpCredentialEncryptionKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer exec("DELETE FROM workflow.http_credentials WHERE service_id=$1", service)
+	exec("INSERT INTO workflow.http_credentials(service_id,owner_id,origin,name,secret) VALUES ($1,$2,$3,'ai_key',$4)", service, owner, provider.URL, box.Seal(nil, nil, []byte("private-key"), credentialScope(service, owner, provider.URL, "ai_key")))
 	r := newRun("run", "", "job", graph{})
 	r.ServiceID = service
 	r.Recipient.DialogID = dialog
@@ -130,7 +139,7 @@ func TestHTTPRequestFiles(t *testing.T) {
 		}
 	}
 	run("/raw", `{"type":"file","value":{"$cel":"steps.ask.result.fileIds[0]"}}`, "done")
-	run("/form", `{"type":"multipart","value":{"fields":{"prompt":{"$cel":"steps.ask.result.text"},"n":2},"files":{"image[]":{"$cel":"steps.ask.result.fileIds"}}}}`, "done")
+	run("/form", `{"type":"multipart","value":{"fields":{"prompt":{"$cel":"steps.ask.result.text"},"n":2,"api_key":{"$secret":"ai_key"}},"files":{"image[]":{"$cel":"steps.ask.result.fileIds"}}}}`, "done")
 	for _, bad := range []string{private, foreign, removed, large, uuid.NewString(), "invalid"} {
 		run("/form", fmt.Sprintf(`{"type":"multipart","value":{"files":{"image":[%q,%q]}}}`, photo, bad), "failed")
 	}

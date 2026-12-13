@@ -26,7 +26,7 @@ func TestCatalogExamples(t *testing.T) {
 		t.Fatal(err)
 	}
 	examples := map[string][]string{
-		"poll_http":       {`{"request":{"url":"https://example.org/api/jobs/{id}","path_params":{"id":{"$cel":"steps.submit.result.body.id"}},"headers":{"Authorization":{"$secret":"job_api_key","prefix":"Bearer "}},"response":{"type":"json"}},"success_when":"response.body.done == true","on":{"success":"done"}}`},
+		"poll_http":       {`{"request":{"url":"https://example.org/api/jobs/{id}","path_params":{"id":{"$cel":"steps.submit.result.body.id"}},"query":{"key":{"$secret":"job_api_key"}},"headers":{"Authorization":{"$secret":"job_api_key","prefix":"Bearer "}},"response":{"type":"json"}},"success_when":"response.body.done == true","on":{"success":"done"}}`},
 		"http":            {`{"method":"GET","url":"https://example.org","response":{"type":"file","kind":"video","name":"clip.mp4"}}`, `{"method":"GET","url":"https://example.org","query":{"search":{"$cel":"input.text"}},"response":{"type":"json"},"on":{"success":"done"}}`},
 		"set":             {`{"assign":[{"var":"state.count","op":"increment","value":1}]}`},
 		"handoff_support": {`{"onError":"fallback"}`},
@@ -79,6 +79,15 @@ func TestHTTPRequestFileBodies(t *testing.T) {
 		valid          bool
 	}{
 		{"POST", raw, true},
+		{"POST", `"query":{"key":{"$secret":"ai_key"}},"body":{"type":"form","value":{"scope":"all","client_secret":{"$secret":"ai_key"}}}`, true},
+		{"POST", `"body":{"type":"form","value":{}}`, false},
+		{"POST", `"headers":{"Content-Type":"text/plain"},"body":{"type":"form","value":{"a":"b"}}`, false},
+		{"POST", `"body":{"type":"form","value":{"a":[]}}`, false},
+		{"POST", `"body":{"type":"json","value":[{"x":{"$secret":"invalid name"}}]}`, false},
+		{"POST", `"body":{"type":"json","value":{"x":{"$secret":"key","extra":true}}}`, false},
+		{"POST", `"body":{"type":"multipart","value":{"fields":{"api_key":{"$secret":"key"}},"files":{"video":{"$cel":"input.id"}}}}`, true},
+		{"POST", `"body":{"type":"multipart","value":{"files":{"video":{"$secret":"file"}}}}`, false},
+		{"POST", `"path_params":{"id":{"$secret":"key"}}`, false},
 		{"GET", raw, false},
 		{"PUT", raw + `,"headers":{"content-type":"text/plain"}`, false},
 		{"POST", `"body":{"type":"file","value":"invalid"}`, false},

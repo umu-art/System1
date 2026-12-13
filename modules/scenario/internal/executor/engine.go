@@ -34,6 +34,7 @@ type participant struct {
 
 // Stored in workflow.runs.state for replay detection across engine versions.
 type runEvent struct {
+	Files         []any                        `json:"-"`
 	FileIDs       []string                     `json:"fileIds,omitempty"`
 	EventId       string                       `json:"eventId"`
 	Text          string                       `json:"text,omitempty"`
@@ -316,11 +317,14 @@ func (r *run) acceptAt(ctx context.Context, key string, event runEvent) error {
 			return errors.New("Run is waiting for a different message")
 		}
 		if current.Type == "wait_message" {
-			files := make([]any, len(event.FileIDs))
+			ids := make([]any, len(event.FileIDs))
 			for i, fileID := range event.FileIDs {
-				files[i] = fileID
+				ids[i] = fileID
 			}
-			r.Data.Results[id] = map[string]any{"text": event.Text, "fileIds": files}
+			if event.Files == nil {
+				event.Files = []any{}
+			}
+			r.Data.Results[id] = map[string]any{"text": event.Text, "fileIds": ids, "files": event.Files}
 			if p.SaveAs != "" {
 				r.Variables.Input[p.SaveAs] = event.Text
 			}

@@ -1,11 +1,17 @@
 package executor
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
+	"time"
+
+	filesapi "s1_files_api/models"
 
 	"golang.org/x/sync/errgroup"
 )
@@ -57,11 +63,11 @@ func (r *run) executeHTTPFiles(ctx context.Context, id, text string, alreadyStar
 }
 
 func (r *run) downloadHTTPFiles(ctx context.Context, p httpParameters, text string, result map[string]any) ([]any, error) {
-	type download struct {
-		req    *http.Request
-		params httpParameters
+	endpoint, err := r.filesURL("import")
+	if err != nil {
+		return nil, err
 	}
-	var jobs []download
+	var jobs []filesapi.ImportFileRequest
 	for _, rule := range p.Response.Files {
 		value, err := r.evaluate(rule.Source, text, map[string]any{"response": result})
 		if err != nil {
@@ -74,22 +80,33 @@ func (r *run) downloadHTTPFiles(ctx context.Context, p httpParameters, text stri
 		if len(jobs)+len(items) > maxHTTPFiles {
 			return nil, errors.New("HTTP response contains more than 10 files")
 		}
+		if rule.Kind == "" {
+			rule.Kind = "document"
+		}
 		for _, item := range items {
 			address, ok := item.(string)
 			if !ok || len(address) > 8192 {
 				return nil, errors.New("HTTP file source must return an HTTPS URL or a list of URLs")
 			}
-			// Ссылки из ответа могут вести на другой домен. Заголовки и секреты провайдера туда не передаём.
-			params := httpParameters{Method: http.MethodGet, URL: address, TimeoutMS: p.TimeoutMS}
-			params.uploadURL, err = r.fileUploadURL(rule.Kind, rule.Name)
-			if err != nil {
-				return nil, err
-			}
-			req, err := makeHTTPRequest(ctx, params, r.ServiceID, nil)
-			if err != nil {
+			u, err := url.Parse(address)
+			if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
 				return nil, errors.New("Invalid HTTPS file URL")
 			}
-			jobs = append(jobs, download{req, params})
+			// Проверяем исходный адрес до передачи ссылки. Дальнейшие запросы выполняет s1-files.
+			addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip", u.Hostname())
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			if err != nil || len(addresses) == 0 {
+				return nil, errHTTPNoPublicAddress
+			}
+			for _, ip := range addresses {
+				if !isPublicHTTPAddress(ip.Unmap()) {
+					return nil, errHTTPNoPublicAddress
+				}
+			}
+			jobs = append(jobs, filesapi.ImportFileRequest{ServiceId: r.ServiceID, DialogId: r.Recipient.DialogID,
+				Kind: filesapi.FileKind(rule.Kind), Name: rule.Name, Source: filesapi.FileSource{Url: address}})
 		}
 	}
 	ids := make([]any, len(jobs))
@@ -97,14 +114,29 @@ func (r *run) downloadHTTPFiles(ctx context.Context, p httpParameters, text stri
 	group.SetLimit(3)
 	for i, job := range jobs {
 		group.Go(func() error {
-			file, outcome := performHTTP(work, workflowHTTPClient, job.req, job.params)
-			if outcome.port == "timeout" {
-				return fmt.Errorf("HTTP file %d: %w", i+1, context.DeadlineExceeded)
+			timeout := p.TimeoutMS
+			if timeout <= 0 || timeout > defaultHTTPTimeoutMS {
+				timeout = defaultHTTPTimeoutMS
 			}
-			if outcome.err != nil {
-				return fmt.Errorf("HTTP file %d: %w", i+1, outcome.err)
+			attempt, cancel := context.WithTimeout(work, time.Duration(timeout)*time.Millisecond)
+			defer cancel()
+			data, err := json.Marshal(job)
+			if err != nil {
+				return err
 			}
-			ids[i] = file["body"].(map[string]any)["id"]
+			req, err := http.NewRequestWithContext(attempt, http.MethodPost, endpoint.String(), bytes.NewReader(data))
+			if err != nil {
+				return errors.New("Invalid file import URL")
+			}
+			req.Header.Set("Content-Type", "application/json")
+			file, err := saveHTTPFile(req, job.ServiceId, job.DialogId, job.Kind, -1)
+			if attempt.Err() != nil {
+				return attempt.Err()
+			}
+			if err != nil {
+				return fmt.Errorf("HTTP file %d: %w", i+1, err)
+			}
+			ids[i] = file.Id
 			return nil
 		})
 	}

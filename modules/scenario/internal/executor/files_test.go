@@ -184,7 +184,7 @@ func TestDialogFileFlow(t *testing.T) {
 		if _, err := insertRun(ctx, tx, r, service, nil); err != nil {
 			return err
 		}
-		msg := dialogsapi.MessageDto{DialogId: dialog, ClientId: r.Recipient.ClientID, FileIds: []string{incoming}}
+		msg := dialogsapi.MessageDto{DialogId: dialog, ClientId: r.Recipient.ClientID, FileIds: []string{shared, foreign, incoming}}
 		_, err := routeMessage(ctx, tx, msg, service, uuid.NewString())
 		return err
 	})
@@ -214,11 +214,19 @@ func TestDialogFileFlow(t *testing.T) {
 		t.Fatalf("got %d replies", len(replies))
 	}
 	first, last := <-replies, <-replies
-	if first.Text != "" || !slices.Equal(first.FileIds, []string{incoming}) || last.Text != "Готово" || !slices.Equal(last.FileIds, []string{download, shared}) {
+	if first.Text != "" || !slices.Equal(first.FileIds, []string{shared, incoming}) || last.Text != "Готово" || !slices.Equal(last.FileIds, []string{download, shared}) {
 		t.Fatalf("unexpected replies: %+v %+v", first, last)
 	}
 	saved, err := scanRun(db.QueryRow(ctx, "SELECT "+runColumns+" FROM workflow.runs r WHERE r.id=$1", r.ID))
 	if err != nil || saved.Status != completed || saved.Data.Messages[1].DialogsStatus != "rejected" || saved.Data.Messages[2].DialogsStatus != "accepted" {
 		t.Fatalf("unexpected run: %+v %v", saved, err)
+	}
+	metadata := saved.Data.Results["ask"].(map[string]any)["files"].([]any)
+	if len(metadata) != 2 || metadata[0].(map[string]any)["id"] != shared || metadata[1].(map[string]any)["id"] != incoming {
+		t.Fatalf("unexpected file metadata order: %v", metadata)
+	}
+	f := metadata[1].(map[string]any)
+	if f["kind"] != "document" || f["mimeType"] != "application/octet-stream" || f["name"] != "" || f["size"] != float64(5) {
+		t.Fatalf("missing file metadata: %v", f)
 	}
 }

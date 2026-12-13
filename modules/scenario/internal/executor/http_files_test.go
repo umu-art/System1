@@ -3,9 +3,9 @@ package executor
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -18,6 +18,25 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	filesapi "s1_files_api/models"
 )
+
+func TestOversizedImportDoesNotReturnID(t *testing.T) {
+	service, dialog := uuid.NewString(), uuid.NewString()
+	files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(filesapi.FileDto{Id: uuid.NewString(), Kind: "document", ServiceId: service, DialogId: dialog, Size: maxHTTPFile + 1})
+	}))
+	defer files.Close()
+	t.Setenv("FILES_URL", files.URL)
+	r := newRun("run", "", "job", graph{})
+	r.ServiceID = service
+	r.Recipient.DialogID = dialog
+	var p httpParameters
+	p.Response.Files = []httpFileSource{{Source: "response.body"}}
+	ids, err := r.downloadHTTPFiles(t.Context(), p, "", map[string]any{"body": "https://8.8.8.8/video"})
+	if err == nil || !strings.Contains(err.Error(), "20 MiB") || len(ids) != 0 {
+		t.Fatalf("oversized import: %v %v", ids, err)
+	}
+}
 
 func TestQueuedResponseFiles(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
@@ -53,41 +72,43 @@ func TestQueuedResponseFiles(t *testing.T) {
 					if req.Header.Get("Authorization") != "private" {
 						t.Error("missing provider credential")
 					}
-					base := "https://" + req.Host
+					base := "https://8.8.8.8"
 					fmt.Fprintf(w, `{"ready":%t,"text":"caption","images":[{"url":%q},{"url":%q}],"pdf":%q}`, mode != "poll_http" || n > 1, base+"/first", base+"/second?sig=a%2Bb", base+"/report")
 					return
 				}
-				gets.Add(1)
-				if req.Header.Get("Authorization") != "" || req.Header.Get(externalFetchHeader) != externalFetchValue || req.Method != "GET" {
-					t.Error("unsafe download headers or method")
-				}
-				switch req.URL.Path {
-				case "/first":
-					select {
-					case <-last:
-					case <-time.After(3 * time.Second):
-						t.Error("downloads were not concurrent")
-					}
-				case "/second":
-					if req.URL.Query().Get("sig") != "a+b" {
-						t.Error("signed query changed")
-					}
-				case "/report":
-				default:
-					t.Errorf("unexpected request %s", req.URL)
-				}
-				fmt.Fprint(w, req.URL.Path)
+				t.Error("workflow fetched a response URL instead of delegating import")
 			}))
 			defer provider.Close()
 			setHTTPTestClient(t, provider.Client())
 			files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-				body, _ := io.ReadAll(req.Body)
-				index := slices.Index([]string{"/first", "/second", "/report"}, string(body))
-				if index < 0 {
-					t.Errorf("unexpected upload %q", body)
+				gets.Add(1)
+				var job filesapi.ImportFileRequest
+				if err := json.NewDecoder(req.Body).Decode(&job); err != nil || req.URL.Path != "/api/files/file/import" || req.Method != "POST" || job.ServiceId != service || job.DialogId != dialog || len(job.Source.Headers) != 0 || req.Header.Get("Authorization") != "" {
+					t.Error("unexpected file import")
+					w.WriteHeader(400)
 					return
 				}
-				kind := req.URL.Query().Get("kind")
+				u, err := url.Parse(job.Source.Url)
+				if err != nil || u.Host != "8.8.8.8" {
+					t.Error("bad source")
+					return
+				}
+				index := slices.Index([]string{"/first", "/second", "/report"}, u.Path)
+				if index < 0 {
+					t.Error("bad file path")
+					return
+				}
+				if index == 0 {
+					select {
+					case <-last:
+					case <-time.After(3 * time.Second):
+						t.Error("imports were not concurrent")
+					}
+				}
+				if index == 1 && u.RawQuery != "sig=a%2Bb" {
+					t.Error("changed signed query")
+				}
+				kind := string(job.Kind)
 				if index == 2 {
 					if kind != "document" {
 						t.Error("invalid document kind")
@@ -97,7 +118,7 @@ func TestQueuedResponseFiles(t *testing.T) {
 					t.Error("invalid image kind")
 				}
 				w.WriteHeader(201)
-				_ = json.NewEncoder(w).Encode(filesapi.FileDto{Id: ids[index], Kind: filesapi.FileKind(kind), ServiceId: service, DialogId: dialog, Size: int64(len(body))})
+				_ = json.NewEncoder(w).Encode(filesapi.FileDto{Id: ids[index], Kind: filesapi.FileKind(kind), ServiceId: service, DialogId: dialog, Size: 1024})
 			}))
 			defer files.Close()
 			t.Setenv("FILES_URL", files.URL)
@@ -173,18 +194,18 @@ func TestQueuedResponseFiles(t *testing.T) {
 
 func TestHTTPFileTimeout(t *testing.T) {
 	t.Setenv("FILES_URL", "http://files.invalid")
-	slow := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		select {
 		case <-req.Context().Done():
 		case <-time.After(time.Second):
 		}
 	}))
 	defer slow.Close()
-	setHTTPTestClient(t, slow.Client())
+	t.Setenv("FILES_URL", slow.URL)
 	r := newRun("run", "", "job", graph{"job": {Type: "http", Metadata: json.RawMessage(`{"timeout_ms":100,"response":{"type":"json","files":[{"source":"response.body"}]},"on":{"timeout":"late"}}`)}})
 	r.ServiceID = uuid.NewString()
 	r.Recipient.DialogID = uuid.NewString()
-	r.Data.Results["job"] = map[string]any{"body": slow.URL}
+	r.Data.Results["job"] = map[string]any{"body": "https://8.8.8.8/slow"}
 	next, port, err := r.executeHTTPFiles(t.Context(), "job", "", false)
 	if err != nil || next != "late" || port != "timeout" {
 		t.Fatalf("expected timeout, got %s %s %v", next, port, err)
@@ -194,12 +215,12 @@ func TestHTTPFileTimeout(t *testing.T) {
 func TestHTTPFileSources(t *testing.T) {
 	t.Setenv("FILES_URL", "http://files.invalid")
 	var calls atomic.Int32
-	source := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		calls.Add(1)
 		http.Error(w, "private details", 502)
 	}))
 	defer source.Close()
-	setHTTPTestClient(t, source.Client())
+	t.Setenv("FILES_URL", source.URL)
 	r := newRun("run", "", "job", graph{"job": {Type: "http", Metadata: json.RawMessage(`{"response":{"type":"json","files":[{"source":"response.body"}]},"on":{"error":"failed","success":"done"}}`)}})
 	r.ServiceID = uuid.NewString()
 	r.Recipient.DialogID = uuid.NewString()
@@ -212,7 +233,8 @@ func TestHTTPFileSources(t *testing.T) {
 		{[]any{source.URL, "http://invalid"}, "failed", 0},
 		{[]any{nil}, "failed", 0},
 		{make([]any, 11), "failed", 0},
-		{source.URL + "?signature=private", "failed", 1},
+		{"https://127.0.0.1/file", "failed", 0},
+		{"https://8.8.8.8/?signature=private", "failed", 1},
 	} {
 		result := map[string]any{"status": float64(200), "body": tc.body}
 		r.Data.Results["job"] = result

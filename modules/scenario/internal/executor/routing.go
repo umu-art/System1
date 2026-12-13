@@ -13,7 +13,25 @@ import (
 )
 
 func routeMessage(ctx context.Context, tx pgx.Tx, message dialogsapi.MessageDto, serviceID, eventID string) (*run, error) {
-	event := runEvent{EventId: eventID, Text: message.Text, FileIDs: message.FileIds}
+	event := runEvent{EventId: eventID, Text: message.Text}
+	if len(message.FileIds) > 0 {
+		err := tx.QueryRow(ctx, `SELECT
+            COALESCE(array_agg(f.id::text ORDER BY i.n), '{}'::text[]),
+            COALESCE(jsonb_agg(jsonb_build_object(
+                'id', f.id, 'kind', f.kind, 'mimeType', f.mime_type,
+                'size', f.size, 'name', COALESCE(f.name, '')
+            ) ORDER BY i.n), '[]'::jsonb)
+        FROM unnest($1::uuid[]) WITH ORDINALITY AS i(id, n)
+        JOIN files.files f ON f.id = i.id
+        WHERE f.service_id = $2 AND (f.dialog_id IS NULL OR f.dialog_id = $3) AND NOT f.removed`,
+			message.FileIds, serviceID, message.DialogId).Scan(&event.FileIDs, &event.Files)
+		if err != nil {
+			return nil, err
+		}
+		if len(event.FileIDs) == 0 && event.Text == "" {
+			return nil, nil
+		}
+	}
 	recipient := participant{DialogID: message.DialogId, ClientID: message.ClientId}
 	runID, key, err := selectWait(ctx, tx, "", serviceID, recipient, event)
 	var current *run

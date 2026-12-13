@@ -82,9 +82,13 @@ func validateHTTPRequest(m map[string]any) error {
 		}
 	}
 	for _, field := range []string{"path_params", "query", "headers", "body"} {
-		_, err := BindJSON(m[field], func(source string) (any, error) {
+		resolve := func(string) (string, error) { return "", nil }
+		if field == "path_params" {
+			resolve = nil
+		}
+		_, err := BindHTTP(m[field], func(source string) (any, error) {
 			return nil, Check(source, false)
-		})
+		}, resolve)
 		if err != nil {
 			return fmt.Errorf("%s: %w", field, err)
 		}

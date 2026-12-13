@@ -83,7 +83,11 @@ func TestHTTPBlockSendsConfiguredRequestAndBranches(t *testing.T) {
 			if next == "done" && result["body"].(map[string]any)["ok"] != true {
 				t.Fatalf("invalid content: %v", result)
 			}
-			if next != "done" && (result["body"] != nil || result["error"] == nil) {
+			var want any
+			if tc.path == "/failure" {
+				want = "provider details"
+			}
+			if next != "done" && (result["body"] != want || result["error"] == nil) {
 				t.Fatalf("invalid error result: %v", result)
 			}
 		})
