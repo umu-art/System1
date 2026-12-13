@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -34,6 +35,7 @@ type outboxDB struct {
 	token      []byte
 	channelErr error
 	sent       []sqlc.SetOutboxSentExternalIDParams
+	gaveUp     []int64
 	disabled   []sqlc.DisableChannelParams
 }
 
@@ -43,6 +45,11 @@ func (f *outboxDB) GetOutboxChannel(_ context.Context, _ uuid.UUID) (sqlc.GetOut
 
 func (f *outboxDB) SetOutboxSentExternalID(_ context.Context, arg sqlc.SetOutboxSentExternalIDParams) error {
 	f.sent = append(f.sent, arg)
+	return nil
+}
+
+func (f *outboxDB) SetOutboxSendFailed(_ context.Context, id int64) error {
+	f.gaveUp = append(f.gaveUp, id)
 	return nil
 }
 
@@ -251,9 +258,31 @@ func TestOutboxDeadline(t *testing.T) {
 			require.NoError(t, env.handle(t))
 
 			require.Len(t, env.adapter.replies, tc.sends)
+			require.Equal(t, []int64{1}, env.db.gaveUp)
 			require.Equal(t, env.failed(), env.dialogs.reports)
 		})
 	}
+}
+
+func TestOutboxGiveUpIsNotResent(t *testing.T) {
+	env := newOutboxEnv(t)
+	env.adapter.err = fmt.Errorf("%w: connection reset", messenger.ErrMaybeSent)
+	env.dialogs.reportErr = errors.New("connection refused")
+
+	err := env.handle(t)
+
+	require.Error(t, err)
+	var stop *worker.StopError
+	require.False(t, errors.As(err, &stop))
+	require.Equal(t, []int64{1}, env.db.gaveUp)
+
+	env.row.SendFailed = true
+	env.row.Attempts = 1
+	env.dialogs.reportErr = nil
+	require.NoError(t, env.handle(t))
+
+	require.Len(t, env.adapter.replies, 1)
+	require.Equal(t, append(env.failed(), env.failed()...), env.dialogs.reports)
 }
 
 func TestOutboxReportRetry(t *testing.T) {

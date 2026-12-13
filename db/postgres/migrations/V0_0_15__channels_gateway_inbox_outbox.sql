@@ -34,6 +34,7 @@ create table if not exists channels_gateway.outbox
     external_chat_id varchar(255)                                           not null,
     payload          jsonb                                                  not null,
     sent_external_id varchar(255),
+    send_failed      boolean                     default false              not null,
     attempts         integer                     default 0                  not null,
     next_try_at      timestamp(6) with time zone default now()              not null,
     locked_until     timestamp(6) with time zone,
@@ -70,6 +71,7 @@ comment on column channels_gateway.outbox.channel_id is 'Канал, через 
 comment on column channels_gateway.outbox.external_chat_id is 'Идентификатор чата на платформе.';
 comment on column channels_gateway.outbox.payload is 'Ответ в том виде, в каком он пришёл из очереди.';
 comment on column channels_gateway.outbox.sent_external_id is 'Идентификатор первого отправленного сообщения на платформе. Пусто, пока ответ не отправлен.';
+comment on column channels_gateway.outbox.send_failed is 'Отправка ответа прекращена, ответ больше не отправляется.';
 comment on column channels_gateway.outbox.attempts is 'Сколько попыток обработки завершилось временной ошибкой.';
 comment on column channels_gateway.outbox.next_try_at is 'Раньше этого времени строку не берут в обработку.';
 comment on column channels_gateway.outbox.locked_until is 'До этого времени строку обрабатывает взявший её обработчик.';
