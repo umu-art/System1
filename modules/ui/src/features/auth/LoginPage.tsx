@@ -308,17 +308,25 @@ export function LoginPage() {
         </div>
       </div>
 
-      {/* Right column: Editorial team illustration */}
-      <aside className="hidden lg:flex lg:items-center lg:justify-center lg:py-12 lg:pl-4 lg:pr-12 xl:pr-20">
-        <div className="relative h-[min(780px,calc(100vh-96px))] w-full max-w-[540px] overflow-hidden rounded-[24px] border border-border select-none">
+      {/* Right column: Editorial team illustration with ambient bleed */}
+      <aside className="relative hidden lg:flex lg:items-center lg:justify-center lg:py-12 lg:pl-4 lg:pr-12 xl:pr-20">
+        {/* Subtle ambient bleed behind the artwork so it merges with the dark canvas */}
+        <img
+          src="/login-hero.jpg"
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute h-[min(760px,calc(100vh-110px))] w-full max-w-[520px] scale-105 rounded-[36px] object-cover opacity-0 blur-[72px] saturate-125 dark:opacity-[0.14]"
+        />
+
+        <div className="relative h-[min(780px,calc(100vh-96px))] w-full max-w-[540px] overflow-hidden rounded-[24px] select-none">
           <img
             src="/login-hero.jpg"
-            alt="Команда System1 запускает бумажные самолётики на закате"
+            alt="Команда System1 запускает бумажные самолётики"
             draggable={false}
-            className="h-full w-full object-cover object-center dark:brightness-[0.84] dark:contrast-[1.06] dark:saturate-[0.78]"
+            className="h-full w-full object-cover object-center dark:brightness-[0.92] dark:contrast-[1.03]"
           />
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/20 via-transparent to-black/35 dark:from-[#070709]/25 dark:via-transparent dark:to-[#070709]/40" />
-          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_55%,rgba(7,7,9,0.42)_100%)] opacity-0 dark:opacity-100" />
+          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_62%,rgba(7,7,9,0.42)_100%)] opacity-0 dark:opacity-100" />
+          <div className="pointer-events-none absolute inset-0 rounded-[24px] ring-1 ring-inset ring-white/[0.07] opacity-0 dark:opacity-100" />
         </div>
       </aside>
     </div>
