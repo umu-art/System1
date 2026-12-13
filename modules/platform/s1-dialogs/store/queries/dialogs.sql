@@ -1,6 +1,9 @@
 -- name: ClientExists :one
 select exists(select 1 from dialogs.clients where id = @id);
 
+-- name: ServiceExists :one
+select exists(select 1 from owners.services where id = @id and not removed);
+
 -- name: CreateServiceClient :exec
 insert into dialogs.service_clients (service_id, client_id)
 values (@service_id, @client_id)

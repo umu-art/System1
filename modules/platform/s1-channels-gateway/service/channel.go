@@ -29,13 +29,12 @@ type Channel struct {
 	q            sqlc.Querier
 	adapters     Adapters
 	dialogs      Dialogs
-	owners       Owners
 	box          *secret.Box
 	publicDomain string
 }
 
-func NewChannel(q sqlc.Querier, adapters Adapters, dialogs Dialogs, owners Owners, box *secret.Box, publicDomain string) *Channel {
-	return &Channel{q: q, adapters: adapters, dialogs: dialogs, owners: owners, box: box, publicDomain: publicDomain}
+func NewChannel(q sqlc.Querier, adapters Adapters, dialogs Dialogs, box *secret.Box, publicDomain string) *Channel {
+	return &Channel{q: q, adapters: adapters, dialogs: dialogs, box: box, publicDomain: publicDomain}
 }
 
 func (s *Channel) Create(ctx context.Context, serviceID uuid.UUID, platform gatewayapi.ChannelPlatform, token string) (gatewayapi.ChannelDto, error) {
@@ -43,8 +42,12 @@ func (s *Channel) Create(ctx context.Context, serviceID uuid.UUID, platform gate
 	if err != nil {
 		return gatewayapi.ChannelDto{}, err
 	}
-	if _, err := s.owners.GetService(ctx, serviceID); err != nil {
-		return gatewayapi.ChannelDto{}, err
+	exists, err := s.q.ServiceExists(ctx, serviceID)
+	if err != nil {
+		return gatewayapi.ChannelDto{}, fmt.Errorf("check service: %w", err)
+	}
+	if !exists {
+		return gatewayapi.ChannelDto{}, apperr.NotFound("service not found")
 	}
 	bot, err := adapter.GetBot(ctx, token)
 	if err != nil {

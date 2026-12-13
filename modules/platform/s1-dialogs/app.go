@@ -14,7 +14,6 @@ import (
 	"system1/platform/internal/logx"
 	"system1/platform/internal/mq"
 	"system1/platform/internal/pg"
-	"system1/platform/s1-dialogs/owners"
 )
 
 const serviceName = "s1-dialogs"
@@ -39,7 +38,7 @@ func run() error {
 	defer pool.Close()
 
 	rabbit := mq.New(cfg.RabbitMQURL, log, mq.QueueInbound, mq.QueueOutbound)
-	e := newServer(cfg, log, pool, owners.New(cfg.OwnersURL, log), rabbit)
+	e := newServer(cfg, log, pool, rabbit)
 
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {

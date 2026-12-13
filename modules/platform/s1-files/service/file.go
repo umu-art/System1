@@ -10,9 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	dialogsapi "s1_dialogs_api/models"
 	filesapi "s1_files_api/models"
-	ownersapi "s1_owners_api/models"
 	"system1/platform/internal/apperr"
 	"system1/platform/s1-files/storage"
 	"system1/platform/s1-files/store/sqlc"
@@ -20,16 +18,6 @@ import (
 
 // cleanupTimeout — сколько ждём удаления объекта, если запись о файле сохранить не удалось.
 const cleanupTimeout = 10 * time.Second
-
-// Dialogs — сервис диалогов, через него service узнаёт, что диалог есть в сервисе.
-type Dialogs interface {
-	GetDialog(ctx context.Context, id, serviceID uuid.UUID) (dialogsapi.DialogDto, error)
-}
-
-// Owners — сервис владельцев, через него service узнаёт, что сервис существует.
-type Owners interface {
-	GetService(ctx context.Context, id uuid.UUID) (ownersapi.ServiceDto, error)
-}
 
 // Storage — хранилище содержимого файлов.
 type Storage interface {
@@ -48,13 +36,11 @@ type File struct {
 	storage       Storage
 	limiter       *Limiter
 	streamTimeout time.Duration
-	dialogs       Dialogs
-	owners        Owners
 	source        Source
 }
 
-func NewFile(q sqlc.Querier, storage Storage, limiter *Limiter, streamTimeout time.Duration, dialogs Dialogs, owners Owners, source Source) *File {
-	return &File{q: q, storage: storage, limiter: limiter, streamTimeout: streamTimeout, dialogs: dialogs, owners: owners, source: source}
+func NewFile(q sqlc.Querier, storage Storage, limiter *Limiter, streamTimeout time.Duration, source Source) *File {
+	return &File{q: q, storage: storage, limiter: limiter, streamTimeout: streamTimeout, source: source}
 }
 
 // fileMeta — данные нового файла из запроса.
@@ -95,12 +81,12 @@ func (s *File) Upload(ctx context.Context, serviceID, dialogID uuid.UUID, up Upl
 }
 
 func (s *File) checkDialog(ctx context.Context, dialogID, serviceID uuid.UUID) error {
-	_, err := s.dialogs.GetDialog(ctx, dialogID, serviceID)
-	if ae, ok := apperr.As(err); ok && ae.Kind == apperr.KindNotFound {
-		return apperr.Unprocessable("dialog not found")
-	}
+	exists, err := s.q.DialogExists(ctx, sqlc.DialogExistsParams{ID: dialogID, ServiceID: serviceID})
 	if err != nil {
-		return fmt.Errorf("get dialog: %w", err)
+		return fmt.Errorf("check dialog: %w", err)
+	}
+	if !exists {
+		return apperr.Unprocessable("dialog not found")
 	}
 	return nil
 }
@@ -124,12 +110,12 @@ func (s *File) UploadService(ctx context.Context, serviceID uuid.UUID, up Upload
 }
 
 func (s *File) checkService(ctx context.Context, serviceID uuid.UUID) error {
-	_, err := s.owners.GetService(ctx, serviceID)
-	if ae, ok := apperr.As(err); ok && ae.Kind == apperr.KindNotFound {
-		return apperr.Unprocessable("service not found")
-	}
+	exists, err := s.q.ServiceExists(ctx, serviceID)
 	if err != nil {
-		return fmt.Errorf("get service: %w", err)
+		return fmt.Errorf("check service: %w", err)
+	}
+	if !exists {
+		return apperr.Unprocessable("service not found")
 	}
 	return nil
 }
