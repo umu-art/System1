@@ -101,7 +101,7 @@ func (f *sweepAdapter) deletedCount() int {
 
 func runSweep(t *testing.T, db *sweepDB, a *sweepAdapter, dialogs *sweepDialogs, box *secret.Box, until func() bool) {
 	t.Helper()
-	ch := service.NewChannel(db, service.Adapters{"telegram": a}, dialogs, nil, box, "stage.system1.pro")
+	ch := service.NewChannel(db, service.Adapters{"telegram": a}, dialogs, box, "stage.system1.pro")
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error)
 	go func() { done <- ch.Sweep(ctx, testutil.DiscardLog()) }()

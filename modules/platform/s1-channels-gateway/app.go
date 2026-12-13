@@ -20,7 +20,6 @@ import (
 	"system1/platform/s1-channels-gateway/files"
 	"system1/platform/s1-channels-gateway/messenger/max"
 	"system1/platform/s1-channels-gateway/messenger/telegram"
-	"system1/platform/s1-channels-gateway/owners"
 	"system1/platform/s1-channels-gateway/secret"
 	"system1/platform/s1-channels-gateway/service"
 	"system1/platform/s1-channels-gateway/store/sqlc"
@@ -54,7 +53,6 @@ func run() error {
 
 	dc := dialogs.New(cfg.DialogsURL, log)
 	fc := files.New(cfg.FilesURL, log)
-	oc := owners.New(cfg.OwnersURL, log)
 	rabbit := mq.New(cfg.RabbitMQURL, log, mq.QueueOutbound)
 	q := sqlc.New(pool)
 	adapters := service.Adapters{
@@ -70,7 +68,7 @@ func run() error {
 		return err
 	}
 	replies := service.NewReplies(q, dc, rabbit, outbox.Wake, log)
-	channels := service.NewChannel(q, adapters, dc, oc, box, cfg.PublicDomain)
+	channels := service.NewChannel(q, adapters, dc, box, cfg.PublicDomain)
 	e := newServer(cfg, log, pool, channels, service.NewWebhook(q, adapters, inbox.Wake, log))
 
 	g, ctx := errgroup.WithContext(ctx)

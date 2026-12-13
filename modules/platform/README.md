@@ -37,7 +37,6 @@ make check
 | `S1_ENV` | `local` | Окружение |
 | `LOG_LEVEL` | `info` | Уровень логов: `debug`, `info`, `warn`, `error`, на `debug` виден путь каждого сообщения |
 | `DATABASE_URL` | — | Строка подключения к Postgres, обязательная |
-| `OWNERS_URL` | — | Адрес сервиса владельцев для `s1-dialogs` и `s1-channels-gateway`, обязательная |
 | `RABBITMQ_URL` | — | Строка подключения к RabbitMQ, обязательная |
 | `DIALOGS_URL` | — | Адрес сервиса диалогов для `s1-channels-gateway`, обязательная |
 | `FILES_URL` | — | Адрес файлового сервиса для `s1-channels-gateway`, обязательная |

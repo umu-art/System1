@@ -18,7 +18,7 @@ import (
 func withClientAndService(d *deps) (clientID, serviceID uuid.UUID) {
 	clientID, serviceID = uuid.New(), uuid.New()
 	d.q.clientExists = true
-	d.owners.services[serviceID] = true
+	d.q.serviceExists = true
 	return clientID, serviceID
 }
 
@@ -73,9 +73,10 @@ func TestCreateDialogNotFound(t *testing.T) {
 	})
 	t.Run("нет сервиса", func(t *testing.T) {
 		d := newDeps()
-		clientID, _ := withClientAndService(d)
+		clientID, serviceID := withClientAndService(d)
+		d.q.serviceExists = false
 
-		code, body := postDialog(t, d, privateDialog(clientID, uuid.New()))
+		code, body := postDialog(t, d, privateDialog(clientID, serviceID))
 
 		require.Equal(t, http.StatusNotFound, code, body)
 		require.Nil(t, d.q.newDialog)
@@ -107,16 +108,6 @@ func TestCreateDialogInvalid(t *testing.T) {
 			require.Zero(t, d.q.calls)
 		})
 	}
-}
-
-func TestCreateDialogOwnersError(t *testing.T) {
-	d := newDeps()
-	clientID, serviceID := withClientAndService(d)
-	d.owners.err = errors.New("owners unavailable")
-
-	code, _ := postDialog(t, d, privateDialog(clientID, serviceID))
-
-	require.Equal(t, http.StatusInternalServerError, code)
 }
 
 func TestCreateDialogDBError(t *testing.T) {

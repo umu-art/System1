@@ -15,13 +15,12 @@ import (
 )
 
 type Dialog struct {
-	tx     Tx
-	q      sqlc.Querier
-	owners Owners
+	tx Tx
+	q  sqlc.Querier
 }
 
-func NewDialog(tx Tx, q sqlc.Querier, owners Owners) *Dialog {
-	return &Dialog{tx: tx, q: q, owners: owners}
+func NewDialog(tx Tx, q sqlc.Querier) *Dialog {
+	return &Dialog{tx: tx, q: q}
 }
 
 // Create возвращает неудалённый личный диалог клиента в сервисе, а если его нет — создаёт.
@@ -36,8 +35,12 @@ func (s *Dialog) Create(ctx context.Context, clientID, serviceID uuid.UUID, typ 
 	if !exists {
 		return dialogsapi.DialogDto{}, apperr.NotFound("client not found")
 	}
-	if _, err := s.owners.GetService(ctx, serviceID); err != nil {
-		return dialogsapi.DialogDto{}, fmt.Errorf("get service: %w", err)
+	exists, err = s.q.ServiceExists(ctx, serviceID)
+	if err != nil {
+		return dialogsapi.DialogDto{}, fmt.Errorf("check service: %w", err)
+	}
+	if !exists {
+		return dialogsapi.DialogDto{}, apperr.NotFound("service not found")
 	}
 
 	var (

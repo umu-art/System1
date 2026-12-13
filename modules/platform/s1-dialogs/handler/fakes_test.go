@@ -10,8 +10,6 @@ import (
 	"github.com/labstack/echo/v4"
 
 	dialogsroutes "s1_dialogs_api/handlers"
-	ownersapi "s1_owners_api/models"
-	"system1/platform/internal/apperr"
 	"system1/platform/internal/httpx"
 	"system1/platform/s1-dialogs/handler"
 	"system1/platform/s1-dialogs/service"
@@ -35,6 +33,7 @@ type fakeQueries struct {
 	countClients   *sqlc.CountServiceClientsParams
 
 	clientExists  bool
+	serviceExists bool
 	dialog        *sqlc.DialogsDialog
 	newDialog     *sqlc.CreateDialogParams
 	dialogClients []uuid.UUID
@@ -133,6 +132,10 @@ func (f *fakeQueries) SetServiceClientBlocked(_ context.Context, arg sqlc.SetSer
 
 func (f *fakeQueries) ClientExists(_ context.Context, _ uuid.UUID) (bool, error) {
 	return f.clientExists, f.call()
+}
+
+func (f *fakeQueries) ServiceExists(_ context.Context, _ uuid.UUID) (bool, error) {
+	return f.serviceExists, f.call()
 }
 
 func (f *fakeQueries) CreateServiceClient(_ context.Context, _ sqlc.CreateServiceClientParams) error {
@@ -347,22 +350,6 @@ func fakeTx(q *fakeQueries) service.Tx {
 	}
 }
 
-// fakeOwners подменяет сервис владельцев: знает только сервисы из services.
-type fakeOwners struct {
-	services map[uuid.UUID]bool
-	err      error
-}
-
-func (f *fakeOwners) GetService(_ context.Context, id uuid.UUID) (ownersapi.ServiceDto, error) {
-	if f.err != nil {
-		return ownersapi.ServiceDto{}, f.err
-	}
-	if !f.services[id] {
-		return ownersapi.ServiceDto{}, apperr.NotFound("service not found")
-	}
-	return ownersapi.ServiceDto{Id: id.String(), OwnerId: uuid.NewString(), Name: "Сервис", Created: created}, nil
-}
-
 type published struct {
 	queue string
 	body  string
@@ -385,12 +372,11 @@ func (f *fakePublisher) Publish(_ context.Context, queue, _ string, body []byte)
 // deps — фейки, через которые тест задаёт окружение и проверяет вызовы.
 type deps struct {
 	q         *fakeQueries
-	owners    *fakeOwners
 	publisher *fakePublisher
 }
 
 func newDeps() *deps {
-	return &deps{q: &fakeQueries{}, owners: &fakeOwners{services: map[uuid.UUID]bool{}}, publisher: &fakePublisher{}}
+	return &deps{q: &fakeQueries{}, publisher: &fakePublisher{}}
 }
 
 // server собирает Echo со всеми маршрутами dialogs поверх фейков.
@@ -399,7 +385,7 @@ func (d *deps) server() *echo.Echo {
 	e := httpx.New(log)
 	tx := fakeTx(d.q)
 	dialogsroutes.RouteClientAPI(e, handler.NewClient(service.NewClient(d.q)))
-	dialogsroutes.RouteDialogAPI(e, handler.NewDialog(service.NewDialog(tx, d.q, d.owners)))
+	dialogsroutes.RouteDialogAPI(e, handler.NewDialog(service.NewDialog(tx, d.q)))
 	dialogsroutes.RouteMessageAPI(e, handler.NewMessage(service.NewMessage(tx, d.q, d.publisher, log)))
 	return e
 }
