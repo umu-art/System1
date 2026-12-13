@@ -21,7 +21,7 @@ const APIURL = "https://platform-api2.max.ru"
 
 const (
 	timeout       = 10 * time.Second
-	uploadTimeout = 10 * time.Minute
+	uploadTimeout = 4 * time.Minute
 	retryWait     = time.Second
 )
 

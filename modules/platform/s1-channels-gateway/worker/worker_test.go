@@ -237,15 +237,19 @@ func TestExtendErrorPastLeaseLosesJob(t *testing.T) {
 	s := newStore(worker.Job[string]{ID: 1})
 	s.extend = func(int) (bool, error) { return false, errBoom }
 	cause := make(chan error, 1)
+	var lost time.Duration
 	start(t, s, func(ctx context.Context, _ worker.Job[string]) error {
+		began := time.Now()
 		<-ctx.Done()
+		lost = time.Since(began)
 		cause <- context.Cause(ctx)
 		return ctx.Err()
 	}, config())
 
 	require.EqualError(t, <-cause, "lease lost")
+	require.Less(t, lost, config().Lease)
 	_, extends := s.counts()
-	require.GreaterOrEqual(t, extends, 4)
+	require.GreaterOrEqual(t, extends, 3)
 	require.Eventually(t, func() bool {
 		claims, _ := s.counts()
 		return claims >= 2

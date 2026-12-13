@@ -30,6 +30,7 @@ func (w *worker[T]) run(ctx context.Context) {
 			w.idle(ctx)
 			continue
 		}
+		job.Owner = w.owner
 		ctx := logx.With(ctx, slog.Int64(w.pool.cfg.Name+".id", job.ID))
 		w.finish(ctx, job, w.execute(ctx, job))
 	}
@@ -77,15 +78,19 @@ func (w *worker[T]) execute(ctx context.Context, job Job[T]) error {
 }
 
 func (w *worker[T]) extend(ctx context.Context, id int64, extended time.Time) (time.Time, bool) {
-	ok, err := w.pool.store.Extend(ctx, id, w.owner, w.pool.cfg.Lease)
+	expires := extended.Add(w.pool.cfg.Lease - w.pool.cfg.Heartbeat)
+	extendCtx, cancel := context.WithDeadline(ctx, expires)
+	defer cancel()
+	started := time.Now()
+	ok, err := w.pool.store.Extend(extendCtx, id, w.owner, w.pool.cfg.Lease)
 	switch {
 	case err == nil && ok:
-		return time.Now(), true
+		return started, true
 	case err == nil:
 		return extended, false
 	}
 	w.pool.warn(ctx, "extend lease failed", err)
-	return extended, time.Since(extended) <= w.pool.cfg.Lease
+	return extended, time.Now().Before(expires)
 }
 
 func (w *worker[T]) finish(ctx context.Context, job Job[T], err error) {

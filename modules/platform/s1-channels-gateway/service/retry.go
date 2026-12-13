@@ -13,10 +13,10 @@ import (
 )
 
 const (
-	sendFirstDelay    = time.Second
-	sendAttempts      = 5
-	firstSendDeadline = 30 * time.Second
-	reportRetryDelay  = 5 * time.Second
+	sendFirstDelay   = time.Second
+	sendAttempts     = 5
+	reportRetryDelay = 5 * time.Second
+	settleTimeout    = 10 * time.Second
 )
 
 func stopPermanent(err error) error {

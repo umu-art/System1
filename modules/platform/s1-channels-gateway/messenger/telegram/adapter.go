@@ -21,7 +21,7 @@ const APIURL = "https://api.telegram.org"
 
 const (
 	timeout       = 10 * time.Second
-	uploadTimeout = 10 * time.Minute
+	uploadTimeout = 4 * time.Minute
 	retryWait     = time.Second
 )
 

@@ -22,23 +22,26 @@ with next as (select o.id, (o.locked_until is not null)::boolean as reclaimed
               limit 1 for update skip locked)
 update channels_gateway.outbox
 set locked_until = now() + make_interval(secs => @lease_seconds::float8),
-    locked_by    = @locked_by::uuid
+    locked_by    = @locked_by::uuid,
+    attempts     = outbox.attempts + next.reclaimed::int
 from next
 where outbox.id = next.id
 returning outbox.id, outbox.created, outbox.message_id, outbox.channel_id, outbox.external_chat_id,
-    outbox.payload, outbox.sent_external_id, outbox.send_failed, outbox.attempts, next.reclaimed;
+    outbox.payload, outbox.sent_external_id, outbox.send_failed, outbox.attempts;
 
--- name: SetOutboxSentExternalID :exec
+-- name: SetOutboxSentExternalID :execrows
 update channels_gateway.outbox
 set sent_external_id = @sent_external_id,
     attempts         = 0
-where id = @id;
+where id = @id
+  and locked_by = @locked_by::uuid;
 
--- name: SetOutboxSendFailed :exec
+-- name: SetOutboxSendFailed :execrows
 update channels_gateway.outbox
 set send_failed = true,
     attempts    = 0
-where id = @id;
+where id = @id
+  and locked_by = @locked_by::uuid;
 
 -- name: ExtendOutbox :execrows
 update channels_gateway.outbox

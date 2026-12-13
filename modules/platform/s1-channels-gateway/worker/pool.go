@@ -14,6 +14,7 @@ import (
 type Job[T any] struct {
 	ID       int64
 	Attempts int
+	Owner    uuid.UUID
 	Row      T
 }
 
