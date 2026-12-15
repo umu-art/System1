@@ -288,6 +288,20 @@ func TestLoginOwnerCreatedConcurrently(t *testing.T) {
 	require.Equal(t, q.owner.ID.String(), testutil.DecodeJSON[ownersapi.OwnerDto](t, rec).Id)
 }
 
+func TestLoginAllowedEmail(t *testing.T) {
+	q := &fakeAuth{owner: newAuthOwner("classic"), byEmailErrs: []error{pgx.ErrNoRows}}
+	validCode(q)
+	e, _ := setupAuthAllowed(q, &fakeSender{}, service.OAuthProviders{}, []string{"petr@example.com", " Ivan@Example.com"})
+
+	rec := testutil.Do(t, e, http.MethodPost, loginPath,
+		ownersapi.LoginRequest{Email: "ivan@example.com", Code: testCode})
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.NotNil(t, q.created)
+	require.Equal(t, "ivan@example.com", *q.created)
+	tokenCookie(t, rec)
+}
+
 func TestLoginEmailNotAllowed(t *testing.T) {
 	tests := []struct {
 		name string

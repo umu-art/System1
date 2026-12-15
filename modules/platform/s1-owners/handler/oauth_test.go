@@ -306,6 +306,21 @@ func TestFinishOAuthHeaderCreatesOwnerWithoutNames(t *testing.T) {
 	require.Equal(t, "OAuth "+testAccessToken, p.infoAuth)
 }
 
+func TestFinishOAuthAllowedEmail(t *testing.T) {
+	p := newFakeProvider(t, map[string]any{"id": "1", "default_email": "Ivan@Example.com"})
+	q := &fakeAuth{owner: newAuthOwner("classic"), byEmailErrs: []error{pgx.ErrNoRows}}
+	e, _ := setupAuthAllowed(q, &fakeSender{}, p.providers(), []string{"petr@example.com", "ivan@example.com"})
+	loc, cookie := startOAuth(t, e, headerProvider)
+
+	rec := finishOAuth(t, e, url.Values{"code": {testProviderCode}, "state": {loc.Query().Get("state")}}, cookie)
+
+	require.Equal(t, http.StatusFound, rec.Code)
+	require.Equal(t, "/dashboard", rec.Header().Get(echo.HeaderLocation))
+	require.NotNil(t, q.createdWithNames)
+	require.Equal(t, "ivan@example.com", q.createdWithNames.Email)
+	cookieNamed(t, rec, "s1_token")
+}
+
 func TestFinishOAuthEmailNotAllowed(t *testing.T) {
 	p := newFakeProvider(t, map[string]any{"id": "1", "default_email": "ivan@example.com"})
 	q := &fakeAuth{owner: newAuthOwner("classic"), byEmailErrs: []error{pgx.ErrNoRows}}

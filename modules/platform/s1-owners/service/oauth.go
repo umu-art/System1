@@ -172,7 +172,7 @@ func (s *OAuth) Finish(ctx context.Context, cookie string, cb OAuthCallback) (st
 	}
 	first := providerName(valueAt(info, p.FirstNamePath))
 	last := providerName(valueAt(info, p.LastNamePath))
-	row, err := ownerByEmail(ctx, s.q, s.settings.Allowed, email, func() (sqlc.GetOwnerWithRoleRow, error) {
+	_, token, err := signInByEmail(ctx, s.q, s.tokens, s.settings.Allowed, email, func() (sqlc.GetOwnerWithRoleRow, error) {
 		created, err := s.q.CreateOwnerWithNames(ctx, sqlc.CreateOwnerWithNamesParams{
 			Email:     email,
 			FirstName: nullable(first),
@@ -183,7 +183,7 @@ func (s *OAuth) Finish(ctx context.Context, cookie string, cb OAuthCallback) (st
 	if err != nil {
 		return "", err
 	}
-	return s.tokens.Issue(row.ID, row.Role)
+	return token, nil
 }
 
 func (s *OAuth) parseCookie(cookie string) (oauthClaims, error) {
