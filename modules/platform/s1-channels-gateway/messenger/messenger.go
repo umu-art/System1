@@ -17,6 +17,7 @@ type Adapter interface {
 	DownloadURL(ctx context.Context, token, ref string) (string, error)
 
 	SendReply(ctx context.Context, token, chatID string, r Reply) (string, error)
+	AnswerCallback(ctx context.Context, token, callbackID string) error
 
 	GetBot(ctx context.Context, token string) (Bot, error)
 	SetWebhook(ctx context.Context, token, url, secret string) error
@@ -39,6 +40,7 @@ type Message struct {
 	Text              string
 	Files             []File
 	DroppedFiles      int
+	CallbackID        string
 }
 
 type Kind string
@@ -57,8 +59,15 @@ type File struct {
 }
 
 type Reply struct {
-	Text  string
-	Files []ReplyFile
+	Text    string
+	Files   []ReplyFile
+	Buttons []Button
+}
+
+type Button struct {
+	Text    string
+	Command string
+	URL     string
 }
 
 type ReplyFile struct {

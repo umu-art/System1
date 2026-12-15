@@ -85,11 +85,22 @@ func TestSetWebhook(t *testing.T) {
 		require.Equal(t, map[string]any{
 			"url":             "https://example.com/hook",
 			"secret_token":    "s",
-			"allowed_updates": []any{"message"},
+			"allowed_updates": []any{"message", "callback_query"},
 		}, p)
 	})
 
 	require.NoError(t, a.SetWebhook(t.Context(), token, "https://example.com/hook", "s"))
+}
+
+func TestAnswerCallback(t *testing.T) {
+	a := server(t, http.StatusOK, `{"ok":true,"result":true}`, func(r *http.Request) {
+		require.Equal(t, "/bot"+token+"/answerCallbackQuery", r.URL.Path)
+		var p map[string]any
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&p))
+		require.Equal(t, map[string]any{"callback_query_id": "cb-1"}, p)
+	})
+
+	require.NoError(t, a.AnswerCallback(t.Context(), token, "cb-1"))
 }
 
 func TestDeleteWebhook(t *testing.T) {

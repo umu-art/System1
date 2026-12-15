@@ -109,6 +109,25 @@ func TestCreateMessageOutboundFiles(t *testing.T) {
 	}}, d.publisher.msgs)
 }
 
+func TestCreateMessageOutboundButtons(t *testing.T) {
+	d := newDeps()
+	_, dialogID := withDialog(d)
+	buttons := []dialogsapi.MessageButton{
+		{Text: "Вариант A", Command: "/opt_a"},
+		{Text: "Оплатить", Url: "https://pay.example/123"},
+	}
+
+	code, got := postMessage(t, d, map[string]any{"dialogId": dialogID, "direction": "outbound", "text": "Выберите", "buttons": buttons})
+
+	require.Equal(t, http.StatusCreated, code)
+	require.Equal(t, buttons, got.Buttons)
+	require.Equal(t, []published{{
+		queue: "s1.dialogs.outbound",
+		body: `{"messageId":"` + got.Id + `","dialogId":"` + dialogID.String() + `","text":"Выберите",` +
+			`"buttons":[{"text":"Вариант A","command":"/opt_a"},{"text":"Оплатить","url":"https://pay.example/123"}]}`,
+	}}, d.publisher.msgs)
+}
+
 func TestCreateMessageOutboundNotServed(t *testing.T) {
 	for name, set := range map[string]func(d *deps){
 		"клиент заблокирован или тариф не позволяет": func(d *deps) { d.q.unserved = true },
@@ -209,6 +228,12 @@ func TestCreateMessageInvalid(t *testing.T) {
 		"fileIds не uuid":       {"dialogId": dialogID, "direction": "outbound", "fileIds": []string{"abc"}},
 		"неизвестный direction": {"dialogId": dialogID, "direction": "sideways", "text": "Привет"},
 		"dialogId не uuid":      {"dialogId": "abc", "direction": "outbound", "text": "Ответ"},
+		"inbound с buttons":     {"dialogId": dialogID, "clientId": clientID, "direction": "inbound", "text": "Привет", "buttons": []map[string]any{{"text": "A", "command": "/a"}}},
+		"кнопка без text":       {"dialogId": dialogID, "direction": "outbound", "text": "Ответ", "buttons": []map[string]any{{"text": " ", "command": "/a"}}},
+		"кнопка без действия":   {"dialogId": dialogID, "direction": "outbound", "text": "Ответ", "buttons": []map[string]any{{"text": "A"}}},
+		"кнопка с двумя":        {"dialogId": dialogID, "direction": "outbound", "text": "Ответ", "buttons": []map[string]any{{"text": "A", "command": "/a", "url": "https://a.ru"}}},
+		"кривая command":        {"dialogId": dialogID, "direction": "outbound", "text": "Ответ", "buttons": []map[string]any{{"text": "A", "command": "opt"}}},
+		"кривой url":            {"dialogId": dialogID, "direction": "outbound", "text": "Ответ", "buttons": []map[string]any{{"text": "A", "url": "ftp://a.ru"}}},
 		"длинный externalId":    {"dialogId": dialogID, "clientId": clientID, "direction": "inbound", "text": "Привет", "externalId": strings.Repeat("1", 256)},
 	} {
 		t.Run(name, func(t *testing.T) {

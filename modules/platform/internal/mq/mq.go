@@ -38,6 +38,14 @@ type OutboundMessage struct {
 	DialogID  string   `json:"dialogId"`
 	Text      string   `json:"text,omitempty"`
 	FileIDs   []string `json:"fileIds,omitempty"`
+	Buttons   []Button `json:"buttons,omitempty"`
+}
+
+// Button — кнопка под ответом, у неё есть command или url.
+type Button struct {
+	Text    string `json:"text"`
+	Command string `json:"command,omitempty"`
+	URL     string `json:"url,omitempty"`
 }
 
 // Conn держит соединение с RabbitMQ и восстанавливает его после разрыва.

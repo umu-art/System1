@@ -840,6 +840,12 @@ components:
           items:
             type: string
             format: uuid
+        buttons:
+          type: array
+          description: Кнопки под ответом.
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/MessageButton'
         externalId:
           type: string
           description: Идентификатор сообщения на платформе, если он уже известен (для входящих сообщений).
@@ -916,6 +922,11 @@ components:
           items:
             type: string
             format: uuid
+        buttons:
+          type: array
+          description: Кнопки под ответом.
+          items:
+            $ref: '#/components/schemas/MessageButton'
         externalId:
           type: string
           description: Идентификатор сообщения на платформе. У ответа появляется после успешной отправки.
@@ -936,6 +947,28 @@ components:
           format: date-time
           description: Когда сообщение сохранено в системе.
           example: '2026-11-24T10:00:01Z'
+
+    MessageButton:
+      type: object
+      description: Кнопка под ответом.
+      required:
+        - text
+      properties:
+        text:
+          type: string
+          minLength: 1
+          description: Подпись кнопки.
+          example: Вариант A
+        command:
+          type: string
+          pattern: '^/[a-z0-9_]{1,32}$'
+          description: Команда, которая придёт от клиента сообщением при нажатии.
+          example: /opt_a
+        url:
+          type: string
+          pattern: '^(?:https?|tg)://[^\s]+$'
+          description: Ссылка, которая откроется при нажатии.
+          example: https://pay.example/123
 
     MessagePageDto:
       type: object

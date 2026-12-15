@@ -16,8 +16,16 @@ const maxDownloadSize = 20 << 20
 const chatPrivate = "private"
 
 type update struct {
-	UpdateID *int64   `json:"update_id"`
-	Message  *message `json:"message"`
+	UpdateID      *int64         `json:"update_id"`
+	Message       *message       `json:"message"`
+	CallbackQuery *callbackQuery `json:"callback_query"`
+}
+
+type callbackQuery struct {
+	ID      string   `json:"id"`
+	From    *user    `json:"from"`
+	Message *message `json:"message"`
+	Data    string   `json:"data"`
 }
 
 type message struct {
@@ -59,6 +67,16 @@ func (a *Adapter) Inspect(body []byte) (messenger.Inspection, error) {
 	if err != nil {
 		return messenger.Inspection{}, err
 	}
+	if q := u.CallbackQuery; q != nil {
+		if !pressedByPerson(q) {
+			return messenger.Inspection{}, nil
+		}
+		return messenger.Inspection{
+			Store:          true,
+			ExternalChatID: strconv.FormatInt(q.Message.Chat.ID, 10),
+			DedupKey:       strconv.FormatInt(*u.UpdateID, 10),
+		}, nil
+	}
 	m := u.Message
 	if !fromPerson(m) {
 		return messenger.Inspection{}, nil
@@ -77,6 +95,9 @@ func (a *Adapter) Parse(payload []byte) (messenger.Message, error) {
 	u, err := parseUpdate(payload)
 	if err != nil {
 		return messenger.Message{}, err
+	}
+	if u.CallbackQuery != nil {
+		return parseCallback(u.CallbackQuery)
 	}
 	m := u.Message
 	if !fromPerson(m) {
@@ -102,6 +123,21 @@ func (a *Adapter) Parse(payload []byte) (messenger.Message, error) {
 	return msg, nil
 }
 
+func parseCallback(q *callbackQuery) (messenger.Message, error) {
+	if !pressedByPerson(q) {
+		return messenger.Message{}, errors.New("telegram: callback is not pressed by a person")
+	}
+	return messenger.Message{
+		ExternalChatID:    strconv.FormatInt(q.Message.Chat.ID, 10),
+		ExternalUserID:    strconv.FormatInt(q.From.ID, 10),
+		DisplayName:       strings.TrimSpace(q.From.FirstName + " " + q.From.LastName),
+		Language:          q.From.LanguageCode,
+		ExternalMessageID: q.ID,
+		Text:              q.Data,
+		CallbackID:        q.ID,
+	}, nil
+}
+
 func parseUpdate(body []byte) (update, error) {
 	var u update
 	if err := json.Unmarshal(body, &u); err != nil {
@@ -115,6 +151,10 @@ func parseUpdate(body []byte) (update, error) {
 
 func fromPerson(m *message) bool {
 	return m != nil && m.Chat.Type == chatPrivate && m.From != nil && !m.From.IsBot
+}
+
+func pressedByPerson(q *callbackQuery) bool {
+	return q.ID != "" && q.Message != nil && q.Message.Chat.Type == chatPrivate && q.From != nil && !q.From.IsBot && strings.TrimSpace(q.Data) != ""
 }
 
 func text(m *message) string {

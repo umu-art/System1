@@ -94,15 +94,16 @@ func (f *fakeAPI) receiveMessage(w http.ResponseWriter, r *http.Request) {
 		Attachments []struct {
 			Type    string `json:"type"`
 			Payload struct {
-				Token  string                       `json:"token"`
-				Photos map[string]map[string]string `json:"photos"`
+				Token   string                       `json:"token"`
+				Photos  map[string]map[string]string `json:"photos"`
+				Buttons json.RawMessage              `json:"buttons"`
 			} `json:"payload"`
 		} `json:"attachments"`
 	}
 	require.NoError(f.t, json.NewDecoder(r.Body).Decode(&body))
 	m := sentMessage{ChatID: r.URL.Query().Get("chat_id"), Text: body.Text}
 	for _, att := range body.Attachments {
-		tok := att.Payload.Token
+		tok := att.Payload.Token + string(att.Payload.Buttons)
 		for _, p := range att.Payload.Photos {
 			tok = p["token"]
 		}
@@ -136,6 +137,60 @@ func TestSendReplyTextOnly(t *testing.T) {
 	require.Equal(t, "mid.1", id)
 	require.Equal(t, []sentMessage{{ChatID: "77", Text: "привет"}}, api.messages)
 	require.Empty(t, api.uploads)
+}
+
+var buttons = []messenger.Button{{Text: "Да", Command: "/yes"}, {Text: "Сайт", URL: "https://example.com"}}
+
+const wantKeyboard = `inline_keyboard:[[{"type":"callback","text":"Да","payload":"/yes"}],[{"type":"link","text":"Сайт","url":"https://example.com"}]]`
+
+func TestSendReplyTextWithButtons(t *testing.T) {
+	api, a := newFakeAPI(t)
+
+	_, err := a.SendReply(t.Context(), token, "77", messenger.Reply{Text: "привет", Buttons: buttons})
+
+	require.NoError(t, err)
+	require.Equal(t, []sentMessage{{ChatID: "77", Text: "привет", Attachments: []string{wantKeyboard}}}, api.messages)
+}
+
+func TestSendReplyFileWithButtons(t *testing.T) {
+	api, a := newFakeAPI(t)
+	reply := messenger.Reply{Text: "файл", Files: []messenger.ReplyFile{replyFile(messenger.KindDocument, "c.pdf")}, Buttons: buttons}
+
+	_, err := a.SendReply(t.Context(), token, "77", reply)
+
+	require.NoError(t, err)
+	require.Equal(t, []sentMessage{{ChatID: "77", Text: "файл", Attachments: []string{"file:file-1", wantKeyboard}}}, api.messages)
+}
+
+func TestSendReplyButtonsOnLastMessage(t *testing.T) {
+	api, a := newFakeAPI(t)
+	reply := messenger.Reply{Text: "файлы", Files: []messenger.ReplyFile{
+		replyFile(messenger.KindPhoto, "a.jpg"),
+		replyFile(messenger.KindDocument, "c.pdf"),
+	}, Buttons: buttons}
+
+	_, err := a.SendReply(t.Context(), token, "77", reply)
+
+	require.NoError(t, err)
+	require.Equal(t, []sentMessage{
+		{ChatID: "77", Text: "файлы", Attachments: []string{"image:image-1"}},
+		{ChatID: "77", Attachments: []string{"file:file-2", wantKeyboard}},
+	}, api.messages)
+}
+
+func TestSendReplyButtonsTakeAttachmentPlace(t *testing.T) {
+	api, a := newFakeAPI(t)
+	var files []messenger.ReplyFile
+	for i := range 12 {
+		files = append(files, replyFile(messenger.KindPhoto, fmt.Sprintf("%d.jpg", i)))
+	}
+
+	_, err := a.SendReply(t.Context(), token, "77", messenger.Reply{Files: files, Buttons: buttons})
+
+	require.NoError(t, err)
+	require.Len(t, api.messages, 2)
+	require.Len(t, api.messages[0].Attachments, 11)
+	require.Equal(t, []string{"image:image-12", wantKeyboard}, api.messages[1].Attachments)
 }
 
 func TestSendReplySplitsAndUploads(t *testing.T) {

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/google/uuid"
@@ -52,10 +53,14 @@ func messageInput(req dialogsapi.CreateMessageRequest) (service.MessageInput, er
 	if err != nil {
 		return service.MessageInput{}, err
 	}
+	if err := checkButtons(req.Buttons); err != nil {
+		return service.MessageInput{}, err
+	}
 	in := service.MessageInput{
 		DialogID:  dialogID,
 		Direction: req.Direction,
 		FileIDs:   fileIDs,
+		Buttons:   req.Buttons,
 	}
 	if strings.TrimSpace(req.Text) != "" {
 		in.Text = &req.Text
@@ -70,6 +75,9 @@ func messageInput(req dialogsapi.CreateMessageRequest) (service.MessageInput, er
 			return service.MessageInput{}, err
 		}
 		in.ClientID = &clientID
+		if len(req.Buttons) != 0 {
+			return service.MessageInput{}, apperr.Invalid("buttons are only for outbound messages")
+		}
 		if req.ExternalId != "" {
 			in.ExternalID = &req.ExternalId
 		}
@@ -84,6 +92,28 @@ func messageInput(req dialogsapi.CreateMessageRequest) (service.MessageInput, er
 		return service.MessageInput{}, apperr.Invalid("direction must be inbound or outbound")
 	}
 	return in, nil
+}
+
+var (
+	buttonCommand = regexp.MustCompile(`^/[a-z0-9_]{1,32}$`)
+	buttonURL     = regexp.MustCompile(`^(?:https?|tg)://[^\s]+$`)
+)
+
+// checkButtons проверяет, что у каждой кнопки есть подпись и ровно одно из command или url.
+func checkButtons(buttons []dialogsapi.MessageButton) error {
+	for _, b := range buttons {
+		switch {
+		case strings.TrimSpace(b.Text) == "":
+			return apperr.Invalid("button text is required")
+		case (b.Command == "") == (b.Url == ""):
+			return apperr.Invalid("button must have either command or url")
+		case b.Command != "" && !buttonCommand.MatchString(b.Command):
+			return apperr.Invalid("button command must match ^/[a-z0-9_]{1,32}$")
+		case b.Url != "" && !buttonURL.MatchString(b.Url):
+			return apperr.Invalid("button url must be an http, https or tg link")
+		}
+	}
+	return nil
 }
 
 // parseFileIDs читает fileIds, пустой список тоже не nil: в базе столбец not null.
