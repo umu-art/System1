@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils'
 const OAUTH_ERRORS: Record<string, string> = {
   denied: 'Вход отменён',
   no_email: 'Сервис входа не передал email. Войдите по коду из письма',
+  not_allowed: 'Регистрация ограничена',
   failed: 'Не удалось войти, попробуйте ещё раз',
 }
 
@@ -73,6 +74,10 @@ export function LoginPage() {
         setNotice('Код уже отправляли недавно. Проверьте почту или запросите новый чуть позже')
         return true
       }
+      if (status === 403) {
+        setError('Регистрация ограничена')
+        return false
+      }
       setError(status === 400 ? 'Проверьте email' : 'Не удалось отправить код, попробуйте ещё раз')
       return false
     } finally {
@@ -111,8 +116,13 @@ export function LoginPage() {
         queryClient.setQueryData(queryKeys.me(), owner)
         navigate('/dashboard', { replace: true })
       } catch (err) {
+        const status = statusOf(err)
         setError(
-          statusOf(err) === 401 ? 'Код неверный или истёк' : 'Не удалось войти, попробуйте ещё раз',
+          status === 401
+            ? 'Код неверный или истёк'
+            : status === 403
+              ? 'Регистрация ограничена'
+              : 'Не удалось войти, попробуйте ещё раз',
         )
         setBusy(false)
         setAssembling(false)

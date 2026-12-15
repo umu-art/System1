@@ -37,18 +37,22 @@ type CodeSettings struct {
 
 // Auth входит по коду из письма и отвечает, кто вошёл.
 type Auth struct {
-	q      sqlc.Querier
-	tokens *Tokens
-	sender CodeSender
-	codes  CodeSettings
+	q       sqlc.Querier
+	tokens  *Tokens
+	sender  CodeSender
+	codes   CodeSettings
+	allowed AllowedEmails
 }
 
-func NewAuth(q sqlc.Querier, tokens *Tokens, sender CodeSender, codes CodeSettings) *Auth {
-	return &Auth{q: q, tokens: tokens, sender: sender, codes: codes}
+func NewAuth(q sqlc.Querier, tokens *Tokens, sender CodeSender, codes CodeSettings, allowed AllowedEmails) *Auth {
+	return &Auth{q: q, tokens: tokens, sender: sender, codes: codes, allowed: allowed}
 }
 
 // SendCode сохраняет новый код для email и отправляет его письмом; email уже в нижнем регистре.
 func (s *Auth) SendCode(ctx context.Context, email string) error {
+	if err := s.allowed.Check(email); err != nil {
+		return err
+	}
 	code, err := newCode()
 	if err != nil {
 		return err
@@ -96,18 +100,30 @@ func (s *Auth) Login(ctx context.Context, email, code string) (ownersapi.OwnerDt
 	if n == 0 {
 		return ownersapi.OwnerDto{}, "", apperr.Unauthenticated("invalid code")
 	}
-	row, err := ownerByEmail(ctx, s.q, email, func() (sqlc.GetOwnerWithRoleRow, error) {
+	row, token, err := signInByEmail(ctx, s.q, s.tokens, s.allowed, email, func() (sqlc.GetOwnerWithRoleRow, error) {
 		created, err := s.q.CreateOwnerByEmail(ctx, email)
 		return sqlc.GetOwnerWithRoleRow(created), err
 	})
 	if err != nil {
 		return ownersapi.OwnerDto{}, "", err
 	}
-	token, err := s.tokens.Issue(row.ID, row.Role)
-	if err != nil {
-		return ownersapi.OwnerDto{}, "", err
-	}
 	return authOwnerDto(row), token, nil
+}
+
+// signInByEmail проверяет email по allowed, находит или создаёт владельца через create и выпускает ему токен.
+func signInByEmail(ctx context.Context, q sqlc.Querier, tokens *Tokens, allowed AllowedEmails, email string, create func() (sqlc.GetOwnerWithRoleRow, error)) (sqlc.GetOwnerWithRoleRow, string, error) {
+	if err := allowed.Check(email); err != nil {
+		return sqlc.GetOwnerWithRoleRow{}, "", err
+	}
+	row, err := ownerByEmail(ctx, q, email, create)
+	if err != nil {
+		return sqlc.GetOwnerWithRoleRow{}, "", err
+	}
+	token, err := tokens.Issue(row.ID, row.Role)
+	if err != nil {
+		return sqlc.GetOwnerWithRoleRow{}, "", err
+	}
+	return row, token, nil
 }
 
 // ownerByEmail находит неудалённого владельца по email, а если его нет, создаёт его через create.

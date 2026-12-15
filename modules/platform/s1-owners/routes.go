@@ -22,8 +22,10 @@ func registerRoutes(e *echo.Echo, cfg Config, pool *pgxpool.Pool, log *slog.Logg
 	q := sqlc.New(pool)
 	tx := service.NewTx(pool)
 	tokens := service.NewTokens(cfg.JWTSecret, cfg.TokenTTL)
+	allowed := service.NewAllowedEmails(cfg.AllowedEmails)
+	log.Info("allowed emails", "allowed_emails.enabled", len(allowed) > 0, "allowed_emails.count", len(allowed))
 	e.Use(handler.RequireOwner(tokens, "GET /api/owners/me", "PUT /api/owners/me", "GET /api/owners/context"))
-	ownersroutes.RouteOwnerAPI(e, handler.NewOwner(service.NewOwner(tx, q)))
+	ownersroutes.RouteOwnerAPI(e, handler.NewOwner(service.NewOwner(tx, q, allowed)))
 	ownersroutes.RouteServiceAPI(e, handler.NewService(service.NewService(q)))
 	sender := mail.NewSender(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUsername, cfg.SMTPPassword)
 	codes := service.CodeSettings{
@@ -36,8 +38,9 @@ func registerRoutes(e *echo.Echo, cfg Config, pool *pgxpool.Pool, log *slog.Logg
 		RedirectURI: cfg.OAuthRedirectURI,
 		Secret:      cfg.JWTSecret,
 		CookieTTL:   cfg.OAuthCookieTTL,
+		Allowed:     allowed,
 	})
-	auth := handler.NewAuth(service.NewAuth(q, tokens, sender, codes), oauth, cfg.TokenTTL, cfg.OAuthCookieTTL)
+	auth := handler.NewAuth(service.NewAuth(q, tokens, sender, codes, allowed), oauth, cfg.TokenTTL, cfg.OAuthCookieTTL)
 	ownersroutes.RouteAuthAPI(e, auth)
 	ownersroutes.RouteContextAPI(e, handler.NewContext(service.NewContext(q)))
 }

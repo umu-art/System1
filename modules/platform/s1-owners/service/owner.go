@@ -17,16 +17,20 @@ import (
 const uniqueEmail = "uk_owners_email"
 
 type Owner struct {
-	tx Tx
-	q  sqlc.Querier
+	tx      Tx
+	q       sqlc.Querier
+	allowed AllowedEmails
 }
 
-func NewOwner(tx Tx, q sqlc.Querier) *Owner {
-	return &Owner{tx: tx, q: q}
+func NewOwner(tx Tx, q sqlc.Querier, allowed AllowedEmails) *Owner {
+	return &Owner{tx: tx, q: q, allowed: allowed}
 }
 
 // Create регистрирует владельца.
 func (s *Owner) Create(ctx context.Context, req ownersapi.CreateOwnerRequest) (ownersapi.OwnerDto, error) {
+	if err := s.allowed.Check(req.Email); err != nil {
+		return ownersapi.OwnerDto{}, err
+	}
 	row, err := s.q.CreateOwner(ctx, sqlc.CreateOwnerParams{
 		FirstName: nullable(req.FirstName),
 		LastName:  nullable(req.LastName),
