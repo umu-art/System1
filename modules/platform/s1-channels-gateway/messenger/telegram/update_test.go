@@ -40,6 +40,23 @@ func TestInspect(t *testing.T) {
 			body: `{"update_id":7,"message":{"chat":{"id":42,"type":"private"},"from":{"id":42},"text":"  ","sticker":{}}}`,
 		},
 		{
+			name: "button pressed",
+			body: `{"update_id":7,"callback_query":{"id":"cb-1","from":{"id":43},"message":{"chat":{"id":42,"type":"private"},"from":{"id":1,"is_bot":true}},"data":"/yes"}}`,
+			want: messenger.Inspection{Store: true, ExternalChatID: "42", DedupKey: "7"},
+		},
+		{
+			name: "button pressed in group",
+			body: `{"update_id":7,"callback_query":{"id":"cb-1","from":{"id":43},"message":{"chat":{"id":-1,"type":"group"}},"data":"/yes"}}`,
+		},
+		{
+			name: "button without message",
+			body: `{"update_id":7,"callback_query":{"id":"cb-1","from":{"id":43},"inline_message_id":"i","data":"/yes"}}`,
+		},
+		{
+			name: "button without data",
+			body: `{"update_id":7,"callback_query":{"id":"cb-1","from":{"id":43},"message":{"chat":{"id":42,"type":"private"}},"game_short_name":"g"}}`,
+		},
+		{
 			name: "not a message",
 			body: `{"update_id":7,"edited_message":{"chat":{"id":42,"type":"private"},"from":{"id":42},"text":"hi"}}`,
 		},
@@ -82,6 +99,27 @@ func TestParse(t *testing.T) {
 		SentAt:            time.Unix(1700000000, 0).UTC(),
 		Text:              "look",
 		Files:             []messenger.File{{Kind: messenger.KindPhoto, Ref: "big"}},
+	}, got)
+}
+
+func TestParseCallback(t *testing.T) {
+	a := New(APIURL, testutil.DiscardLog())
+	body := `{"update_id":7,"callback_query":{"id":"cb-1",
+		"from":{"id":43,"first_name":"Ann","last_name":"Lee","language_code":"ru"},
+		"message":{"message_id":5,"date":1700000000,"chat":{"id":42,"type":"private"},"from":{"id":1,"is_bot":true}},
+		"data":"/yes"}}`
+
+	got, err := a.Parse([]byte(body))
+
+	require.NoError(t, err)
+	require.Equal(t, messenger.Message{
+		ExternalChatID:    "42",
+		ExternalUserID:    "43",
+		DisplayName:       "Ann Lee",
+		Language:          "ru",
+		ExternalMessageID: "cb-1",
+		Text:              "/yes",
+		CallbackID:        "cb-1",
 	}, got)
 }
 

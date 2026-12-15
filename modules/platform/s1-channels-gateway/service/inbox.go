@@ -111,6 +111,11 @@ func (s *Inbox) receive(ctx context.Context, chat inboxChat, msg messenger.Messa
 	if err != nil {
 		return err
 	}
+	if msg.CallbackID != "" {
+		if err := chat.adapter.AnswerCallback(ctx, chat.token, msg.CallbackID); err != nil {
+			s.log.WarnContext(ctx, "callback not answered", slog.String("exception.message", err.Error()))
+		}
+	}
 	if msg.DroppedFiles > 0 {
 		s.reportDropped(ctx, dialogID)
 	}

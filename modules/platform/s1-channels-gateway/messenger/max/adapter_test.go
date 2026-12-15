@@ -77,7 +77,7 @@ func TestSetWebhook(t *testing.T) {
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&p))
 		require.Equal(t, map[string]any{
 			"url":          "https://example.com/hook",
-			"update_types": []any{"message_created", "bot_started"},
+			"update_types": []any{"message_created", "bot_started", "message_callback"},
 			"secret":       "s",
 		}, p)
 	})
@@ -91,6 +91,27 @@ func TestSetWebhookNotSuccess(t *testing.T) {
 	err := a.SetWebhook(t.Context(), token, "https://example.com/hook", "s")
 
 	require.ErrorContains(t, err, "bad.url")
+}
+
+func TestAnswerCallback(t *testing.T) {
+	a := server(t, http.StatusOK, `{"success":true}`, func(r *http.Request) {
+		require.Equal(t, http.MethodPost, r.Method)
+		require.Equal(t, "/answers", r.URL.Path)
+		require.Equal(t, "cb-1", r.URL.Query().Get("callback_id"))
+		var p map[string]any
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&p))
+		require.Empty(t, p)
+	})
+
+	require.NoError(t, a.AnswerCallback(t.Context(), token, "cb-1"))
+}
+
+func TestAnswerCallbackNotSuccess(t *testing.T) {
+	a := server(t, http.StatusOK, `{"success":false,"code":"not.found","message":"callback not found"}`, nil)
+
+	err := a.AnswerCallback(t.Context(), token, "cb-1")
+
+	require.ErrorContains(t, err, "not.found")
 }
 
 func TestDeleteWebhook(t *testing.T) {

@@ -61,27 +61,31 @@ func (a *Adapter) GetBot(ctx context.Context, token string) (messenger.Bot, erro
 func (a *Adapter) SetWebhook(ctx context.Context, token, webhookURL, secret string) error {
 	params := map[string]any{
 		"url":          webhookURL,
-		"update_types": []string{updateMessageCreated, updateBotStarted},
+		"update_types": []string{updateMessageCreated, updateBotStarted, updateMessageCallback},
 		"secret":       secret,
 	}
-	return a.subscription(ctx, token, http.MethodPost, nil, params)
+	return a.simple(ctx, token, http.MethodPost, "/subscriptions", nil, params)
 }
 
 func (a *Adapter) DeleteWebhook(ctx context.Context, token, webhookURL string) error {
-	return a.subscription(ctx, token, http.MethodDelete, url.Values{"url": {webhookURL}}, nil)
+	return a.simple(ctx, token, http.MethodDelete, "/subscriptions", url.Values{"url": {webhookURL}}, nil)
 }
 
-func (a *Adapter) subscription(ctx context.Context, token, method string, query url.Values, params any) error {
+func (a *Adapter) AnswerCallback(ctx context.Context, token, callbackID string) error {
+	return a.simple(ctx, token, http.MethodPost, "/answers", url.Values{"callback_id": {callbackID}}, struct{}{})
+}
+
+func (a *Adapter) simple(ctx context.Context, token, method, path string, query url.Values, params any) error {
 	var r struct {
 		Success bool   `json:"success"`
 		Code    string `json:"code"`
 		Message string `json:"message"`
 	}
-	if err := a.call(ctx, token, method, "/subscriptions", query, params, &r); err != nil {
+	if err := a.call(ctx, token, method, path, query, params, &r); err != nil {
 		return err
 	}
 	if !r.Success {
-		return fmt.Errorf("max %s /subscriptions: %s: %s", method, r.Code, r.Message)
+		return fmt.Errorf("max %s %s: %s: %s", method, path, r.Code, r.Message)
 	}
 	return nil
 }

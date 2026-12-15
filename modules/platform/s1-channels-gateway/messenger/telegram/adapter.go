@@ -62,13 +62,17 @@ func (a *Adapter) SetWebhook(ctx context.Context, token, webhookURL, secret stri
 	params := map[string]any{
 		"url":             webhookURL,
 		"secret_token":    secret,
-		"allowed_updates": []string{"message"},
+		"allowed_updates": []string{"message", "callback_query"},
 	}
 	return a.call(ctx, token, "setWebhook", params, nil)
 }
 
 func (a *Adapter) DeleteWebhook(ctx context.Context, token, _ string) error {
 	return a.call(ctx, token, "deleteWebhook", struct{}{}, nil)
+}
+
+func (a *Adapter) AnswerCallback(ctx context.Context, token, callbackID string) error {
+	return a.call(ctx, token, "answerCallbackQuery", map[string]any{"callback_query_id": callbackID}, nil)
 }
 
 func (a *Adapter) DownloadURL(ctx context.Context, token, ref string) (string, error) {

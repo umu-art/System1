@@ -111,6 +111,13 @@ type inboxAdapter struct {
 	msg         messenger.Message
 	downloadErr error
 	downloads   []string
+	answered    []string
+	answerErr   error
+}
+
+func (f *inboxAdapter) AnswerCallback(_ context.Context, token, callbackID string) error {
+	f.answered = append(f.answered, token+"/"+callbackID)
+	return f.answerErr
 }
 
 func (f *inboxAdapter) Parse(_ []byte) (messenger.Message, error) {
@@ -197,6 +204,50 @@ func TestHandleNewMessage(t *testing.T) {
 		ExternalId: "100",
 		SentAt:     msg.SentAt,
 	}}, env.dialogs.messages)
+}
+
+func callbackMessage() messenger.Message {
+	msg := textMessage()
+	msg.ExternalMessageID, msg.Text, msg.CallbackID = "cb-1", "/yes", "cb-1"
+	return msg
+}
+
+func TestHandleCallbackAnsweredAfterSave(t *testing.T) {
+	env := newInboxEnv(t, callbackMessage())
+
+	require.NoError(t, env.handle(t))
+
+	require.Len(t, env.dialogs.messages, 1)
+	require.Equal(t, "/yes", env.dialogs.messages[0].Text)
+	require.Equal(t, "cb-1", env.dialogs.messages[0].ExternalId)
+	require.Equal(t, []string{inboxToken + "/cb-1"}, env.adapter.answered)
+}
+
+func TestHandleCallbackAnswerFailureIgnored(t *testing.T) {
+	env := newInboxEnv(t, callbackMessage())
+	env.adapter.answerErr = errors.New("query is too old")
+
+	require.NoError(t, env.handle(t))
+
+	require.Len(t, env.dialogs.messages, 1)
+	require.Len(t, env.adapter.answered, 1)
+}
+
+func TestHandleCallbackNotAnsweredWhenNotSaved(t *testing.T) {
+	env := newInboxEnv(t, callbackMessage())
+	env.dialogs.messageErr = []error{errors.New("dialogs unavailable")}
+
+	require.Error(t, env.handle(t))
+
+	require.Empty(t, env.adapter.answered)
+}
+
+func TestHandleTextNotAnswered(t *testing.T) {
+	env := newInboxEnv(t, textMessage())
+
+	require.NoError(t, env.handle(t))
+
+	require.Empty(t, env.adapter.answered)
 }
 
 func TestHandleDialogRemoved(t *testing.T) {
