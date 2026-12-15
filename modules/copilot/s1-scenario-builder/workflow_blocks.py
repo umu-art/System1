@@ -261,8 +261,9 @@ def review_build(build):
     workflow_issues = build.get("workflow_issues")
     needs_rebuild = build.get("needs_rebuild", False)
     expression_check_pending = build.get("expression_check_pending", False)
+    blocking_findings = [finding for finding in findings if finding["kind"] != "api_documentation"]
     status = "ready"
-    if needs_rebuild or expression_check_pending or issues or findings or pending or workflow_issues is None or workflow_issues:
+    if needs_rebuild or expression_check_pending or issues or blocking_findings or pending or workflow_issues is None:
         status = "draft" if blocks else "blocked"
     summary = {
         "workflow": build["title"],

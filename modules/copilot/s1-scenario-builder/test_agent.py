@@ -432,7 +432,7 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(draft["block_issues"], [])
         self.assertIsNone(draft["workflow_issues"])
         rejected = agent.validate_workflow_blocks(0)
-        self.assertEqual(rejected["status"], "draft")
+        self.assertEqual(rejected["status"], "ready")
         self.assertEqual(rejected["workflow_issues"], [issue])
         self.assertEqual(agent.validate_workflow_blocks(0), rejected)
 
@@ -440,8 +440,104 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(model.builds[-1]["previous_workflow_issues"], [issue])
         self.assertEqual(repaired["status"], "draft")
         self.assertIsNone(repaired["workflow_issues"])
-        self.assertEqual(agent.validate_workflow_blocks(0)["status"], "ready")
+        final = agent.validate_workflow_blocks(0)
+        self.assertEqual(final["status"], "ready")
+        self.assertEqual(final["workflow_issues"], [])
         self.assertEqual(model.responses, [])
+
+    def test_api_documentation_finding_does_not_block_ready(self):
+        finding = {
+            "kind": "api_documentation",
+            "requirement_id": "r1",
+            "message": "Could not verify external HTTP endpoint in Context7.",
+            "catalog_block_types": ["http"],
+            "missing_block_type": None,
+            "configuration_fields": [],
+        }
+        model = Model(
+            message('{"specification_issues":[],"blocking_questions":[]}'),
+            message(json.dumps({
+                "blocks": [
+                    {"id": "entry", "type": "command", "metadata_json": '{"command":"/voice","scope":"entry","next":"call"}'},
+                    {"id": "call", "type": "http", "metadata_json": '{"method":"GET","url":"https://example.org/api","response":{"type":"json"}}'},
+                ],
+                "findings": [finding],
+            })),
+            message('{"checks":[]}'),
+        )
+        agent = Agent(model)
+        agent.save_specification(Specification.model_validate(specification()))
+        agent.validate_specification()
+        agent.build_workflow_blocks(0)
+        checked = agent.validate_workflow_blocks(0)
+        self.assertEqual(checked["status"], "ready")
+        self.assertEqual(checked["findings"], [finding])
+        self.assertEqual(checked["workflow_issues"], [])
+
+    def test_missing_capability_requirements_are_skipped_by_workflow_validator(self):
+        # Case 1: all requirements declared missing_capability -> skip LLM call completely.
+        missing_r1 = {
+            "kind": "missing_capability",
+            "requirement_id": "r1",
+            "message": "No cron trigger block.",
+            "catalog_block_types": [],
+            "missing_block_type": "cron_trigger",
+            "configuration_fields": [],
+        }
+        model_all = Model(
+            message('{"specification_issues":[],"blocking_questions":[]}'),
+            message(json.dumps({
+                "blocks": [
+                    {"id": "entry", "type": "command", "metadata_json": '{"command":"/voice","scope":"entry","next":"reply"}'},
+                    {"id": "reply", "type": "send_message", "metadata_json": '{"text":"Unsupported"}'},
+                ],
+                "findings": [missing_r1],
+            })),
+        )
+        agent_all = Agent(model_all)
+        agent_all.save_specification(Specification.model_validate(specification()))
+        agent_all.validate_specification()
+        agent_all.build_workflow_blocks(0)
+        checked_all = agent_all.validate_workflow_blocks(0)
+        self.assertEqual(checked_all["status"], "draft")
+        self.assertEqual(checked_all["workflow_issues"], [])
+        self.assertEqual(model_all.responses, [])
+
+        # Case 2: mixed requirements -> only non-missing requirements sent to LLM, r1 violations ignored.
+        spec = specification()
+        spec["prd"]["requirements"].append({"id": "r2", "text": "Отправить подтверждение", "source": "owner"})
+        spec["workflows"][0]["requirement_ids"] = ["r1", "r2"]
+        model_partial = Model(
+            message('{"specification_issues":[],"blocking_questions":[]}'),
+            message(json.dumps({
+                "blocks": [
+                    {"id": "entry", "type": "command", "metadata_json": '{"command":"/voice","scope":"entry","next":"reply"}'},
+                    {"id": "reply", "type": "send_message", "metadata_json": '{"text":"OK"}'},
+                ],
+                "findings": [missing_r1],
+            })),
+            message(json.dumps({"checks": [
+                {
+                    "requirement_id": "r1", "block_ids": ["reply"], "verdict": "violated",
+                    "event": "/voice", "expected_behavior": "Cron", "observed_behavior": "Placeholder",
+                    "message": "Should be filtered out.",
+                },
+                {
+                    "requirement_id": "r2", "block_ids": ["reply"], "verdict": "violated",
+                    "event": "/voice", "expected_behavior": "Confirm", "observed_behavior": "OK",
+                    "message": "Wrong confirmation text.",
+                },
+            ]})),
+        )
+        agent_partial = Agent(model_partial)
+        agent_partial.save_specification(Specification.model_validate(spec))
+        agent_partial.validate_specification()
+        agent_partial.build_workflow_blocks(0)
+        with patch.object(agent_partial, "respond", wraps=model_partial) as respond:
+            checked_partial = agent_partial.validate_workflow_blocks(0)
+        context = json.loads(respond.call_args.args[0][0]["content"])
+        self.assertEqual([rule["id"] for rule in context["requirements"]], ["r2"])
+        self.assertEqual([issue["requirement_id"] for issue in checked_partial["workflow_issues"]], ["r2"])
 
     def test_unchanged_specification_stops_a_validation_loop(self):
         same = specification()

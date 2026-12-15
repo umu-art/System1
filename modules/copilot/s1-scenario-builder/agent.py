@@ -513,7 +513,7 @@ class Agent:
         )
         repair_requested = bool(reported_issues) and repairs_this_turn < 3
         if previous and (
-            previous["summary"]["status"] == "ready"
+            (previous["summary"]["status"] == "ready" and not repair_requested)
             or (previous["dialog_size"] == dialogue_size and not repair_requested)
             or (
                 previous.get("expression_check_pending") and not previous.get("needs_rebuild")
@@ -729,13 +729,26 @@ class Agent:
                 return build["summary"]
         if build.get("workflow_issues") is not None:
             return build["summary"]
+        missing_capability_ids = {
+            finding["requirement_id"]
+            for finding in build.get("findings", [])
+            if finding.get("kind") == "missing_capability"
+        }
+        requirements = [
+            rule for rule in self.workflow_requirements(workflow)
+            if rule["id"] not in missing_capability_ids
+        ]
+        if not requirements:
+            checked = review_build({**build, "workflow_issues": []})
+            self.workflow_builds = {**self.workflow_builds, key: checked}
+            return checked["summary"]
         blocks = workflow_behavior_blocks(build["blocks"])
         related_workflows = self.related_workflow_graphs(workflow_index)
         used_types = {block["type"] for block in blocks}
         used_types.update(block["type"] for related in related_workflows for block in related["blocks"])
         context = {
             "workflow": workflow.model_dump(),
-            "requirements": self.workflow_requirements(workflow),
+            "requirements": requirements,
             "catalog": [entry for entry in BEHAVIOR_CATALOG if entry["type"] in used_types],
             "blocks": blocks,
             "related_workflows": related_workflows,
@@ -762,7 +775,9 @@ class Agent:
         issues = [
             check.model_dump(include=set(WorkflowIssue.model_fields))
             for check in validation.checks
-            if check.verdict == "violated" and check.expected_behavior != check.observed_behavior
+            if check.verdict == "violated"
+            and check.expected_behavior != check.observed_behavior
+            and check.requirement_id not in missing_capability_ids
         ]
         checked = review_build({**build, "workflow_issues": issues})
         self.workflow_builds = {**self.workflow_builds, key: checked}
