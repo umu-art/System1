@@ -33,11 +33,10 @@ class ScenarioBuilderApi(BaseScenarioBuilderApi):
 app = FastAPI(title=SERVICE_NAME, docs_url=None, redoc_url=None, openapi_url=None)
 app.include_router(router)
 
-env = os.getenv("S1_ENV", "local")
-if env in ("local", "stage"):
-    from chat_api import router as chat_router
+from chat_api import router as chat_router
 
-    app.include_router(chat_router, prefix="/api/scenario-builder" if env == "stage" else "")
+env = os.getenv("S1_ENV", "local")
+app.include_router(chat_router, prefix="" if env == "local" else "/api/scenario-builder")
 
 
 @app.get("/healthz")
