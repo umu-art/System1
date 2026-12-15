@@ -330,6 +330,8 @@ paths:
           description: Запрос не прошёл проверку, в сообщении указано, что не так
         '401':
           description: Код неверный, истёк или исчерпаны попытки
+        '403':
+          description: С этим email входить нельзя
 
   /api/owners/auth/logout:
     post:

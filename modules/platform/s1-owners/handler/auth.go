@@ -117,7 +117,7 @@ func oauthErrorReason(err error) string {
 		return "denied"
 	case errors.Is(err, service.ErrOAuthNoEmail):
 		return "no_email"
-	case errors.Is(err, service.ErrOAuthNotAllowed):
+	case errors.Is(err, service.ErrEmailNotAllowed):
 		return "not_allowed"
 	default:
 		return "failed"

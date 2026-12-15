@@ -39,8 +39,6 @@ var (
 	ErrOAuthDenied = errors.New("oauth: access denied")
 	// ErrOAuthNoEmail — провайдер не передал email владельца.
 	ErrOAuthNoEmail = errors.New("oauth: no email")
-	// ErrOAuthNotAllowed — email владельца нет в списке тех, кому можно войти.
-	ErrOAuthNotAllowed = errors.New("oauth: email not allowed")
 )
 
 // OAuthSettings — провайдеры, общий адрес возврата, секрет и срок жизни cookie s1_oauth.
@@ -172,12 +170,9 @@ func (s *OAuth) Finish(ctx context.Context, cookie string, cb OAuthCallback) (st
 	if email == "" {
 		return "", fmt.Errorf("%w from provider %s", ErrOAuthNoEmail, c.Provider)
 	}
-	if !s.settings.Allowed.Allows(email) {
-		return "", ErrOAuthNotAllowed
-	}
 	first := providerName(valueAt(info, p.FirstNamePath))
 	last := providerName(valueAt(info, p.LastNamePath))
-	row, err := ownerByEmail(ctx, s.q, email, func() (sqlc.GetOwnerWithRoleRow, error) {
+	row, err := ownerByEmail(ctx, s.q, s.settings.Allowed, email, func() (sqlc.GetOwnerWithRoleRow, error) {
 		created, err := s.q.CreateOwnerWithNames(ctx, sqlc.CreateOwnerWithNamesParams{
 			Email:     email,
 			FirstName: nullable(first),

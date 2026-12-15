@@ -116,8 +116,13 @@ export function LoginPage() {
         queryClient.setQueryData(queryKeys.me(), owner)
         navigate('/dashboard', { replace: true })
       } catch (err) {
+        const status = statusOf(err)
         setError(
-          statusOf(err) === 401 ? 'Код неверный или истёк' : 'Не удалось войти, попробуйте ещё раз',
+          status === 401
+            ? 'Код неверный или истёк'
+            : status === 403
+              ? 'Регистрация ограничена'
+              : 'Не удалось войти, попробуйте ещё раз',
         )
         setBusy(false)
         setAssembling(false)

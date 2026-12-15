@@ -51,7 +51,7 @@ func NewAuth(q sqlc.Querier, tokens *Tokens, sender CodeSender, codes CodeSettin
 // SendCode сохраняет новый код для email и отправляет его письмом; email уже в нижнем регистре.
 func (s *Auth) SendCode(ctx context.Context, email string) error {
 	if !s.allowed.Allows(email) {
-		return apperr.Forbidden("registration is restricted")
+		return ErrEmailNotAllowed
 	}
 	code, err := newCode()
 	if err != nil {
@@ -100,7 +100,7 @@ func (s *Auth) Login(ctx context.Context, email, code string) (ownersapi.OwnerDt
 	if n == 0 {
 		return ownersapi.OwnerDto{}, "", apperr.Unauthenticated("invalid code")
 	}
-	row, err := ownerByEmail(ctx, s.q, email, func() (sqlc.GetOwnerWithRoleRow, error) {
+	row, err := ownerByEmail(ctx, s.q, s.allowed, email, func() (sqlc.GetOwnerWithRoleRow, error) {
 		created, err := s.q.CreateOwnerByEmail(ctx, email)
 		return sqlc.GetOwnerWithRoleRow(created), err
 	})
@@ -114,8 +114,11 @@ func (s *Auth) Login(ctx context.Context, email, code string) (ownersapi.OwnerDt
 	return authOwnerDto(row), token, nil
 }
 
-// ownerByEmail находит неудалённого владельца по email, а если его нет, создаёт его через create.
-func ownerByEmail(ctx context.Context, q sqlc.Querier, email string, create func() (sqlc.GetOwnerWithRoleRow, error)) (sqlc.GetOwnerWithRoleRow, error) {
+// ownerByEmail находит неудалённого владельца по email, а если его нет, создаёт его через create; email не из allowed получает ErrEmailNotAllowed.
+func ownerByEmail(ctx context.Context, q sqlc.Querier, allowed AllowedEmails, email string, create func() (sqlc.GetOwnerWithRoleRow, error)) (sqlc.GetOwnerWithRoleRow, error) {
+	if !allowed.Allows(email) {
+		return sqlc.GetOwnerWithRoleRow{}, ErrEmailNotAllowed
+	}
 	row, err := q.GetOwnerByEmail(ctx, email)
 	if err == nil {
 		return sqlc.GetOwnerWithRoleRow(row), nil
