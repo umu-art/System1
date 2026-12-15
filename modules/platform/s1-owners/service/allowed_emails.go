@@ -6,10 +6,10 @@ import (
 	"system1/platform/internal/apperr"
 )
 
-// ErrEmailNotAllowed — email нет в списке тех, кому можно войти.
+// ErrEmailNotAllowed — с этим email нельзя зарегистрироваться или войти.
 var ErrEmailNotAllowed = apperr.Forbidden("registration is restricted")
 
-// AllowedEmails — email, с которыми можно войти; пустой список пускает всех.
+// AllowedEmails — список email для регистрации и входа. Пустой список пускает всех.
 type AllowedEmails map[string]struct{}
 
 func NewAllowedEmails(emails []string) AllowedEmails {
@@ -22,13 +22,14 @@ func NewAllowedEmails(emails []string) AllowedEmails {
 	return allowed
 }
 
-// Allows отвечает, можно ли войти с email.
-func (a AllowedEmails) Allows(email string) bool {
+func (a AllowedEmails) Check(email string) error {
 	if len(a) == 0 {
-		return true
+		return nil
 	}
-	_, ok := a[normalizeEmail(email)]
-	return ok
+	if _, ok := a[normalizeEmail(email)]; !ok {
+		return ErrEmailNotAllowed
+	}
+	return nil
 }
 
 func normalizeEmail(email string) string {

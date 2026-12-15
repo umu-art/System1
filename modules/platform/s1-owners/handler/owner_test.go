@@ -110,9 +110,9 @@ func fakeTx(q *fakeOwners) service.Tx {
 	}
 }
 
-func setupOwner(q *fakeOwners) *echo.Echo {
+func setupOwner(q *fakeOwners, allowed ...string) *echo.Echo {
 	e := httpx.New(slog.New(slog.DiscardHandler))
-	ownersroutes.RouteOwnerAPI(e, handler.NewOwner(service.NewOwner(fakeTx(q), q)))
+	ownersroutes.RouteOwnerAPI(e, handler.NewOwner(service.NewOwner(fakeTx(q), q, service.NewAllowedEmails(allowed))))
 	return e
 }
 
@@ -142,6 +142,29 @@ func TestCreateOwner(t *testing.T) {
 		Email:     "ivan@example.com",
 		Created:   time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC),
 	}, dto)
+}
+
+func TestCreateOwnerAllowedEmail(t *testing.T) {
+	q := &fakeOwners{}
+	e := setupOwner(q, "petr@example.com", " Ivan@Example.com ")
+	req := newOwnerRequest()
+	req.Email = "IVAN@example.com"
+
+	rec := testutil.Do(t, e, http.MethodPost, ownerPath, req)
+
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	require.NotNil(t, q.create)
+	require.Equal(t, req.Email, q.create.Email)
+}
+
+func TestCreateOwnerEmailNotAllowed(t *testing.T) {
+	q := &fakeOwners{}
+	e := setupOwner(q, "petr@example.com")
+
+	rec := testutil.Do(t, e, http.MethodPost, ownerPath, newOwnerRequest())
+
+	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+	require.Zero(t, q.calls)
 }
 
 func TestCreateOwnerInvalid(t *testing.T) {

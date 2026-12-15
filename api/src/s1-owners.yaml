@@ -12,7 +12,7 @@ paths:
         - owner
       operationId: createOwner
       summary: Зарегистрировать владельца
-      description: Создаёт владельца. Войти он сможет по коду на свой email.
+      description: Создаёт владельца, если с указанным email разрешён вход. Регистр букв в email при проверке не учитывается.
       requestBody:
         required: true
         content:
@@ -28,6 +28,8 @@ paths:
                 $ref: '#/components/schemas/OwnerDto'
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '403':
+          description: С этим email регистрироваться нельзя
         '409':
           description: Email уже занят другим владельцем.
     get:

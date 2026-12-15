@@ -50,8 +50,8 @@ func NewAuth(q sqlc.Querier, tokens *Tokens, sender CodeSender, codes CodeSettin
 
 // SendCode сохраняет новый код для email и отправляет его письмом; email уже в нижнем регистре.
 func (s *Auth) SendCode(ctx context.Context, email string) error {
-	if !s.allowed.Allows(email) {
-		return ErrEmailNotAllowed
+	if err := s.allowed.Check(email); err != nil {
+		return err
 	}
 	code, err := newCode()
 	if err != nil {
@@ -116,8 +116,8 @@ func (s *Auth) Login(ctx context.Context, email, code string) (ownersapi.OwnerDt
 
 // ownerByEmail находит неудалённого владельца по email, а если его нет, создаёт его через create; email не из allowed получает ErrEmailNotAllowed.
 func ownerByEmail(ctx context.Context, q sqlc.Querier, allowed AllowedEmails, email string, create func() (sqlc.GetOwnerWithRoleRow, error)) (sqlc.GetOwnerWithRoleRow, error) {
-	if !allowed.Allows(email) {
-		return sqlc.GetOwnerWithRoleRow{}, ErrEmailNotAllowed
+	if err := allowed.Check(email); err != nil {
+		return sqlc.GetOwnerWithRoleRow{}, err
 	}
 	row, err := q.GetOwnerByEmail(ctx, email)
 	if err == nil {

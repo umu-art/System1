@@ -18,7 +18,7 @@ type Config struct {
 	LoginCodeMaxAttempts    int32         `env:"LOGIN_CODE_MAX_ATTEMPTS,required"`
 	LoginCodeResendInterval time.Duration `env:"LOGIN_CODE_RESEND_INTERVAL,required"`
 
-	// AllowedEmails — email через запятую, с которыми можно войти; пустой список пускает всех.
+	// AllowedEmails — email для регистрации и входа через запятую. Пустой список пускает всех.
 	AllowedEmails []string `env:"ALLOWED_EMAILS" envSeparator:","`
 
 	// OAuthProviders — JSON с провайдерами OAuth по имени, неверный JSON не даёт сервису запуститься.
