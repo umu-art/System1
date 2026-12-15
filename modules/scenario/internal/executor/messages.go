@@ -298,7 +298,7 @@ func (m *Messaging) sendReply(ctx context.Context) (bool, error) {
 			switch {
 			case err == nil && status == http.StatusCreated:
 				dialogsStatus = "accepted"
-			case err == nil && (status == http.StatusNotFound || status == http.StatusConflict):
+			case err == nil && (status == http.StatusBadRequest || status == http.StatusNotFound || status == http.StatusConflict):
 				slog.Warn("workflow reply declined by dialogs", "run_id", runID, "sequence", sequence, "status", status)
 			default:
 				slog.Warn("workflow reply will be retried", "run_id", runID, "sequence", sequence, "status", status, "error", err)
