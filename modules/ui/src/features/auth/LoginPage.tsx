@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils'
 const OAUTH_ERRORS: Record<string, string> = {
   denied: 'Вход отменён',
   no_email: 'Сервис входа не передал email. Войдите по коду из письма',
+  not_allowed: 'Регистрация ограничена',
   failed: 'Не удалось войти, попробуйте ещё раз',
 }
 
@@ -72,6 +73,10 @@ export function LoginPage() {
       if (status === 429) {
         setNotice('Код уже отправляли недавно. Проверьте почту или запросите новый чуть позже')
         return true
+      }
+      if (status === 403) {
+        setError('Регистрация ограничена')
+        return false
       }
       setError(status === 400 ? 'Проверьте email' : 'Не удалось отправить код, попробуйте ещё раз')
       return false

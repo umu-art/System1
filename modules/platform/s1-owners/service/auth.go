@@ -37,18 +37,22 @@ type CodeSettings struct {
 
 // Auth входит по коду из письма и отвечает, кто вошёл.
 type Auth struct {
-	q      sqlc.Querier
-	tokens *Tokens
-	sender CodeSender
-	codes  CodeSettings
+	q       sqlc.Querier
+	tokens  *Tokens
+	sender  CodeSender
+	codes   CodeSettings
+	allowed AllowedEmails
 }
 
-func NewAuth(q sqlc.Querier, tokens *Tokens, sender CodeSender, codes CodeSettings) *Auth {
-	return &Auth{q: q, tokens: tokens, sender: sender, codes: codes}
+func NewAuth(q sqlc.Querier, tokens *Tokens, sender CodeSender, codes CodeSettings, allowed AllowedEmails) *Auth {
+	return &Auth{q: q, tokens: tokens, sender: sender, codes: codes, allowed: allowed}
 }
 
 // SendCode сохраняет новый код для email и отправляет его письмом; email уже в нижнем регистре.
 func (s *Auth) SendCode(ctx context.Context, email string) error {
+	if !s.allowed.Allows(email) {
+		return apperr.Forbidden("registration is restricted")
+	}
 	code, err := newCode()
 	if err != nil {
 		return err

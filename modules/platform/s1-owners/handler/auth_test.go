@@ -156,6 +156,10 @@ func setupAuthWithSender(q *fakeAuth, sender *fakeSender) (*echo.Echo, *service.
 }
 
 func setupAuthFull(q *fakeAuth, sender *fakeSender, providers service.OAuthProviders) (*echo.Echo, *service.Tokens) {
+	return setupAuthAllowed(q, sender, providers, nil)
+}
+
+func setupAuthAllowed(q *fakeAuth, sender *fakeSender, providers service.OAuthProviders, allowed []string) (*echo.Echo, *service.Tokens) {
 	tokens := service.NewTokens(testSecret, testTokenTTL)
 	e := httpx.New(testutil.DiscardLog())
 	e.Use(handler.RequireOwner(tokens, "GET "+mePath, "PUT "+mePath, "GET "+contextPath))
@@ -165,8 +169,9 @@ func setupAuthFull(q *fakeAuth, sender *fakeSender, providers service.OAuthProvi
 		RedirectURI: testRedirectURI,
 		Secret:      testSecret,
 		CookieTTL:   testOAuthCookieTTL,
+		Allowed:     service.NewAllowedEmails(allowed),
 	})
-	auth := handler.NewAuth(service.NewAuth(q, tokens, sender, codes), oauth, testTokenTTL, testOAuthCookieTTL)
+	auth := handler.NewAuth(service.NewAuth(q, tokens, sender, codes, service.NewAllowedEmails(allowed)), oauth, testTokenTTL, testOAuthCookieTTL)
 	ownersroutes.RouteAuthAPI(e, auth)
 	ownersroutes.RouteContextAPI(e, handler.NewContext(service.NewContext(q)))
 	return e, tokens
@@ -390,6 +395,28 @@ func TestSendCode(t *testing.T) {
 	require.Equal(t, testCodeTTL.Microseconds(), q.save.Ttl.Microseconds)
 	require.Equal(t, testResend.Microseconds(), q.save.ResendInterval.Microseconds)
 	require.Nil(t, q.deleteArg)
+}
+
+func TestSendCodeAllowedEmail(t *testing.T) {
+	sender := &fakeSender{}
+	e, _ := setupAuthAllowed(&fakeAuth{saved: 1}, sender, service.OAuthProviders{}, []string{" Ivan@Example.com", "petr@example.com"})
+
+	rec := testutil.Do(t, e, http.MethodPost, codePath, ownersapi.SendCodeRequest{Email: "IVAN@example.com"})
+
+	require.Equal(t, http.StatusNoContent, rec.Code)
+	require.Equal(t, 1, sender.calls)
+}
+
+func TestSendCodeEmailNotAllowed(t *testing.T) {
+	q := &fakeAuth{saved: 1}
+	sender := &fakeSender{}
+	e, _ := setupAuthAllowed(q, sender, service.OAuthProviders{}, []string{"petr@example.com"})
+
+	rec := testutil.Do(t, e, http.MethodPost, codePath, ownersapi.SendCodeRequest{Email: "ivan@example.com"})
+
+	require.Equal(t, http.StatusForbidden, rec.Code)
+	require.Zero(t, sender.calls)
+	require.Nil(t, q.save)
 }
 
 func TestSendCodeNewCodeEachTime(t *testing.T) {

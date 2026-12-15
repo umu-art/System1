@@ -282,8 +282,7 @@ paths:
       operationId: sendCode
       summary: Отправить код входа
       description: >-
-        Отправляет на email одноразовый код из 6 цифр. Не проверяет, есть ли владелец с этим email,
-        и отвечает одинаково для любого email.
+        Отправляет на email одноразовый код из 6 цифр. Не проверяет, есть ли владелец с этим email.
       requestBody:
         required: true
         content:
@@ -295,6 +294,8 @@ paths:
           description: Код отправлен
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '403':
+          description: С этим email входить нельзя
         '429':
           description: Код на этот email запрашивали слишком недавно
 
@@ -388,7 +389,8 @@ paths:
         Сюда провайдер возвращает браузер после входа. Берёт email владельца у провайдера. Если владельца
         с этим email нет, создаёт его с этим email, а также с именем и фамилией, если провайдер их передал. Ставит cookie с токеном владельца и отправляет браузер
         на /dashboard. При ошибке отправляет браузер на /login?error=, где error — denied, если владелец отменил
-        вход у провайдера, no_email, если провайдер не передал email, и failed при любой другой ошибке.
+        вход у провайдера, no_email, если провайдер не передал email, not_allowed, если с этим email входить
+        нельзя, и failed при любой другой ошибке.
       parameters:
         - name: code
           in: query
@@ -425,7 +427,7 @@ paths:
           description: Переход на /dashboard после входа или на /login?error= при ошибке
           headers:
             Location:
-              description: /dashboard или /login?error= с причиной denied, no_email или failed.
+              description: /dashboard или /login?error= с причиной denied, no_email, not_allowed или failed.
               schema:
                 type: string
             Set-Cookie:

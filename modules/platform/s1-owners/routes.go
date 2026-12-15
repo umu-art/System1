@@ -31,13 +31,15 @@ func registerRoutes(e *echo.Echo, cfg Config, pool *pgxpool.Pool, log *slog.Logg
 		MaxAttempts:    cfg.LoginCodeMaxAttempts,
 		ResendInterval: cfg.LoginCodeResendInterval,
 	}
+	allowed := service.NewAllowedEmails(cfg.AllowedEmails)
 	oauth := service.NewOAuth(q, tokens, httpx.NewExternalClient("oauth", oauthCallTimeout, log), service.OAuthSettings{
 		Providers:   cfg.OAuthProviders,
 		RedirectURI: cfg.OAuthRedirectURI,
 		Secret:      cfg.JWTSecret,
 		CookieTTL:   cfg.OAuthCookieTTL,
+		Allowed:     allowed,
 	})
-	auth := handler.NewAuth(service.NewAuth(q, tokens, sender, codes), oauth, cfg.TokenTTL, cfg.OAuthCookieTTL)
+	auth := handler.NewAuth(service.NewAuth(q, tokens, sender, codes, allowed), oauth, cfg.TokenTTL, cfg.OAuthCookieTTL)
 	ownersroutes.RouteAuthAPI(e, auth)
 	ownersroutes.RouteContextAPI(e, handler.NewContext(service.NewContext(q)))
 }

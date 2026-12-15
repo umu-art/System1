@@ -306,6 +306,24 @@ func TestFinishOAuthHeaderCreatesOwnerWithoutNames(t *testing.T) {
 	require.Equal(t, "OAuth "+testAccessToken, p.infoAuth)
 }
 
+func TestFinishOAuthEmailNotAllowed(t *testing.T) {
+	p := newFakeProvider(t, map[string]any{"id": "1", "default_email": "ivan@example.com"})
+	q := &fakeAuth{owner: newAuthOwner("classic"), byEmailErrs: []error{pgx.ErrNoRows}}
+	e, _ := setupAuthAllowed(q, &fakeSender{}, p.providers(), []string{"petr@example.com"})
+	loc, cookie := startOAuth(t, e, headerProvider)
+
+	rec := finishOAuth(t, e, url.Values{"code": {testProviderCode}, "state": {loc.Query().Get("state")}}, cookie)
+
+	require.Equal(t, http.StatusFound, rec.Code)
+	require.Equal(t, "/login?error=not_allowed", rec.Header().Get(echo.HeaderLocation))
+	requireOAuthCookieCleared(t, rec)
+	require.Empty(t, q.byEmail)
+	require.Nil(t, q.createdWithNames)
+	for _, c := range rec.Result().Cookies() {
+		require.NotEqual(t, "s1_token", c.Name)
+	}
+}
+
 func TestFinishOAuthExistingOwnerKeepsNames(t *testing.T) {
 	p := newFakeProvider(t, map[string]any{"default_email": "IVAN@example.com", "first_name": "Другое", "last_name": "Имя"})
 	q := &fakeAuth{owner: newAuthOwner("classic")}
