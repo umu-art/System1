@@ -259,9 +259,9 @@ class Timeweb:
             "model": self.model,
             "input": messages,
             "instructions": instructions,
-            "reasoning": {"effort": "low"},
+            "reasoning": {"effort": "medium"},
             "store": False,
-            "max_output_tokens": 4000,
+            "max_output_tokens": 12000,
             **options,
         })
         if not isinstance(payload, dict) or payload.get("status") != "completed":
@@ -832,7 +832,7 @@ def timeweb_session():
     base_url = os.getenv("TIMEWEB_BASE_URL", "https://api.timeweb.ai/v1").rstrip("/")
     with httpx.Client(
         base_url=base_url + "/", headers={"Authorization": f"Bearer {key}"},
-        timeout=httpx.Timeout(60, connect=5),
+        timeout=httpx.Timeout(120, connect=5),
     ) as client:
         yield Timeweb(client, model)
 
