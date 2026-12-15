@@ -138,6 +138,44 @@ def output_text(output):
     )
 
 
+def sanitize_responses_input(messages):
+    if not isinstance(messages, list):
+        return messages
+    sanitized = []
+    for item in messages:
+        if not isinstance(item, dict):
+            sanitized.append(item)
+            continue
+        item_type = item.get("type")
+        if item_type == "reasoning":
+            continue
+        if item_type == "function_call":
+            sanitized.append({
+                "type": "function_call",
+                "call_id": item["call_id"],
+                "name": item["name"],
+                "arguments": item["arguments"],
+            })
+        elif item_type == "function_call_output":
+            sanitized.append({
+                "type": "function_call_output",
+                "call_id": item["call_id"],
+                "output": item["output"],
+            })
+        elif item_type == "message" or item.get("role") == "assistant":
+            content = item.get("content")
+            if isinstance(content, list):
+                content = "\n".join(
+                    part["text"] for part in content
+                    if isinstance(part, dict) and isinstance(part.get("text"), str)
+                )
+            if isinstance(content, str) and content:
+                sanitized.append({"role": item.get("role", "assistant"), "content": content})
+        else:
+            sanitized.append(item)
+    return sanitized
+
+
 class TimewebModerationError(RuntimeError):
     pass
 
@@ -257,7 +295,7 @@ class Timeweb:
         operation = options.get("text", {}).get("format", {}).get("name", "agent_turn")
         result, payload = self.post_json("responses", operation, json={
             "model": self.model,
-            "input": messages,
+            "input": sanitize_responses_input(messages),
             "instructions": instructions,
             "reasoning": {"effort": "medium"},
             "store": False,
