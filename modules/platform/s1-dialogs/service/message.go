@@ -39,6 +39,7 @@ type MessageInput struct {
 	Direction  dialogsapi.MessageDirection
 	Text       *string
 	FileIDs    []uuid.UUID
+	Buttons    []dialogsapi.MessageButton
 	ExternalID *string
 	SentAt     *time.Time
 }
@@ -90,6 +91,12 @@ func (s *Message) create(ctx context.Context, q sqlc.Querier, in MessageInput) (
 		FileIds:    in.FileIDs,
 		ExternalID: in.ExternalID,
 		SentAt:     in.SentAt,
+	}
+	if len(in.Buttons) != 0 {
+		params.Buttons, err = json.Marshal(in.Buttons)
+		if err != nil {
+			return sqlc.DialogsMessage{}, false, fmt.Errorf("encode buttons: %w", err)
+		}
 	}
 	if in.Direction == dialogsapi.MESSAGEDIRECTION_INBOUND {
 		status, err := q.GetParticipantStatus(ctx, sqlc.GetParticipantStatusParams{
@@ -249,12 +256,19 @@ func (s *Message) publish(ctx context.Context, msg sqlc.DialogsMessage) {
 	switch {
 	case deref(msg.DeliveryStatus) == string(dialogsapi.MESSAGEDELIVERYSTATUS_PENDING):
 		queue = mq.QueueOutbound
-		body = mq.OutboundMessage{
+		out := mq.OutboundMessage{
 			MessageID: msg.ID.String(),
 			DialogID:  msg.DialogID.String(),
 			Text:      deref(msg.Text),
 			FileIDs:   fileIDs(msg.FileIds),
 		}
+		if len(msg.Buttons) != 0 {
+			if err := json.Unmarshal(msg.Buttons, &out.Buttons); err != nil {
+				s.log.WarnContext(ctx, "publish message failed", slog.String("exception.message", err.Error()))
+				return
+			}
+		}
+		body = out
 	case deref(msg.ProcessingStatus) == string(dialogsapi.MESSAGEPROCESSINGSTATUS_PENDING):
 		queue = mq.QueueInbound
 		body = mq.InboundMessage{MessageID: msg.ID.String()}
@@ -323,6 +337,9 @@ func messageDto(row sqlc.DialogsMessage) dialogsapi.MessageDto {
 		dto.ClientId = row.ClientID.String()
 	}
 	dto.FileIds = fileIDs(row.FileIds)
+	if len(row.Buttons) != 0 {
+		_ = json.Unmarshal(row.Buttons, &dto.Buttons)
+	}
 	return dto
 }
 

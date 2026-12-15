@@ -270,6 +270,7 @@ func (f *fakeQueries) CreateMessage(_ context.Context, arg sqlc.CreateMessagePar
 		Direction:        arg.Direction,
 		Text:             arg.Text,
 		FileIds:          arg.FileIds,
+		Buttons:          arg.Buttons,
 		ExternalID:       arg.ExternalID,
 		SentAt:           arg.SentAt,
 		DeliveryStatus:   arg.DeliveryStatus,
