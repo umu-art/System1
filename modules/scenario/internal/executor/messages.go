@@ -254,7 +254,8 @@ func (m *Messaging) sendReply(ctx context.Context) (bool, error) {
 		var serviceID string
 		err := tx.QueryRow(ctx, `
 			SELECT o.run_id, o.sequence, r.dialog_id::text, o.text, s.removed, r.service_id::text,
-			       r.state -> 'messages' -> (o.sequence - 1) -> 'fileIds'
+			       r.state -> 'messages' -> (o.sequence - 1) -> 'fileIds',
+			       r.state -> 'messages' -> (o.sequence - 1) -> 'buttons'
 			FROM workflow.outbound_messages o
 			JOIN workflow.runs r ON r.id = o.run_id
 			JOIN owners.services s ON s.id = r.service_id
@@ -263,7 +264,7 @@ func (m *Messaging) sendReply(ctx context.Context) (bool, error) {
 				WHERE earlier.run_id = o.run_id AND earlier.sequence < o.sequence
 			)
 			ORDER BY o.next_attempt, o.run_id, o.sequence
-			LIMIT 1 FOR NO KEY UPDATE OF r, o SKIP LOCKED`).Scan(&runID, &sequence, &reply.DialogId, &reply.Text, &removed, &serviceID, &reply.FileIds)
+			LIMIT 1 FOR NO KEY UPDATE OF r, o SKIP LOCKED`).Scan(&runID, &sequence, &reply.DialogId, &reply.Text, &removed, &serviceID, &reply.FileIds, &reply.Buttons)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
