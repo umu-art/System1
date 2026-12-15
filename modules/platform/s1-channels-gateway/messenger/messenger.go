@@ -57,8 +57,15 @@ type File struct {
 }
 
 type Reply struct {
-	Text  string
-	Files []ReplyFile
+	Text    string
+	Files   []ReplyFile
+	Buttons []Button
+}
+
+type Button struct {
+	Text    string
+	Command string
+	URL     string
 }
 
 type ReplyFile struct {

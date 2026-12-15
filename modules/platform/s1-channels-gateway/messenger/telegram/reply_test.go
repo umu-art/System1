@@ -25,6 +25,7 @@ type call struct {
 	Text    string
 	Caption string
 	File    string
+	Markup  string
 }
 
 type fakeAPI struct {
@@ -44,7 +45,7 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c := call{Method: path.Base(r.URL.Path)}
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
 		_ = r.ParseMultipartForm(1 << 20)
-		c.ChatID, c.Caption = r.FormValue("chat_id"), r.FormValue("caption")
+		c.ChatID, c.Caption, c.Markup = r.FormValue("chat_id"), r.FormValue("caption"), r.FormValue("reply_markup")
 		for field, files := range r.MultipartForm.File {
 			body, _ := files[0].Open()
 			content, _ := io.ReadAll(body)
@@ -52,11 +53,12 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	} else {
 		var p struct {
-			ChatID string `json:"chat_id"`
-			Text   string `json:"text"`
+			ChatID      string          `json:"chat_id"`
+			Text        string          `json:"text"`
+			ReplyMarkup json.RawMessage `json:"reply_markup"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&p)
-		c.ChatID, c.Text = p.ChatID, p.Text
+		c.ChatID, c.Text, c.Markup = p.ChatID, p.Text, string(p.ReplyMarkup)
 	}
 	f.calls = append(f.calls, c)
 	n := len(f.calls)
@@ -85,6 +87,45 @@ func TestSendReplyTextOnly(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "101", id)
 	require.Equal(t, []call{{Method: "sendMessage", ChatID: "42", Text: "hi"}}, api.calls)
+}
+
+var buttons = []messenger.Button{{Text: "Да", Command: "/yes"}, {Text: "Сайт", URL: "https://example.com"}}
+
+const markup = `{"inline_keyboard":[[{"text":"Да","callback_data":"/yes"}],[{"text":"Сайт","url":"https://example.com"}]]}`
+
+func TestSendReplyTextWithButtons(t *testing.T) {
+	api, a := newFakeAPI(t)
+
+	id, err := a.SendReply(t.Context(), token, "42", messenger.Reply{Text: "hi", Buttons: buttons})
+
+	require.NoError(t, err)
+	require.Equal(t, "101", id)
+	require.Equal(t, []call{{Method: "sendMessage", ChatID: "42", Text: "hi", Markup: markup}}, api.calls)
+}
+
+func TestSendReplyFileWithButtons(t *testing.T) {
+	api, a := newFakeAPI(t)
+	r := messenger.Reply{Text: "look", Files: []messenger.ReplyFile{replyFile(messenger.KindPhoto, "p")}, Buttons: buttons}
+
+	_, err := a.SendReply(t.Context(), token, "42", r)
+
+	require.NoError(t, err)
+	require.Equal(t, []call{{Method: "sendPhoto", ChatID: "42", Caption: "look", File: "photo:p", Markup: markup}}, api.calls)
+}
+
+func TestSendReplyButtonsOnLastMessage(t *testing.T) {
+	api, a := newFakeAPI(t)
+	text := strings.Repeat("я", maxCaption+1)
+	r := messenger.Reply{Text: text, Files: []messenger.ReplyFile{replyFile(messenger.KindPhoto, "p"), replyFile(messenger.KindDocument, "d")}, Buttons: buttons}
+
+	_, err := a.SendReply(t.Context(), token, "42", r)
+
+	require.NoError(t, err)
+	require.Equal(t, []call{
+		{Method: "sendMessage", ChatID: "42", Text: text},
+		{Method: "sendPhoto", ChatID: "42", File: "photo:p"},
+		{Method: "sendDocument", ChatID: "42", File: "document:d", Markup: markup},
+	}, api.calls)
 }
 
 func TestSendReplyCaptionOnFirstFile(t *testing.T) {

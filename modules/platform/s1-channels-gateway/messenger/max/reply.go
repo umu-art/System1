@@ -25,8 +25,19 @@ const (
 )
 
 type attachmentRequest struct {
-	Type    string        `json:"type"`
-	Payload uploadPayload `json:"payload"`
+	Type    string `json:"type"`
+	Payload any    `json:"payload"`
+}
+
+type keyboardPayload struct {
+	Buttons [][]keyboardButton `json:"buttons"`
+}
+
+type keyboardButton struct {
+	Type    string `json:"type"`
+	Text    string `json:"text"`
+	Payload string `json:"payload,omitempty"`
+	URL     string `json:"url,omitempty"`
 }
 
 type uploadPayload struct {
@@ -42,8 +53,13 @@ type newMessage struct {
 func (a *Adapter) SendReply(ctx context.Context, token, chatID string, r messenger.Reply) (string, error) {
 	var first string
 	text := r.Text
-	for _, group := range groups(r.Files) {
-		id, err := a.sendMessage(ctx, token, chatID, text, group)
+	all := groups(r.Files, len(r.Buttons) > 0)
+	for i, group := range all {
+		var kb *attachmentRequest
+		if i == len(all)-1 {
+			kb = keyboard(r.Buttons)
+		}
+		id, err := a.sendMessage(ctx, token, chatID, text, group, kb)
 		if err != nil {
 			return first, err
 		}
@@ -55,7 +71,22 @@ func (a *Adapter) SendReply(ctx context.Context, token, chatID string, r messeng
 	return first, nil
 }
 
-func groups(files []messenger.ReplyFile) [][]messenger.ReplyFile {
+func keyboard(buttons []messenger.Button) *attachmentRequest {
+	if len(buttons) == 0 {
+		return nil
+	}
+	var p keyboardPayload
+	for _, b := range buttons {
+		kb := keyboardButton{Type: "callback", Text: b.Text, Payload: b.Command}
+		if b.URL != "" {
+			kb = keyboardButton{Type: "link", Text: b.Text, URL: b.URL}
+		}
+		p.Buttons = append(p.Buttons, []keyboardButton{kb})
+	}
+	return &attachmentRequest{Type: "inline_keyboard", Payload: p}
+}
+
+func groups(files []messenger.ReplyFile, keyboard bool) [][]messenger.ReplyFile {
 	var out [][]messenger.ReplyFile
 	for _, f := range files {
 		last := len(out) - 1
@@ -68,6 +99,10 @@ func groups(files []messenger.ReplyFile) [][]messenger.ReplyFile {
 	if len(out) == 0 {
 		return [][]messenger.ReplyFile{nil}
 	}
+	if last := out[len(out)-1]; keyboard && len(last) == maxAttachments {
+		out[len(out)-1] = last[:maxAttachments-1]
+		out = append(out, last[maxAttachments-1:])
+	}
 	return out
 }
 
@@ -75,7 +110,7 @@ func media(kind messenger.Kind) bool {
 	return kind == messenger.KindPhoto || kind == messenger.KindVideo
 }
 
-func (a *Adapter) sendMessage(ctx context.Context, token, chatID, text string, files []messenger.ReplyFile) (string, error) {
+func (a *Adapter) sendMessage(ctx context.Context, token, chatID, text string, files []messenger.ReplyFile, kb *attachmentRequest) (string, error) {
 	msg := newMessage{Text: text}
 	for _, f := range files {
 		att, err := a.uploadFile(ctx, token, f)
@@ -83,6 +118,9 @@ func (a *Adapter) sendMessage(ctx context.Context, token, chatID, text string, f
 			return "", err
 		}
 		msg.Attachments = append(msg.Attachments, att)
+	}
+	if kb != nil {
+		msg.Attachments = append(msg.Attachments, *kb)
 	}
 	var sent struct {
 		Message struct {

@@ -196,6 +196,19 @@ func TestOutboxSendsReply(t *testing.T) {
 	}}, env.dialogs.reports)
 }
 
+func TestOutboxSendsButtons(t *testing.T) {
+	env := newOutboxEnv(t)
+	env.row.Payload = []byte(`{"messageId":"m","dialogId":"d","text":"Выберите","buttons":[{"text":"Да","command":"/yes"},{"text":"Сайт","url":"https://example.com"}]}`)
+
+	require.NoError(t, env.handle(t))
+
+	require.Len(t, env.adapter.replies, 1)
+	require.Equal(t, []messenger.Button{
+		{Text: "Да", Command: "/yes"},
+		{Text: "Сайт", URL: "https://example.com"},
+	}, env.adapter.replies[0].Buttons)
+}
+
 func TestOutboxOnlyRetriesReport(t *testing.T) {
 	env := newOutboxEnv(t)
 	external := "77"

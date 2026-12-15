@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -18,23 +19,48 @@ const (
 	sendAttempts = 3
 )
 
+type replyMarkup struct {
+	InlineKeyboard [][]inlineButton `json:"inline_keyboard"`
+}
+
+type inlineButton struct {
+	Text         string `json:"text"`
+	CallbackData string `json:"callback_data,omitempty"`
+	URL          string `json:"url,omitempty"`
+}
+
+func keyboard(buttons []messenger.Button) *replyMarkup {
+	if len(buttons) == 0 {
+		return nil
+	}
+	m := &replyMarkup{}
+	for _, b := range buttons {
+		m.InlineKeyboard = append(m.InlineKeyboard, []inlineButton{{Text: b.Text, CallbackData: b.Command, URL: b.URL}})
+	}
+	return m
+}
+
 func (a *Adapter) SendReply(ctx context.Context, token, chatID string, r messenger.Reply) (string, error) {
-	sendText := func() (int64, error) { return a.sendText(ctx, token, chatID, r.Text) }
+	markup := keyboard(r.Buttons)
 	if len(r.Files) == 0 {
-		id, err := a.retry(ctx, sendText)
+		id, err := a.retry(ctx, func() (int64, error) { return a.sendText(ctx, token, chatID, r.Text, markup) })
 		return formatID(id), err
 	}
 	var first int64
 	caption := r.Text
 	if utf8.RuneCountInString(caption) > maxCaption {
-		id, err := a.retry(ctx, sendText)
+		id, err := a.retry(ctx, func() (int64, error) { return a.sendText(ctx, token, chatID, r.Text, nil) })
 		if err != nil {
 			return "", err
 		}
 		first, caption = id, ""
 	}
-	for _, f := range r.Files {
-		id, err := a.retry(ctx, func() (int64, error) { return a.sendFile(ctx, token, chatID, f, caption) })
+	for i, f := range r.Files {
+		var m *replyMarkup
+		if i == len(r.Files)-1 {
+			m = markup
+		}
+		id, err := a.retry(ctx, func() (int64, error) { return a.sendFile(ctx, token, chatID, f, caption, m) })
 		if err != nil {
 			return formatID(first), err
 		}
@@ -60,15 +86,19 @@ func (a *Adapter) retry(ctx context.Context, send func() (int64, error)) (int64,
 	}
 }
 
-func (a *Adapter) sendText(ctx context.Context, token, chatID, text string) (int64, error) {
+func (a *Adapter) sendText(ctx context.Context, token, chatID, text string, markup *replyMarkup) (int64, error) {
+	params := map[string]any{"chat_id": chatID, "text": text}
+	if markup != nil {
+		params["reply_markup"] = markup
+	}
 	var msg message
-	if err := a.call(ctx, token, "sendMessage", map[string]any{"chat_id": chatID, "text": text}, &msg); err != nil {
+	if err := a.call(ctx, token, "sendMessage", params, &msg); err != nil {
 		return 0, err
 	}
 	return msg.MessageID, nil
 }
 
-func (a *Adapter) sendFile(ctx context.Context, token, chatID string, f messenger.ReplyFile, caption string) (int64, error) {
+func (a *Adapter) sendFile(ctx context.Context, token, chatID string, f messenger.ReplyFile, caption string, markup *replyMarkup) (int64, error) {
 	kind := f.Kind
 	if kind == messenger.KindPhoto && f.Size > maxPhotoSize {
 		kind = messenger.KindDocument
@@ -86,7 +116,7 @@ func (a *Adapter) sendFile(ctx context.Context, token, chatID string, f messenge
 	pr, pw := io.Pipe()
 	mw := multipart.NewWriter(pw)
 	go func() {
-		_ = pw.CloseWithError(writeFile(mw, chatID, kind, f.Name, caption, body))
+		_ = pw.CloseWithError(writeFile(mw, chatID, kind, f.Name, caption, markup, body))
 	}()
 	defer func() { _ = pr.Close() }()
 	var msg message
@@ -111,12 +141,21 @@ func sendMethod(kind messenger.Kind) (string, error) {
 	}
 }
 
-func writeFile(mw *multipart.Writer, chatID string, kind messenger.Kind, name, caption string, content io.Reader) error {
+func writeFile(mw *multipart.Writer, chatID string, kind messenger.Kind, name, caption string, markup *replyMarkup, content io.Reader) error {
 	if err := mw.WriteField("chat_id", chatID); err != nil {
 		return err
 	}
 	if caption != "" {
 		if err := mw.WriteField("caption", caption); err != nil {
+			return err
+		}
+	}
+	if markup != nil {
+		b, err := json.Marshal(markup)
+		if err != nil {
+			return err
+		}
+		if err := mw.WriteField("reply_markup", string(b)); err != nil {
 			return err
 		}
 	}

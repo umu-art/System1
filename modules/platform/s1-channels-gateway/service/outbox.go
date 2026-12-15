@@ -133,6 +133,9 @@ func (s *Outbox) send(ctx context.Context, row sqlc.ClaimOutboxRow) (string, err
 
 func (s *Outbox) reply(ctx context.Context, serviceID uuid.UUID, msg mq.OutboundMessage) (messenger.Reply, error) {
 	reply := messenger.Reply{Text: msg.Text}
+	for _, b := range msg.Buttons {
+		reply.Buttons = append(reply.Buttons, messenger.Button{Text: b.Text, Command: b.Command, URL: b.URL})
+	}
 	for _, v := range msg.FileIDs {
 		id, err := uuid.Parse(v)
 		if err != nil {
