@@ -40,8 +40,10 @@ func performHTTP(ctx context.Context, client *http.Client, req *http.Request, pa
 		return emptyHTTPResult(), httpOutcome{port: "error", err: err}
 	}
 	timeout := params.TimeoutMS
-	if timeout <= 0 || timeout > defaultHTTPTimeoutMS {
+	if timeout <= 0 {
 		timeout = defaultHTTPTimeoutMS
+	} else if timeout > maxHTTPTimeoutMS {
+		timeout = maxHTTPTimeoutMS
 	}
 	attempts := max(params.Retry.MaxAttempts, 1)
 	delay := 250 * time.Millisecond

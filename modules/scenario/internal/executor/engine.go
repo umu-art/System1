@@ -137,7 +137,7 @@ type storedMessage struct {
 }
 
 // Limit how long one continuous run segment spends before issuing more outbound requests.
-const inlineHTTPBudget = 20 * time.Second
+const inlineHTTPBudget = 150 * time.Second
 
 func (r *run) advance(ctx context.Context, eventText string) {
 	r.advanceSegment(ctx, eventText, 0, nil)

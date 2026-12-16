@@ -22,6 +22,7 @@ import (
 const (
 	maxHTTPBody          = 1 << 20
 	defaultHTTPTimeoutMS = 10000
+	maxHTTPTimeoutMS     = 120000
 	externalFetchHeader  = "X-S1-External-Fetch"
 	externalFetchValue   = "s1-workflow-engine"
 )

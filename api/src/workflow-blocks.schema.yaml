@@ -784,7 +784,7 @@ components:
                   "timeout_ms": {
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 10000,
+                    "maximum": 120000,
                     "default": 10000,
                     "description": "Таймаут всего запроса в миллисекундах."
                   },

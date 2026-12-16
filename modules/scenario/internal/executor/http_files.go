@@ -115,8 +115,10 @@ func (r *run) downloadHTTPFiles(ctx context.Context, p httpParameters, text stri
 	for i, job := range jobs {
 		group.Go(func() error {
 			timeout := p.TimeoutMS
-			if timeout <= 0 || timeout > defaultHTTPTimeoutMS {
+			if timeout <= 0 {
 				timeout = defaultHTTPTimeoutMS
+			} else if timeout > maxHTTPTimeoutMS {
+				timeout = maxHTTPTimeoutMS
 			}
 			attempt, cancel := context.WithTimeout(work, time.Duration(timeout)*time.Millisecond)
 			defer cancel()
