@@ -293,11 +293,11 @@ export const copilotApi = {
     return copilotResponse(response)
   },
 
-  async publishWorkflows(sessionId: string, revision: number): Promise<{ results: CopilotPublicationResult[] }> {
+  async publishWorkflows(sessionId: string, revision: number, force = false): Promise<{ results: CopilotPublicationResult[] }> {
     const response = await loggedFetch('/api/scenario-builder/beta/sessions/' + sessionId + '/publish', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ revision }),
+      body: JSON.stringify({ revision, force }),
     })
     return copilotResponse(response)
   },

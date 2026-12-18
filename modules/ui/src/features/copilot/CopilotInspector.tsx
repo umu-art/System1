@@ -471,6 +471,9 @@ function TraceTimelineView({ session }: { session: CopilotSessionSnapshot | null
                     : 'Проверка прошла без замечаний'
               } else if (normalizedTool === 'build_workflow_blocks') {
                 title = 'Сборка блоков'
+                summary = Array.isArray(res?.candidates) ? 'Вариантов · ' + res.candidates.length : ''
+              } else if (normalizedTool === 'save_workflow_blocks') {
+                title = 'Сохранение блоков'
                 summary = typeof res?.block_count === 'number' ? 'Блоки · ' + res.block_count : ''
               } else if (normalizedTool === 'validate_workflow_blocks') {
                 title = 'Сверка блоков с требованиями'

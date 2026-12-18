@@ -24,7 +24,7 @@ root = Path(__file__).resolve().parent
 load_dotenv(root / ".env")
 
 TRACE_TOOLS = {
-    "ask_owner", "save_specification", "validate_specification", "build_workflow_blocks", "validate_workflow_blocks",
+    "ask_owner", "save_specification", "validate_specification", "build_workflow_blocks", "save_workflow_blocks", "validate_workflow_blocks",
 }
 MAX_VOICE_BYTES = 10 * 1024 * 1024
 VOICE_FILE_NAMES = {
@@ -63,6 +63,7 @@ class ServiceContext(Record):
 
 class PublishRequest(Record):
     revision: int = Field(ge=1)
+    force: bool = False
 
 
 class Session:
@@ -274,7 +275,7 @@ def publish_workflows(session_id: UUID, data: PublishRequest, request: Request):
         raise HTTPException(409, "Копилот ещё обрабатывает запрос. Попробуйте позже.")
     try:
         agent = session.agent
-        if data.revision != agent.revision or not agent.ready:
+        if data.revision != agent.revision or not agent.specification or (not agent.ready and not data.force):
             raise HTTPException(409, "Спецификация обновилась или ещё не проверена.")
 
         results = []
@@ -282,7 +283,9 @@ def publish_workflows(session_id: UUID, data: PublishRequest, request: Request):
             for workflow in agent.specification.workflows:
                 build = agent.workflow_builds.get(workflow.workflow_id)
                 result = {"workflowId": workflow.workflow_id, "title": workflow.title}
-                if not build or build["summary"]["status"] != "ready":
+                if data.force and build and build["summary"]["status"] == "ready":
+                    continue
+                if not build or not build["blocks"] or (build["summary"]["status"] != "ready" and not data.force):
                     results.append({**result, "status": "skipped", "message": "Граф ещё не готов."})
                     continue
                 if any(isinstance(value, SecretStr) for fields in build["settings"].values()
@@ -316,6 +319,8 @@ def publish_workflows(session_id: UUID, data: PublishRequest, request: Request):
                         "message": f"Валидатор отклонил публикацию (HTTP {response.status_code}).",
                     })
                     continue
+                if build["summary"]["status"] != "ready":
+                    result = {**result, "message": "Черновик сохранён принудительно."}
                 results.append({**result, "status": "published"})
         return {"results": results}
     finally:
@@ -362,6 +367,7 @@ def send_message(session_id: UUID, message: Message, request: Request):
         agent = session.agent
         history_size, dialog_size = len(agent.history), len(agent.dialog)
         workflow_builds = agent.workflow_builds
+        workflow_candidates = agent.workflow_candidates
         specification, validation, revision = agent.specification, agent.validation, agent.revision
         try:
             agent.turn(message.text)
@@ -375,6 +381,7 @@ def send_message(session_id: UUID, message: Message, request: Request):
             del agent.dialog[dialog_size:]
             agent.specification, agent.validation, agent.revision = specification, validation, revision
             agent.workflow_builds = workflow_builds
+            agent.workflow_candidates = workflow_candidates
             if isinstance(error, TimewebModerationError):
                 raise HTTPException(422, "Timeweb отклонил реплику при проверке модерацией. Переформулируй сообщение и отправь снова.") from error
             raise HTTPException(502, str(error)) from error

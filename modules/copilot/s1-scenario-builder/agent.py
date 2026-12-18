@@ -83,6 +83,10 @@ class WorkflowIndexRequest(Record):
     workflow_index: int = Field(ge=0)
 
 
+class WorkflowBuildSelection(WorkflowIndexRequest):
+    build_id: Text
+
+
 class ValidationRequest(Record):
     pass
 
@@ -113,7 +117,8 @@ TOOLS = {
     "ask_owner": (Question, "Show one question to the owner and wait for their answer."),
     "save_specification": (Specification, "Save the complete PRD and workflow map and return its revision."),
     "validate_specification": (ValidationRequest, "Review the saved PRD requirements and workflow cards against the dialogue before graph construction. Takes no arguments. Return corrections to the saved specification and questions for the owner."),
-    "build_workflow_blocks": (WorkflowIndexRequest, "Build or revise one graph from the validated specification by workflow index."),
+    "build_workflow_blocks": (WorkflowIndexRequest, "Generate candidate graphs and return their IDs, blocks and findings without replacing the saved graph."),
+    "save_workflow_blocks": (WorkflowBuildSelection, "Save the graph you select by workflow index and build_id from the latest build result."),
     "validate_workflow_blocks": (WorkflowIndexRequest, "Review one saved block graph against its linked requirements by workflow index."),
 }
 
@@ -136,6 +141,23 @@ def output_text(output):
         part["text"] for item in output if item["type"] == "message"
         for part in item["content"] if part["type"] == "output_text"
     )
+
+
+
+def structured_output(output, schema):
+    # A response can contain several independent assistant messages.
+    # Only consider complete JSON matching the requested schema, newest first.
+    for item in reversed(output):
+        if item.get("type") != "message":
+            continue
+        for part in reversed(item.get("content", [])):
+            if part.get("type") != "output_text" or not isinstance(part.get("text"), str):
+                continue
+            try:
+                return schema.model_validate_json(part["text"])
+            except ValidationError:
+                continue
+    raise ValueError("No message contains valid structured output.")
 
 
 def sanitize_responses_input(messages):
@@ -328,6 +350,7 @@ class Agent:
         self.revision = 0
         self.validation = None
         self.workflow_builds = {}
+        self.workflow_candidates = {}
 
     @property
     def ready(self):
@@ -394,6 +417,8 @@ class Agent:
                 result = self.validate_specification()
             elif name == "build_workflow_blocks":
                 result = {**self.build_workflow_blocks(arguments.workflow_index), **self.workflow_progress()}
+            elif name == "save_workflow_blocks":
+                result = {**self.save_workflow_blocks(arguments.workflow_index, arguments.build_id), **self.workflow_progress()}
             elif name == "validate_workflow_blocks":
                 result = {**self.validate_workflow_blocks(arguments.workflow_index), **self.workflow_progress()}
         except KeyError:
@@ -477,6 +502,7 @@ class Agent:
 
         self.specification = specification
         self.workflow_builds = builds
+        self.workflow_candidates = {}
         if review_invalidated:
             self.invalidate_workflow_reviews()
         self.validation = None
@@ -541,6 +567,8 @@ class Agent:
             raise ValueError("Use a workflow index from the latest validation result.")
         workflow = workflows[workflow_index]
         key = workflow.workflow_id
+        if key in self.workflow_candidates:
+            return self.workflow_selection(workflow)
         previous = self.workflow_builds.get(key)
         dialogue_size = len(self.dialog)
         reported_issues = previous["summary"]["workflow_issues"] if previous else None
@@ -549,7 +577,7 @@ class Agent:
             if previous and previous.get("semantic_repair_turn") == dialogue_size
             else 0
         )
-        repair_requested = bool(reported_issues) and repairs_this_turn < 3
+        repair_requested = previous is not None and repairs_this_turn < 3
         if previous and (
             (previous["summary"]["status"] == "ready" and not repair_requested)
             or (previous["dialog_size"] == dialogue_size and not repair_requested)
@@ -579,28 +607,72 @@ class Agent:
             context["api_research"] = previous["api_research"]
         research_calls = {}
         candidate = self.generate_workflow_blocks(workflow, context, research_calls)
+        generated = [("generated", candidate)]
         issues = candidate["summary"]["block_issues"]
         if issues:
             repair_context = {
                 **context,
-                "previous_blocks": candidate["blocks"],
+                "previous_blocks": candidate["blocks"] or context["previous_blocks"],
                 "previous_findings": candidate["summary"]["findings"],
                 "validation_issues": issues,
                 "api_research": candidate["api_research"],
             }
+            if candidate.get("invalid_output"):
+                repair_context["invalid_output"] = candidate["invalid_output"]
             try:
                 repaired = self.generate_workflow_blocks(workflow, repair_context, research_calls)
             except RuntimeError as error:
-                note = f"The repair attempt failed: {error}"
-                issues.append(note)
-                candidate["source_issues"].append(note)
+                candidate = review_build({
+                    **candidate, "source_issues": [
+                        *candidate["source_issues"], f"The repair attempt failed: {error}",
+                    ],
+                })
+                generated[0] = ("generated", candidate)
             else:
-                repaired_issues = repaired["summary"]["block_issues"]
-                if (
-                    (repaired["blocks"] or not candidate["blocks"])
-                    and len(repaired_issues) < len(issues)
-                ):
-                    candidate = repaired
+                generated.append(("repair", repaired))
+
+        options = []
+        if previous and previous["blocks"]:
+            options.append(("existing", previous))
+        errors = []
+        for source, build in generated:
+            if not build["blocks"]:
+                errors.append({
+                    "source": source, "summary": build["summary"],
+                    **({"invalid_output": build["invalid_output"]} if build.get("invalid_output") else {}),
+                })
+                continue
+            build = self.preserve_build_settings(build, previous)
+            options.append((source, {**build, "id": str(uuid4())}))
+
+        if not options:
+            return {**generated[-1][1]["summary"], "build_errors": errors}
+        self.workflow_candidates = {
+            **self.workflow_candidates, key: {
+                "options": options, "errors": errors,
+                "semantic_repair_turn": dialogue_size if repair_requested else (
+                    previous.get("semantic_repair_turn") if previous else None
+                ),
+                "semantic_repair_count": repairs_this_turn + int(repair_requested),
+            },
+        }
+        return self.workflow_selection(workflow)
+
+    def workflow_selection(self, workflow):
+        selection = self.workflow_candidates[workflow.workflow_id]
+        return {
+            "workflow": workflow.title, "status": "selection_required",
+            "candidates": [
+                {
+                    "build_id": build["id"], "source": source,
+                    "summary": build["summary"], "blocks": build["blocks"],
+                }
+                for source, build in selection["options"]
+            ],
+            "build_errors": selection["errors"],
+        }
+
+    def preserve_build_settings(self, candidate, previous):
         if previous:
             old_blocks = {block["id"]: block for block in previous["blocks"]}
             for block in candidate["blocks"]:
@@ -616,29 +688,53 @@ class Agent:
                 }
                 if settings:
                     candidate = update_build_settings(candidate, block_id, settings)
-        previous_blocks = previous["blocks"] if previous else []
-        was_stale = previous and previous.get("needs_rebuild")
-        if was_stale and previous_blocks and (not candidate["blocks"] or candidate["summary"]["block_issues"]):
-            rebuild_issues = candidate["summary"]["block_issues"] or [
-                finding["message"] for finding in candidate["summary"]["findings"]
-            ]
-            retained = review_build({**previous, "rebuild_issues": rebuild_issues, "dialog_size": dialogue_size})
-            self.workflow_builds = {**self.workflow_builds, key: retained}
-            return retained["summary"]
+        return review_build({**candidate, "http_credentials": self.http_credentials})
 
-        if candidate["blocks"] != previous_blocks or (
-            previous and candidate["blocks"] and
-            (was_stale or bool(candidate["summary"]["block_issues"]) != bool(previous["summary"]["block_issues"]))
-        ):
-            self.invalidate_workflow_reviews(changed_key=key, changed_blocks=candidate["blocks"] + previous_blocks)
-        self.workflow_builds = {
-            **self.workflow_builds, key: {
-                **candidate, "id": str(uuid4()), "dialog_size": dialogue_size,
-                "semantic_repair_turn": dialogue_size if repair_requested else (previous.get("semantic_repair_turn") if previous else None),
-                "semantic_repair_count": (repairs_this_turn + 1) if repair_requested else repairs_this_turn,
-            },
+    def save_workflow_blocks(self, workflow_index, build_id):
+        if not self.ready or not 0 <= workflow_index < len(self.specification.workflows):
+            raise ValueError("Use a workflow index from the latest validated specification.")
+        key = self.specification.workflows[workflow_index].workflow_id
+        selection = self.workflow_candidates.get(key)
+        selected = next((
+            (source, build) for source, build in selection["options"] if build["id"] == build_id
+        ), None) if selection else None
+        if selected is None:
+            raise ValueError("Choose a build_id from the latest build result for this workflow.")
+
+        source, candidate = selected
+        previous = self.workflow_builds.get(key)
+        if source == "existing":
+            candidate = previous
+            if candidate.get("needs_rebuild"):
+                failed_summaries = [
+                    build["summary"] for origin, build in selection["options"] if origin != "existing"
+                ] + [error["summary"] for error in selection["errors"]]
+                rebuild_issues = [
+                    issue for summary in failed_summaries for issue in summary["block_issues"]
+                ]
+                candidate = review_build({**candidate, "rebuild_issues": list(dict.fromkeys(rebuild_issues))})
+        else:
+            candidate = self.preserve_build_settings(candidate, previous)
+            previous_blocks = previous["blocks"] if previous else []
+            if candidate["blocks"] != previous_blocks or (
+                previous and (
+                    previous.get("needs_rebuild")
+                    or bool(candidate["summary"]["block_issues"]) != bool(previous["summary"]["block_issues"])
+                )
+            ):
+                self.invalidate_workflow_reviews(changed_key=key, changed_blocks=candidate["blocks"] + previous_blocks)
+
+        saved = {
+            **candidate, "dialog_size": len(self.dialog),
+            "semantic_repair_turn": selection["semantic_repair_turn"],
+            "semantic_repair_count": selection["semantic_repair_count"],
         }
-        return candidate["summary"]
+        self.workflow_builds = {**self.workflow_builds, key: saved}
+        self.workflow_candidates = {
+            workflow_id: pending for workflow_id, pending in self.workflow_candidates.items()
+            if workflow_id != key
+        }
+        return saved["summary"]
 
     def respond_to_workflow(self, context, instructions, schema, research=None, research_budget=0,
                             expression_evidence=None):
@@ -691,8 +787,9 @@ class Agent:
             expression_evidence,
         )
         try:
-            build = BuildResult.model_validate_json(output_text(output))
-        except (ValidationError, KeyError, TypeError):
+            build = structured_output(output, BuildResult)
+        except (ValueError, KeyError, TypeError):
+            build = None
             blocks, findings = [], []
             source_issues = ["The builder returned invalid structured output. Return blocks and findings matching the output schema."]
         else:
@@ -721,6 +818,12 @@ class Agent:
             "expression_check_turn": len(self.dialog),
             "http_credentials": self.http_credentials,
         })
+        if build is None:
+            candidate["invalid_output"] = [
+                part["text"] for item in output if item.get("type") == "message"
+                for part in item.get("content", [])
+                if part.get("type") == "output_text" and isinstance(part.get("text"), str)
+            ]
         if candidate["summary"]["block_issues"]:
             log_output_failure(output, "workflow graph or findings failed validation")
         return candidate
@@ -747,6 +850,8 @@ class Agent:
             raise ValueError("Use a workflow index from the latest validation result.")
         workflow = workflows[workflow_index]
         key = workflow.workflow_id
+        if key in self.workflow_candidates:
+            raise ValueError("Select and save a candidate graph before reviewing it.")
         build = self.workflow_builds.get(key)
         if build and build.get("needs_rebuild"):
             raise ValueError("Update the saved graph for the latest requirements before reviewing it.")
@@ -801,7 +906,7 @@ class Agent:
              "schema": WorkflowValidation.model_json_schema()},
         )
         try:
-            validation = WorkflowValidation.model_validate_json(output_text(output))
+            validation = structured_output(output, WorkflowValidation)
             block_ids = {block["id"] for block in build["blocks"]}
             for check in validation.checks:
                 if check.requirement_id not in workflow.requirement_ids or set(check.block_ids) - block_ids:
@@ -837,8 +942,8 @@ class Agent:
                                  "schema": Validation.model_json_schema()}},
             )
             try:
-                self.validation = Validation.model_validate_json(output_text(output))
-            except (ValidationError, KeyError, TypeError) as error:
+                self.validation = structured_output(output, Validation)
+            except (ValueError, KeyError, TypeError) as error:
                 log_output_failure(output, "invalid specification validation output")
                 raise RuntimeError("The validator returned invalid structured output.") from error
         result = {"revision": self.revision, **self.validation.model_dump()}
@@ -847,18 +952,29 @@ class Agent:
     def workflow_progress(self):
         pending = []
         to_validate = []
+        to_save = []
         for index, workflow in enumerate(self.specification.workflows):
             build = self.workflow_builds.get(workflow.workflow_id)
             item = {"workflow_index": index, "title": workflow.title}
+            if workflow.workflow_id in self.workflow_candidates:
+                to_save.append(item)
+                continue
             if (
                 build and build["blocks"] and not build.get("needs_rebuild")
                 and not build["summary"]["block_issues"] and build.get("workflow_issues") is None
             ):
                 if not build.get("expression_check_pending") or build["expression_check_turn"] != len(self.dialog):
                     to_validate.append(item)
-            elif not build or build["summary"]["status"] != "ready":
+            elif not build or (
+                build["summary"]["status"] != "ready"
+                and (
+                    not build["blocks"] or build.get("needs_rebuild") or build["summary"]["block_issues"]
+                    or any(finding["kind"] not in ("api_documentation", "integration_configuration")
+                           for finding in build["summary"]["findings"])
+                )
+            ):
                 pending.append(item)
-        return {"workflows_without_blocks": pending, "workflows_to_validate": to_validate}
+        return {"workflows_without_blocks": pending, "workflows_to_save": to_save, "workflows_to_validate": to_validate}
 
 
 @contextmanager

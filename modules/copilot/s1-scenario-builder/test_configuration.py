@@ -13,7 +13,7 @@ import agent as agent_module
 import workflow_blocks
 from agent import Specification, Validation
 from chat_api import router, sessions
-from test_agent import Model, message, specification, tool
+from test_agent import Model, message, select_build, specification, tool
 
 
 INTEGRATION_TYPE = "test_integration"
@@ -136,6 +136,76 @@ class ConfigurationTest(unittest.TestCase):
         self.assertEqual([item["status"] for item in response.json()["results"]], ["skipped"])
         validator.return_value.__enter__.return_value.put.assert_not_called()
 
+    def test_force_publish_requires_explicit_request_and_preserves_draft_status(self):
+        app = FastAPI()
+        app.include_router(router)
+        client = TestClient(app)
+        context = {"serviceId": str(uuid4()), "userId": str(uuid4())}
+        session_id = UUID(client.post("/beta/sessions", json=context).json()["id"])
+        self.addCleanup(sessions.pop, session_id, None)
+        agent = sessions[session_id].agent
+        spec = specification()
+        spec["workflows"].append({**spec["workflows"][0], "title": "Missing graph", "trigger": "/missing"})
+        spec["workflows"].append({**spec["workflows"][0], "title": "Ready graph", "trigger": "/ready"})
+        agent.save_specification(Specification.model_validate(spec))
+        agent.validation = Validation(specification_issues=[], blocking_questions=[])
+        workflow_id = agent.specification.workflows[0].workflow_id
+        blocks = [
+            {"id": "entry", "type": "command", "metadata": {"command": "/voice", "scope": "entry", "next": "reply"}},
+            {"id": "reply", "type": "send_message", "metadata": {"text": "Draft"}},
+        ]
+        build = workflow_blocks.review_build({
+            "id": str(uuid4()), "title": "Voice", "blocks": blocks, "findings": [],
+            "source_issues": ["An unresolved structural finding."], "configuration": set(), "settings": {},
+        })
+        agent.workflow_builds[workflow_id] = build
+        self.assertEqual(build["summary"]["status"], "draft")
+        ready_id = agent.specification.workflows[2].workflow_id
+        agent.workflow_builds[ready_id] = workflow_blocks.review_build({
+            **build, "id": str(uuid4()), "title": "Ready graph",
+            "blocks": [
+                {"id": "entry", "type": "command",
+                 "metadata": {"command": "/ready", "scope": "entry", "next": "reply"}},
+                blocks[1],
+            ],
+            "source_issues": [], "workflow_issues": [],
+        })
+        self.assertEqual(agent.workflow_builds[ready_id]["summary"]["status"], "ready")
+
+        requests = []
+        actual_client = httpx.Client
+
+        def validator(request):
+            requests.append(request)
+            return httpx.Response(422 if len(requests) == 2 else 200)
+
+        with patch.dict(os.environ, {"WORKFLOW_VALIDATOR_URL": "http://validator"}), patch(
+            "chat_api.httpx.Client", side_effect=lambda **opts: actual_client(
+                **opts, transport=httpx.MockTransport(validator),
+            ),
+        ):
+            path = f"/beta/sessions/{session_id}/publish"
+            normal = client.post(path, json={"revision": 1})
+            self.assertEqual([result["status"] for result in normal.json()["results"]], ["skipped", "skipped", "published"])
+            self.assertEqual(len(requests), 1)
+            self.assertEqual(requests[0].url.path, f"/api/workflow-validator/workflow/{ready_id}/graph")
+            self.assertEqual(client.post(path, json={"revision": 2, "force": True}).status_code, 409)
+            rejected = client.post(path, json={"revision": 1, "force": True})
+            self.assertEqual([result["status"] for result in rejected.json()["results"]], ["failed", "skipped"])
+            saved = client.post(path, json={"revision": 1, "force": True})
+            self.assertEqual([result["status"] for result in saved.json()["results"]], ["published", "skipped"])
+            self.assertEqual(agent.workflow_builds[workflow_id]["summary"]["status"], "draft")
+
+        self.assertEqual(len(requests), 3)
+        for request in requests[1:]:
+            self.assertEqual(request.url.path, f"/api/workflow-validator/workflow/{workflow_id}/graph")
+            self.assertEqual(request.url.params["userId"], context["userId"])
+            body = json.loads(request.content)
+            self.assertEqual(body["serviceId"], context["serviceId"])
+            self.assertEqual(body["blocks"], [
+                {**block, "metadata": json.dumps(block["metadata"], ensure_ascii=False)} for block in blocks
+            ])
+
     def build_integration(self, external=False):
         self.enterContext(patch.dict(workflow_blocks.TYPE_SCHEMAS, {
             INTEGRATION_TYPE: Draft202012Validator(INTEGRATION_SCHEMA),
@@ -164,7 +234,7 @@ class ConfigurationTest(unittest.TestCase):
         model = Model(
             tool("save_specification", **specification("/lookup")), tool("validate_specification"),
             message('{"specification_issues":[],"blocking_questions":[]}'),
-            tool("build_workflow_blocks", workflow_index=0), message(json.dumps(fixture)),
+            tool("build_workflow_blocks", workflow_index=0), message(json.dumps(fixture)), select_build,
             tool("validate_workflow_blocks", workflow_index=0), message('{"checks":[]}'),
             message("The draft needs settings."),
         )

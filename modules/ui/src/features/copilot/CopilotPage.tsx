@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, Bot, Loader2, Mic, Plus, Send, Sparkles, Square } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Button, CopyChip, SegmentedTabs, Textarea } from '@/components/ui'
+import { Button, ConfirmDialog, CopyChip, SegmentedTabs, Textarea } from '@/components/ui'
 import { copilotApi } from '@/lib/api'
 import { useAppState } from '@/lib/app-state'
 import { queryKeys } from '@/lib/query-keys'
@@ -23,8 +23,8 @@ export function CopilotPage() {
     activeService ? { serviceId: activeService.id, userId: activeService.ownerId } : undefined,
   )
   const publishMutation = useMutation({
-    mutationFn: ({ id, revision }: { id: string; revision: number }) =>
-      copilotApi.publishWorkflows(id, revision),
+    mutationFn: ({ id, revision, force }: { id: string; revision: number; force?: boolean }) =>
+      copilotApi.publishWorkflows(id, revision, force),
     onSuccess: ({ results }) => {
       const context = session?.context
       const published = results.filter((result) => result.status === 'published')
@@ -40,6 +40,7 @@ export function CopilotPage() {
   const [pendingUserMessage, setPendingUserMessage] = useState<string | null>(null)
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('spec')
   const [mobilePane, setMobilePane] = useState<MobilePane>('chat')
+  const [forcePublishOpen, setForcePublishOpen] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
 
   const [configurationBusy, setConfigurationBusy] = useState(false)
@@ -111,6 +112,7 @@ export function CopilotPage() {
     || configurationBusy || publishMutation.isPending
   const linkedService = services.find((service) => service.id === session?.context?.serviceId)
   const hasReadyGraph = session?.workflow_builds?.some((build) => build?.status === 'ready')
+  const hasDraftGraph = session?.workflow_builds?.some((build) => build?.status === 'draft' && build.block_count > 0)
   const composerBusy = chatBusy || voice.phase !== 'idle'
 
   const handleSubmit = (e: FormEvent) => {
@@ -168,28 +170,51 @@ export function CopilotPage() {
               <span className="truncate text-xs text-muted">
                 Сервис: {linkedService?.name ?? session.context.serviceId}
               </span>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={!hasReadyGraph || composerBusy}
-                onClick={() => publishMutation.mutate({ id: session.id, revision: session.revision })}
-              >
-                {publishMutation.isPending ? 'Сохраняю…' : 'Сохранить в сервис'}
-              </Button>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={!hasReadyGraph || composerBusy}
+                  onClick={() => publishMutation.mutate({ id: session.id, revision: session.revision })}
+                >
+                  {publishMutation.isPending && !publishMutation.variables?.force ? 'Сохраняю…' : 'Сохранить в сервис'}
+                </Button>
+                {hasDraftGraph && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={composerBusy}
+                    onClick={() => setForcePublishOpen(true)}
+                  >
+                    {publishMutation.isPending && publishMutation.variables?.force ? 'Сохраняю…' : 'Сохранить принудительно'}
+                  </Button>
+                )}
+              </div>
             </div>
+            <ConfirmDialog
+              open={forcePublishOpen}
+              onOpenChange={setForcePublishOpen}
+              title="Сохранить незавершённые сценарии?"
+              description="В графах могут оставаться ошибки или незаполненные настройки. После сохранения сценарии смогут запускаться в сервисе."
+              confirmLabel="Сохранить принудительно"
+              onConfirm={() => {
+                setForcePublishOpen(false)
+                publishMutation.mutate({ id: session.id, revision: session.revision, force: true })
+              }}
+            />
             {publishMutation.error && <p role="alert" className="text-xs text-domain-danger">{publishMutation.error.message}</p>}
             {publishMutation.data && (
               <ul aria-live="polite" className="space-y-1 text-xs text-muted">
                 {publishMutation.data.results.map((result) => (
                   <li key={result.workflowId}>
-                    {result.title} — {result.status === 'published' ? 'сохранён' : result.message}
+                    {result.title} — {result.message ?? (result.status === 'published' ? 'сохранён' : 'Не удалось сохранить')}
                   </li>
                 ))}
               </ul>
             )}
           </div>
         )}
-        {hasReadyGraph && !session?.context && (
+        {(hasReadyGraph || hasDraftGraph) && !session?.context && (
           <p className="border-b border-border px-5 py-2 text-xs text-muted">
             Для сохранения выберите сервис и начните новую сессию.
           </p>

@@ -50,12 +50,110 @@ class Model:
         response = self.responses.pop(0)
         if isinstance(response, RuntimeError):
             raise response
-        return response
+        return response(messages) if callable(response) else response
+
+
+def build_and_save(agent, index, source=None):
+    result = agent.build_workflow_blocks(index)
+    if result.get("status") != "selection_required":
+        return result
+    if source:
+        selected = next(candidate for candidate in result["candidates"] if candidate["source"] == source)
+    else:
+        selected = result["candidates"][-1]
+    return agent.save_workflow_blocks(index, selected["build_id"])
+
+
+def select_build(messages):
+    result = json.loads(messages[-1]["output"])
+    candidate = result["candidates"][-1]
+    return tool("save_workflow_blocks", workflow_index=0, build_id=candidate["build_id"])
 
 
 class AgentTest(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch("agent.block_expression_issues", return_value=[]))
+
+    def test_structured_messages_are_parsed_independently_at_each_stage(self):
+        graph = {"blocks": [
+            {"id": "entry", "type": "command", "metadata_json": '{"command":"/voice","scope":"entry","next":"reply"}'},
+            {"id": "reply", "type": "send_message", "metadata_json": '{"text":"Ready"}'},
+        ], "findings": []}
+        model = Model(
+            message("I am reviewing the requirements.") + message('{"specification_issues":[],"blocking_questions":[]}'),
+            message("I will construct the graph.") + message("The graph has two blocks.") + message(json.dumps(graph)),
+            message("I am checking the saved graph.") + message('{"checks":[]}'),
+        )
+        agent = Agent(model)
+        agent.save_specification(Specification.model_validate(specification()))
+        agent.validate_specification()
+        result = agent.build_workflow_blocks(0)
+        self.assertEqual(result["status"], "selection_required")
+        self.assertEqual(result["build_errors"], [])
+        self.assertEqual(agent.workflow_builds, {})
+        candidate, = result["candidates"]
+        self.assertEqual(candidate["summary"]["block_count"], 2)
+        self.assertEqual(candidate["summary"]["block_issues"], [])
+        agent.save_workflow_blocks(0, candidate["build_id"])
+        self.assertEqual(agent.validate_workflow_blocks(0)["status"], "ready")
+        self.assertEqual(len(model.builds), 1)
+
+    def test_invalid_outputs_are_retained_and_cannot_erase_saved_graph(self):
+        graph = {"blocks": [
+            {"id": "entry", "type": "command", "metadata_json": '{"command":"/voice","scope":"entry","next":"reply"}'},
+            {"id": "reply", "type": "send_message", "metadata_json": '{"text":"Ready"}'},
+        ], "findings": []}
+        broken = '{"blocks": ['
+        model = Model(
+            message('{"specification_issues":[],"blocking_questions":[]}'),
+            message(json.dumps(graph)), message(broken), message("No JSON here"),
+        )
+        agent = Agent(model)
+        agent.save_specification(Specification.model_validate(specification()))
+        agent.validate_specification()
+        build_and_save(agent, 0)
+        key = agent.specification.workflows[0].workflow_id
+        previous = agent.workflow_builds[key]
+        agent.dialog.append({"role": "user", "content": "Finish the graph."})
+        result = agent.build_workflow_blocks(0)
+        self.assertIs(agent.workflow_builds[key], previous)
+        self.assertEqual(model.builds[-1]["previous_blocks"], previous["blocks"])
+        self.assertEqual(model.builds[-1]["invalid_output"], [broken])
+        self.assertEqual([error["invalid_output"] for error in result["build_errors"]], [[broken], ["No JSON here"]])
+        candidate, = result["candidates"]
+        self.assertEqual(candidate["source"], "existing")
+        self.assertEqual(candidate["build_id"], previous["id"])
+        with self.assertRaises(ValueError):
+            agent.save_workflow_blocks(0, "unknown")
+        agent.save_workflow_blocks(0, candidate["build_id"])
+        self.assertEqual(agent.workflow_builds[key]["blocks"], previous["blocks"])
+        self.assertEqual(agent.workflow_builds[key]["id"], previous["id"])
+        with self.assertRaises(ValueError):
+            agent.save_workflow_blocks(0, candidate["build_id"])
+
+    def test_main_agent_can_select_the_initial_or_repaired_graph(self):
+        def graph(target):
+            return message(json.dumps({"blocks": [
+                {"id": "entry", "type": "command", "metadata_json": json.dumps({"command": "/voice", "scope": "entry", "next": target})},
+                {"id": "reply", "type": "send_message", "metadata_json": '{"text":"Ready"}'},
+            ], "findings": []}))
+
+        for source in ("generated", "repair"):
+            with self.subTest(source=source):
+                model = Model(message('{"specification_issues":[],"blocking_questions":[]}'), graph("missing"), graph("reply"))
+                agent = Agent(model)
+                agent.save_specification(Specification.model_validate(specification()))
+                agent.validate_specification()
+                result = agent.build_workflow_blocks(0)
+                self.assertEqual([candidate["source"] for candidate in result["candidates"]], ["generated", "repair"])
+                self.assertEqual(agent.workflow_builds, {})
+                with self.assertRaises(ValueError):
+                    agent.validate_workflow_blocks(0)
+                selected = next(candidate for candidate in result["candidates"] if candidate["source"] == source)
+                agent.save_workflow_blocks(0, selected["build_id"])
+                key = agent.specification.workflows[0].workflow_id
+                self.assertEqual(agent.workflow_builds[key]["blocks"], selected["blocks"])
+                self.assertEqual(agent.workflow_builds[key]["id"], selected["build_id"])
 
     def test_workflow_expression_tool_passes_runtime_result_back_to_model(self):
         requests = []
@@ -127,7 +225,7 @@ class AgentTest(unittest.TestCase):
             side_effect=lambda **_: client_class(transport=httpx.MockTransport(validator)),
         ), patch("agent.block_expression_issues", block_expression_issues):
             agent.validate_specification()
-            built = agent.build_workflow_blocks(0)
+            built = build_and_save(agent, 0)
         self.assertEqual(len(checks), 3)
         self.assertEqual(checks[0], checks[1])
         self.assertEqual(model.builds[-1]["validation_issues"], ["reply: undeclared reference to split"])
@@ -158,7 +256,7 @@ class AgentTest(unittest.TestCase):
             side_effect=lambda **_: client_class(transport=httpx.MockTransport(validator)),
         ), patch("agent.block_expression_issues", block_expression_issues):
             agent.validate_specification()
-            pending = agent.build_workflow_blocks(0)
+            pending = build_and_save(agent, 0)
             original = agent.workflow_builds[workflow_id]
             self.assertEqual(pending["status"], "draft")
             self.assertTrue(pending["expression_check_pending"])
@@ -173,7 +271,7 @@ class AgentTest(unittest.TestCase):
             self.assertEqual(agent.validate_specification()["workflows_to_validate"], [
                 {"workflow_index": 0, "title": original["title"]},
             ])
-            self.assertEqual(agent.build_workflow_blocks(0), pending)
+            self.assertEqual(build_and_save(agent, 0), pending)
             checked = agent.validate_workflow_blocks(0)
 
         self.assertEqual(checked["status"], "ready")
@@ -224,7 +322,7 @@ class AgentTest(unittest.TestCase):
         workflow_id = agent.specification.workflows[0].workflow_id
         with patch.dict(os.environ, {"WORKFLOW_VALIDATOR_URL": ""}):
             agent.validate_specification()
-            agent.build_workflow_blocks(0)
+            build_and_save(agent, 0)
             self.assertEqual(agent.validate_workflow_blocks(0)["status"], "ready")
             previous = agent.workflow_builds[workflow_id]
 
@@ -239,17 +337,15 @@ class AgentTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "latest requirements"):
                 agent.validate_workflow_blocks(0)
 
-            failed = agent.build_workflow_blocks(0)
+            failed = build_and_save(agent, 0, source="existing")
             self.assertEqual(model.builds[1]["previous_blocks"], previous["blocks"])
             self.assertEqual(failed["status"], "draft")
             self.assertTrue(failed["needs_rebuild"])
             self.assertTrue(any("missing" in issue for issue in failed["rebuild_issues"]))
             self.assertEqual(agent.workflow_builds[workflow_id]["id"], previous["id"])
             self.assertEqual(agent.workflow_builds[workflow_id]["blocks"], previous["blocks"])
-            self.assertEqual(agent.build_workflow_blocks(0), failed)
 
-            agent.dialog.append({"role": "user", "content": "Try the update again"})
-            updated = agent.build_workflow_blocks(0)
+            updated = build_and_save(agent, 0)
             self.assertEqual(model.builds[-1]["previous_blocks"], previous["blocks"])
             self.assertNotIn("needs_rebuild", updated)
             self.assertEqual(agent.workflow_builds[workflow_id]["blocks"][-1]["metadata"]["text"], "Revised message")
@@ -359,7 +455,7 @@ class AgentTest(unittest.TestCase):
         agent.save_specification(Specification.model_validate(specification()))
         agent.validate_specification()
 
-        draft = agent.build_workflow_blocks(0)
+        draft = build_and_save(agent, 0)
         self.assertEqual(draft["status"], "draft")
         self.assertEqual(draft["block_count"], 2)
         self.assertEqual(draft["findings"], corrected["findings"])
@@ -371,26 +467,44 @@ class AgentTest(unittest.TestCase):
         self.assertTrue(any("catalog already contains" in issue for issue in repair["validation_issues"]))
         self.assertEqual(len(repair["previous_blocks"]), 2)
 
-    def test_failed_repair_keeps_the_first_draft_and_does_not_repeat_this_turn(self):
+    def test_failed_repair_keeps_the_draft_and_allows_three_more_builds_this_turn(self):
         fixture = {"blocks": [
             {"id": "entry", "type": "command", "metadata_json": '{"command":"/voice","scope":"entry","next":"missing"}'},
         ], "findings": []}
         model = Model(
             message('{"specification_issues":[],"blocking_questions":[]}'),
-            message(json.dumps(fixture)),
-            RuntimeError("Timeweb HTTP 422"),
+            *(
+                response
+                for _ in range(4)
+                for response in (message(json.dumps(fixture)), RuntimeError("Timeweb HTTP 422"))
+            ),
+            message(json.dumps({"blocks": [
+                {"id": "entry", "type": "command", "metadata_json": '{"command":"/voice","scope":"entry","next":"reply"}'},
+                {"id": "reply", "type": "send_message", "metadata_json": '{"text":"Ready"}'},
+            ], "findings": []})),
         )
         agent = Agent(model)
         agent.save_specification(Specification.model_validate(specification()))
         agent.validate_specification()
 
-        draft = agent.build_workflow_blocks(0)
+        draft = build_and_save(agent, 0)
         self.assertEqual(draft["status"], "draft")
         self.assertEqual(draft["block_count"], 1)
         self.assertTrue(any("unknown block" in issue for issue in draft["block_issues"]))
         self.assertIn("The repair attempt failed: Timeweb HTTP 422", draft["block_issues"])
-        self.assertEqual(agent.build_workflow_blocks(0), draft)
-        self.assertEqual(len(model.builds), 2)
+        for attempt in range(1, 4):
+            selection = agent.build_workflow_blocks(0)
+            self.assertEqual(selection["status"], "selection_required")
+            candidate = next(item for item in selection["candidates"] if item["source"] == "generated")
+            draft = agent.save_workflow_blocks(0, candidate["build_id"])
+            self.assertEqual(len(model.builds), 2 * (attempt + 1))
+
+        self.assertEqual(build_and_save(agent, 0), draft)
+        self.assertEqual(len(model.builds), 8)
+        agent.dialog.append({"role": "user", "content": "Try again."})
+        updated = build_and_save(agent, 0)
+        self.assertEqual(updated["block_issues"], [])
+        self.assertEqual(len(model.builds), 9)
 
     def test_workflow_validation_requires_rechecking_a_repaired_graph(self):
         def graph(price):
@@ -428,7 +542,7 @@ class AgentTest(unittest.TestCase):
         agent.save_specification(Specification.model_validate(spec))
         agent.validate_specification()
 
-        draft = agent.build_workflow_blocks(0)
+        draft = build_and_save(agent, 0)
         self.assertEqual(draft["block_issues"], [])
         self.assertIsNone(draft["workflow_issues"])
         rejected = agent.validate_workflow_blocks(0)
@@ -436,7 +550,7 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(rejected["workflow_issues"], [issue])
         self.assertEqual(agent.validate_workflow_blocks(0), rejected)
 
-        repaired = agent.build_workflow_blocks(0)
+        repaired = build_and_save(agent, 0)
         self.assertEqual(model.builds[-1]["previous_workflow_issues"], [issue])
         self.assertEqual(repaired["status"], "draft")
         self.assertIsNone(repaired["workflow_issues"])
@@ -468,7 +582,7 @@ class AgentTest(unittest.TestCase):
         agent = Agent(model)
         agent.save_specification(Specification.model_validate(specification()))
         agent.validate_specification()
-        agent.build_workflow_blocks(0)
+        build_and_save(agent, 0)
         checked = agent.validate_workflow_blocks(0)
         self.assertEqual(checked["status"], "ready")
         self.assertEqual(checked["findings"], [finding])
@@ -497,7 +611,7 @@ class AgentTest(unittest.TestCase):
         agent_all = Agent(model_all)
         agent_all.save_specification(Specification.model_validate(specification()))
         agent_all.validate_specification()
-        agent_all.build_workflow_blocks(0)
+        build_and_save(agent_all, 0)
         checked_all = agent_all.validate_workflow_blocks(0)
         self.assertEqual(checked_all["status"], "draft")
         self.assertEqual(checked_all["workflow_issues"], [])
@@ -532,7 +646,7 @@ class AgentTest(unittest.TestCase):
         agent_partial = Agent(model_partial)
         agent_partial.save_specification(Specification.model_validate(spec))
         agent_partial.validate_specification()
-        agent_partial.build_workflow_blocks(0)
+        build_and_save(agent_partial, 0)
         with patch.object(agent_partial, "respond", wraps=model_partial) as respond:
             checked_partial = agent_partial.validate_workflow_blocks(0)
         context = json.loads(respond.call_args.args[0][0]["content"])
@@ -595,11 +709,15 @@ class AgentTest(unittest.TestCase):
         spec["workflows"].append({**spec["workflows"][0], "title": "Purchase", "trigger": "/start"})
         agent.save_specification(Specification.model_validate(spec))
         agent.validate_specification()
-        agent.build_workflow_blocks(0)
+        build_and_save(agent, 0)
         self.assertEqual(agent.validate_workflow_blocks(0)["status"], "ready")
         self.assertEqual(model.builds[-1]["related_workflows"], [])
 
         call, = tool("build_workflow_blocks", workflow_index=1)
+        agent.execute(call)
+        result = json.loads(agent.history[-1]["output"])
+        self.assertEqual(result["workflows_to_save"], [{"workflow_index": 1, "title": "Purchase"}])
+        call, = tool("save_workflow_blocks", workflow_index=1, build_id=result["candidates"][0]["build_id"])
         agent.execute(call)
         result = json.loads(agent.history[-1]["output"])
         self.assertEqual([card["workflow_index"] for card in result["workflows_to_validate"]], [0, 1])

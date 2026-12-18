@@ -548,7 +548,10 @@
           summary = count ? "Замечаний к графу — " + count : "Граф покрывает требования.";
         }
       } else if (tool === "build_workflow_blocks") {
-        title = result?.status === "draft" ? "Черновик блоков" : "Сборка блоков";
+        title = "Сборка блоков";
+        summary = result?.candidates ? ("Вариантов графа: " + result.candidates.length) : result?.workflow;
+      } else if (tool === "save_workflow_blocks") {
+        title = "Сохранение блоков";
         summary = result?.block_count ? `${result.workflow} · блоков: ${result.block_count}` : result?.workflow;
       } else {
         title = `Валидация редакции ${result?.revision ?? args?.revision ?? ""}`.trim();
