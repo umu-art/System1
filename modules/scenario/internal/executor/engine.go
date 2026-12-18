@@ -313,7 +313,7 @@ func (r *run) acceptAt(ctx context.Context, key string, event runEvent) error {
 			r.BlockID = p.OnCanceled
 		}
 	} else {
-		if (event.Text == "" && len(event.FileIDs) == 0) || (current.Type == "command" && event.Text != p.Command) {
+		if (event.Text == "" && len(event.FileIDs) == 0) || (current.Type == "command" && commandName(event.Text) != p.Command) {
 			return errors.New("Run is waiting for a different message")
 		}
 		if current.Type == "wait_message" {

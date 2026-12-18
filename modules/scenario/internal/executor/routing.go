@@ -86,12 +86,12 @@ func selectWait(ctx context.Context, tx pgx.Tx, runID, serviceID string, recipie
 			(r.id = NULLIF($1, '')::uuid OR
 			 (r.service_id = NULLIF($2, '')::uuid AND r.dialog_id = NULLIF($3, '')::uuid AND r.client_id = NULLIF($4, '')::uuid))
 		  AND ((($5::text <> '' OR $7) AND b.block ->> 'type' = 'wait_message')
-		       OR ($5 <> '' AND b.block ->> 'type' = 'command' AND b.block -> 'metadata' ->> 'command' = $5)
+		       OR ($8::text <> '' AND b.block ->> 'type' = 'command' AND b.block -> 'metadata' ->> 'command' = $8)
 		       OR ($6::text <> '' AND wait.value ->> 'paymentId' = $6))
 		ORDER BY (b.block ->> 'type' = 'command') DESC,
 			COALESCE((b.block -> 'metadata' ->> 'priority')::numeric, 0) DESC,
 			(wait.value ->> 'opened')::timestamptz DESC, r.id, wait.key
-		LIMIT 1 FOR UPDATE OF r`, runID, serviceID, recipient.DialogID, recipient.ClientID, event.Text, event.PaymentId, len(event.FileIDs) > 0).Scan(&id, &key)
+		LIMIT 1 FOR UPDATE OF r`, runID, serviceID, recipient.DialogID, recipient.ClientID, event.Text, event.PaymentId, len(event.FileIDs) > 0, commandName(event.Text)).Scan(&id, &key)
 	return id, key, err
 }
 
@@ -104,7 +104,7 @@ func enterWorkflow(ctx context.Context, tx pgx.Tx, serviceID string, recipient p
 		FROM workflow_validator.workflows w JOIN workflow_validator.blocks entry ON entry.workflow_id = w.id
 		WHERE w.service_id = $1 AND entry.type = $2 AND entry.metadata ->> 'scope' = 'entry'
 		  AND ($2 <> 'command' OR entry.metadata ->> 'command' = $3)
-		LIMIT 1`, serviceID, entryType, event.Text).Scan(&workflowID, &entryID, &matches, &snapshot)
+		LIMIT 1`, serviceID, entryType, commandName(event.Text)).Scan(&workflowID, &entryID, &matches, &snapshot)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, nil
 	}
@@ -170,4 +170,11 @@ func remindActiveRun(ctx context.Context, tx pgx.Tx, workflowID, entryID, servic
 		return nil, err
 	}
 	return nil, nil
+}
+
+func commandName(text string) string {
+	if !strings.HasPrefix(text, "/") {
+		return ""
+	}
+	return strings.Fields(text)[0]
 }
