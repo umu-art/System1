@@ -193,6 +193,25 @@ curl -fsS -X DELETE "$V/api/workflow-validator/workflow?workflowId=$WF&userId=$O
 }
 ```
 
+Если TTS возвращает MP3 в поле `audioContent` в стандартном Base64, укажите такой `response` в блоке `generate`.
+
+```json
+{
+  "type": "json",
+  "files": [
+    {
+      "source": "response.body.audioContent",
+      "encoding": "base64",
+      "mimeType": "audio/mpeg",
+      "kind": "audio",
+      "name": "speech.mp3"
+    }
+  ]
+}
+```
+
+Для отправки только аудио используйте `{"fileIds":{"ref":"generate.result.fileIds"}}` в `send_message`. Движок принимает Base64 с завершающими `=` или без них, без префикса `data:`. Укажите MIME-тип фактического файла. Декодирование не меняет формат аудио. Весь JSON вместе с Base64 должен помещаться в 1 МиБ и сохраняется в состоянии запуска. Для больших файлов используйте прямой файловый ответ или HTTPS-ссылку.
+
 Для асинхронной генерации перенесите тот же объект `response` в `request.response` блока `poll_http`. В ссылках из `reply` укажите ID этого блока. Движок начинает скачивание после выполнения `success_when`. Условие `failure_when` по-прежнему проверяется первым.
 
 - В `source` укажите CEL-выражение, которое возвращает строку или список строк. Для массива объектов подойдёт `response.body.files.map(f, f.url)`. Для необязательного поля используйте `has(response.body.images) ? response.body.images : []`. Пустой список даёт `fileIds: []`. Укажите текст, если отправляете такой ответ.
