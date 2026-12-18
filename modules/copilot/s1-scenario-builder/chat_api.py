@@ -63,7 +63,6 @@ class ServiceContext(Record):
 
 class PublishRequest(Record):
     revision: int = Field(ge=1)
-    force: bool = False
 
 
 class Session:
@@ -275,7 +274,7 @@ def publish_workflows(session_id: UUID, data: PublishRequest, request: Request):
         raise HTTPException(409, "Копилот ещё обрабатывает запрос. Попробуйте позже.")
     try:
         agent = session.agent
-        if data.revision != agent.revision or not agent.specification or (not agent.ready and not data.force):
+        if data.revision != agent.revision or not agent.ready:
             raise HTTPException(409, "Спецификация обновилась или ещё не проверена.")
 
         results = []
@@ -283,9 +282,7 @@ def publish_workflows(session_id: UUID, data: PublishRequest, request: Request):
             for workflow in agent.specification.workflows:
                 build = agent.workflow_builds.get(workflow.workflow_id)
                 result = {"workflowId": workflow.workflow_id, "title": workflow.title}
-                if data.force and build and build["summary"]["status"] == "ready":
-                    continue
-                if not build or not build["blocks"] or (build["summary"]["status"] != "ready" and not data.force):
+                if not build or build["summary"]["status"] != "ready":
                     results.append({**result, "status": "skipped", "message": "Граф ещё не готов."})
                     continue
                 if any(isinstance(value, SecretStr) for fields in build["settings"].values()
@@ -319,8 +316,6 @@ def publish_workflows(session_id: UUID, data: PublishRequest, request: Request):
                         "message": f"Валидатор отклонил публикацию (HTTP {response.status_code}).",
                     })
                     continue
-                if build["summary"]["status"] != "ready":
-                    result = {**result, "message": "Черновик сохранён принудительно."}
                 results.append({**result, "status": "published"})
         return {"results": results}
     finally:
