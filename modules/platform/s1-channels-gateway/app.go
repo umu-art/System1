@@ -70,11 +70,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	outbox, err := worker.New(outboxQueue, service.NewOutbox(outboxQueue, opener, dc, fc, log), poolConfig("outbox", cfg.OutboxWorkers), log)
+	outbox, err := worker.New(outboxQueue, service.NewOutbox(q, outboxQueue, opener, dc, fc, log), poolConfig("outbox", cfg.OutboxWorkers), log)
 	if err != nil {
 		return err
 	}
-	consumer := ingress.NewConsumer(pool, outboxQueue, dc, rabbit, outbox.Wake, log)
+	consumer := ingress.NewConsumer(pool, outboxQueue, rabbit, outbox.Wake, log)
 	channelService := service.NewChannel(q, adapters, dc, box, cfg.PublicDomain)
 	e := newServer(cfg, log, pool, channelService, ingress.NewWebhook(pool, inboxQueue, adapters, inbox.Wake, log))
 

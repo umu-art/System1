@@ -16,10 +16,9 @@ import (
 type OutboxJob = worker.Job[sqlc.ClaimOutboxRow]
 
 type OutboxItem struct {
-	MessageID      uuid.UUID
-	ChannelID      uuid.UUID
-	ExternalChatID string
-	Payload        []byte
+	MessageID uuid.UUID
+	DialogID  uuid.UUID
+	Payload   []byte
 }
 
 type Outbox struct {
@@ -33,10 +32,9 @@ func NewOutbox(q sqlc.Querier, lease time.Duration) *Outbox {
 
 func (s *Outbox) Insert(ctx context.Context, db sqlc.DBTX, item OutboxItem) (bool, error) {
 	n, err := sqlc.New(db).CreateOutbox(ctx, sqlc.CreateOutboxParams{
-		MessageID:      item.MessageID,
-		ChannelID:      item.ChannelID,
-		ExternalChatID: item.ExternalChatID,
-		Payload:        item.Payload,
+		MessageID: item.MessageID,
+		DialogID:  item.DialogID,
+		Payload:   item.Payload,
 	})
 	if err != nil {
 		return false, fmt.Errorf("create outbox: %w", err)

@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	dialogsapi "s1_dialogs_api/models"
 	"system1/platform/internal/apperr"
@@ -22,6 +24,7 @@ import (
 )
 
 type Outbox struct {
+	q       sqlc.Querier
 	queue   *queue.Outbox
 	opener  *channels.Opener
 	dialogs Dialogs
@@ -29,8 +32,8 @@ type Outbox struct {
 	log     *slog.Logger
 }
 
-func NewOutbox(q *queue.Outbox, opener *channels.Opener, dialogs Dialogs, files Files, log *slog.Logger) *Outbox {
-	return &Outbox{queue: q, opener: opener, dialogs: dialogs, files: files, log: log}
+func NewOutbox(q sqlc.Querier, outbox *queue.Outbox, opener *channels.Opener, dialogs Dialogs, files Files, log *slog.Logger) *Outbox {
+	return &Outbox{q: q, queue: outbox, opener: opener, dialogs: dialogs, files: files, log: log}
 }
 
 func (s *Outbox) Execute(ctx context.Context, job queue.OutboxJob) (worker.Result, error) {
@@ -94,7 +97,11 @@ func sendInterrupted(ctx context.Context, externalID string, err error) bool {
 }
 
 func (s *Outbox) send(ctx context.Context, row sqlc.ClaimOutboxRow) (string, error) {
-	bot, err := s.opener.Open(ctx, row.ChannelID)
+	chat, err := s.chat(ctx, row.DialogID)
+	if err != nil {
+		return "", err
+	}
+	bot, err := s.opener.Open(ctx, chat.ChannelID)
 	if errors.Is(err, channels.ErrNotFound) || err == nil && !bot.Active {
 		return "", apperr.NotFound("channel not found or disabled")
 	}
@@ -109,9 +116,20 @@ func (s *Outbox) send(ctx context.Context, row sqlc.ClaimOutboxRow) (string, err
 	if err != nil {
 		return "", err
 	}
-	externalID, err := bot.Adapter.SendReply(ctx, bot.Token, row.ExternalChatID, reply)
+	externalID, err := bot.Adapter.SendReply(ctx, bot.Token, chat.ExternalChatID, reply)
 	s.opener.Unauthorized(ctx, bot, err)
 	return externalID, err
+}
+
+func (s *Outbox) chat(ctx context.Context, dialogID uuid.UUID) (sqlc.GetDialogChatRow, error) {
+	chat, err := s.q.GetDialogChat(ctx, &dialogID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return sqlc.GetDialogChatRow{}, apperr.NotFound("dialog has no chat")
+	}
+	if err != nil {
+		return sqlc.GetDialogChatRow{}, fmt.Errorf("get dialog chat: %w", err)
+	}
+	return chat, nil
 }
 
 func (s *Outbox) reply(ctx context.Context, serviceID uuid.UUID, msg mq.OutboundMessage) (messenger.Reply, error) {
