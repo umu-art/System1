@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/http"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -17,94 +16,101 @@ import (
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/logx"
 	"system1/platform/internal/mq"
+	"system1/platform/s1-channels-gateway/channels"
 	"system1/platform/s1-channels-gateway/messenger"
-	"system1/platform/s1-channels-gateway/secret"
+	"system1/platform/s1-channels-gateway/queue"
 	"system1/platform/s1-channels-gateway/store/sqlc"
 	"system1/platform/s1-channels-gateway/worker"
 )
 
 type Outbox struct {
-	q        sqlc.Querier
-	adapters Adapters
-	dialogs  Dialogs
-	files    Files
-	box      *secret.Box
-	log      *slog.Logger
+	q       sqlc.Querier
+	queue   *queue.Outbox
+	opener  *channels.Opener
+	dialogs Dialogs
+	files   Files
+	log     *slog.Logger
 }
 
-func NewOutbox(q sqlc.Querier, adapters Adapters, dialogs Dialogs, files Files, box *secret.Box, log *slog.Logger) *Outbox {
-	return &Outbox{q: q, adapters: adapters, dialogs: dialogs, files: files, box: box, log: log}
+func NewOutbox(q sqlc.Querier, outbox *queue.Outbox, opener *channels.Opener, dialogs Dialogs, files Files, log *slog.Logger) *Outbox {
+	return &Outbox{q: q, queue: outbox, opener: opener, dialogs: dialogs, files: files, log: log}
 }
 
-func (s *Outbox) Execute(ctx context.Context, job OutboxJob) error {
-	return stopPermanent(s.handle(ctx, job.Row, job.Owner))
-}
-
-func (s *Outbox) handle(ctx context.Context, row sqlc.ClaimOutboxRow, owner uuid.UUID) error {
+func (s *Outbox) Execute(ctx context.Context, job queue.OutboxJob) (worker.Result, error) {
 	ctx = httpx.WithRequestID(ctx, uuid.NewString())
-	ctx = logx.With(ctx, slog.String("messaging.message.id", row.MessageID.String()))
-	if row.SentExternalID != nil {
-		return reportDelivery(ctx, s.dialogs, s.log, sent(row.MessageID, *row.SentExternalID))
+	ctx = logx.With(ctx, slog.String("messaging.message.id", job.Row.MessageID.String()))
+	if hasSendResult(job.Row) {
+		err := s.finishEarlierAttempt(ctx, job.Row)
+		return decideOutbox(job, err), err
 	}
-	if row.SendFailed {
-		return reportDelivery(ctx, s.dialogs, s.log, failed(row.MessageID))
-	}
-	if row.Attempts >= sendAttempts {
+	if sendRetry.exhausted(job.Attempts) {
 		s.log.WarnContext(ctx, "reply not sent: attempts used up")
-		return s.giveUp(ctx, row, owner)
+		return s.failSend(ctx, job)
 	}
-	externalID, err := s.send(ctx, row)
-	if err != nil {
-		if ctx.Err() != nil && externalID == "" && !errors.Is(err, messenger.ErrMaybeSent) {
-			return err
-		}
-		if delay, ok := sendDelay(row, err); ok && externalID == "" {
-			return worker.RetryAfter(err, delay)
-		}
-		s.log.WarnContext(ctx, "reply not sent", slog.String("exception.message", err.Error()))
-		return s.giveUp(ctx, row, owner)
-	}
-	s.log.DebugContext(ctx, logx.EventReplySent)
-	return s.settle(ctx, sent(row.MessageID, externalID), func(ctx context.Context) (int64, error) {
-		return s.q.SetOutboxSentExternalID(ctx, sqlc.SetOutboxSentExternalIDParams{ID: row.ID, LockedBy: owner, SentExternalID: &externalID})
-	})
-}
-
-func (s *Outbox) giveUp(ctx context.Context, row sqlc.ClaimOutboxRow, owner uuid.UUID) error {
-	return s.settle(ctx, failed(row.MessageID), func(ctx context.Context) (int64, error) {
-		return s.q.SetOutboxSendFailed(ctx, sqlc.SetOutboxSendFailedParams{ID: row.ID, LockedBy: owner})
-	})
-}
-
-func (s *Outbox) settle(ctx context.Context, req dialogsapi.MessageDeliveryRequest, save func(context.Context) (int64, error)) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
-	defer cancel()
-	n, saveErr := save(ctx)
+	externalID, err := s.send(ctx, job.Row)
 	switch {
-	case saveErr != nil:
-		s.log.WarnContext(ctx, "delivery result not saved", slog.String("exception.message", saveErr.Error()))
-	case n == 0:
-		s.log.WarnContext(ctx, "delivery result not saved: lease lost")
-		return nil
+	case err == nil:
+		s.log.DebugContext(ctx, logx.EventReplySent)
+		return s.finishSent(ctx, job, externalID)
+	case sendInterrupted(ctx, externalID, err), resendable(job.Attempts, externalID, err):
+		return decideOutbox(job, err), err
 	}
-	if err := reportDelivery(ctx, s.dialogs, s.log, req); err != nil {
-		if saveErr != nil {
-			return worker.Stop(err)
-		}
-		return worker.RetryAfter(err, reportRetryDelay)
+	s.log.WarnContext(ctx, "reply not sent", slog.String("exception.message", err.Error()))
+	return s.failSend(ctx, job)
+}
+
+func (s *Outbox) finishEarlierAttempt(ctx context.Context, row sqlc.ClaimOutboxRow) error {
+	if row.SentExternalID != nil {
+		return s.reportSent(ctx, row.MessageID, *row.SentExternalID)
 	}
-	return nil
+	return s.reportFailed(ctx, row.MessageID)
+}
+
+func (s *Outbox) finishSent(ctx context.Context, job queue.OutboxJob, externalID string) (worker.Result, error) {
+	saved, err := s.queue.MarkSent(ctx, job, externalID)
+	if errors.Is(err, worker.ErrLeaseLost) {
+		return worker.Failed(), err
+	}
+	if err != nil {
+		s.warnNotSaved(ctx, err)
+		err := s.reportSent(ctx, job.Row.MessageID, externalID)
+		return decideUnsaved(err), err
+	}
+	err = s.reportSent(ctx, saved.Row.MessageID, externalID)
+	return decideOutbox(saved, err), err
+}
+
+func (s *Outbox) failSend(ctx context.Context, job queue.OutboxJob) (worker.Result, error) {
+	saved, err := s.queue.MarkSendFailed(ctx, job)
+	if errors.Is(err, worker.ErrLeaseLost) {
+		return worker.Failed(), err
+	}
+	if err != nil {
+		s.warnNotSaved(ctx, err)
+		err := s.reportFailed(ctx, job.Row.MessageID)
+		return decideUnsaved(err), err
+	}
+	err = s.reportFailed(ctx, saved.Row.MessageID)
+	return decideOutbox(saved, err), err
+}
+
+func (s *Outbox) warnNotSaved(ctx context.Context, err error) {
+	s.log.WarnContext(ctx, "delivery result not saved", slog.String("exception.message", err.Error()))
+}
+
+func sendInterrupted(ctx context.Context, externalID string, err error) bool {
+	return errors.Is(ctx.Err(), context.Canceled) && externalID == "" && !errors.Is(err, messenger.ErrMaybeSent)
 }
 
 func (s *Outbox) send(ctx context.Context, row sqlc.ClaimOutboxRow) (string, error) {
-	ch, err := s.q.GetOutboxChannel(ctx, row.ChannelID)
-	if errors.Is(err, pgx.ErrNoRows) {
+	chat, err := s.chat(ctx, row.DialogID)
+	if err != nil {
+		return "", err
+	}
+	bot, err := s.opener.Open(ctx, chat.ChannelID)
+	if errors.Is(err, channels.ErrNotFound) || err == nil && !bot.Active {
 		return "", apperr.NotFound("channel not found or disabled")
 	}
-	if err != nil {
-		return "", fmt.Errorf("get channel: %w", err)
-	}
-	adapter, err := s.adapters.get(ch.Platform)
 	if err != nil {
 		return "", err
 	}
@@ -112,23 +118,24 @@ func (s *Outbox) send(ctx context.Context, row sqlc.ClaimOutboxRow) (string, err
 	if err := json.Unmarshal(row.Payload, &msg); err != nil {
 		return "", apperr.Wrap(apperr.KindInvalid, "parse reply", err)
 	}
-	reply, err := s.reply(ctx, ch.ServiceID, msg)
+	reply, err := s.reply(ctx, bot.ServiceID, msg)
 	if err != nil {
 		return "", err
 	}
-	token, err := s.box.Decrypt(ch.Token)
-	if err != nil {
-		return "", fmt.Errorf("decrypt token: %w", err)
-	}
-	externalID, err := adapter.SendReply(ctx, token, row.ExternalChatID, reply)
-	var me *messenger.Error
-	if errors.As(err, &me) && me.Status == http.StatusUnauthorized {
-		if err := s.q.DisableChannel(ctx, sqlc.DisableChannelParams{ID: row.ChannelID, Token: ch.Token}); err != nil {
-			return "", fmt.Errorf("disable channel: %w", err)
-		}
-		s.log.WarnContext(ctx, "channel disabled: invalid token", slog.String("channel.id", row.ChannelID.String()))
-	}
+	externalID, err := bot.Adapter.SendReply(ctx, bot.Token, chat.ExternalChatID, reply)
+	s.opener.DisableIfUnauthorized(ctx, bot, err)
 	return externalID, err
+}
+
+func (s *Outbox) chat(ctx context.Context, dialogID uuid.UUID) (sqlc.GetDialogChatRow, error) {
+	chat, err := s.q.GetDialogChat(ctx, &dialogID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return sqlc.GetDialogChatRow{}, apperr.NotFound("dialog has no chat")
+	}
+	if err != nil {
+		return sqlc.GetDialogChatRow{}, fmt.Errorf("get dialog chat: %w", err)
+	}
+	return chat, nil
 }
 
 func (s *Outbox) reply(ctx context.Context, serviceID uuid.UUID, msg mq.OutboundMessage) (messenger.Reply, error) {
@@ -157,30 +164,30 @@ func (s *Outbox) reply(ctx context.Context, serviceID uuid.UUID, msg mq.Outbound
 	return reply, nil
 }
 
-func sent(messageID uuid.UUID, externalID string) dialogsapi.MessageDeliveryRequest {
-	return dialogsapi.MessageDeliveryRequest{
+func (s *Outbox) reportSent(ctx context.Context, messageID uuid.UUID, externalID string) error {
+	return s.report(ctx, dialogsapi.MessageDeliveryRequest{
 		MessageId:  messageID.String(),
 		Result:     dialogsapi.MESSAGEDELIVERYRESULT_SENT,
 		ExternalId: externalID,
-	}
+	})
 }
 
-func failed(messageID uuid.UUID) dialogsapi.MessageDeliveryRequest {
-	return dialogsapi.MessageDeliveryRequest{
+func (s *Outbox) reportFailed(ctx context.Context, messageID uuid.UUID) error {
+	return s.report(ctx, dialogsapi.MessageDeliveryRequest{
 		MessageId: messageID.String(),
 		Result:    dialogsapi.MESSAGEDELIVERYRESULT_FAILED,
-	}
+	})
 }
 
-func reportDelivery(ctx context.Context, dialogs Dialogs, log *slog.Logger, req dialogsapi.MessageDeliveryRequest) error {
-	err := dialogs.ReportMessageDelivery(ctx, req)
+func (s *Outbox) report(ctx context.Context, req dialogsapi.MessageDeliveryRequest) error {
+	err := s.dialogs.ReportMessageDelivery(ctx, req)
 	if _, ok := apperr.As(err); ok {
-		log.WarnContext(ctx, "delivery report rejected", slog.String("exception.message", err.Error()))
+		s.log.WarnContext(ctx, "delivery report rejected", slog.String("exception.message", err.Error()))
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	log.DebugContext(ctx, logx.EventDeliveryReported, slog.String("message.delivery.result", string(req.Result)))
+	s.log.DebugContext(ctx, logx.EventDeliveryReported, slog.String("message.delivery.result", string(req.Result)))
 	return nil
 }

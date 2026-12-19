@@ -1,6 +1,6 @@
 -- name: CreateOutbox :execrows
-insert into channels_gateway.outbox (message_id, channel_id, external_chat_id, payload)
-values (@message_id, @channel_id, @external_chat_id, @payload)
+insert into channels_gateway.outbox (message_id, dialog_id, payload)
+values (@message_id, @dialog_id, @payload)
 on conflict (message_id) do nothing;
 
 -- name: ClaimOutbox :one
@@ -11,8 +11,7 @@ with next as (select o.id, (o.locked_until is not null)::boolean as reclaimed
                 and greatest(o.next_try_at, o.locked_until) <= now()
                 and not exists (select 1
                                 from channels_gateway.outbox e
-                                where e.channel_id = o.channel_id
-                                  and e.external_chat_id = o.external_chat_id
+                                where e.dialog_id = o.dialog_id
                                   and e.processed_at is null
                                   and not e.failed
                                   and e.sent_external_id is null
@@ -26,8 +25,7 @@ set locked_until = now() + make_interval(secs => @lease_seconds::float8),
     attempts     = outbox.attempts + next.reclaimed::int
 from next
 where outbox.id = next.id
-returning outbox.id, outbox.created, outbox.message_id, outbox.channel_id, outbox.external_chat_id,
-    outbox.payload, outbox.sent_external_id, outbox.send_failed, outbox.attempts;
+returning outbox.id, outbox.created, outbox.message_id, outbox.dialog_id, outbox.payload, outbox.sent_external_id, outbox.send_failed, outbox.attempts;
 
 -- name: SetOutboxSentExternalID :execrows
 update channels_gateway.outbox
@@ -49,12 +47,34 @@ set locked_until = now() + make_interval(secs => @lease_seconds::float8)
 where id = @id
   and locked_by = @locked_by::uuid;
 
--- name: FinishOutbox :exec
+-- name: CompleteOutbox :exec
 update channels_gateway.outbox
-set processed_at = case when @processed::boolean then now() end,
-    failed       = @failed::boolean,
-    attempts     = attempts + (@retried::boolean)::int,
+set processed_at = now(),
+    locked_by    = null,
+    locked_until = null
+where id = @id
+  and locked_by = @locked_by::uuid;
+
+-- name: RetryOutbox :exec
+update channels_gateway.outbox
+set attempts     = attempts + 1,
     next_try_at  = now() + make_interval(secs => @delay_seconds::float8),
+    locked_by    = null,
+    locked_until = null
+where id = @id
+  and locked_by = @locked_by::uuid;
+
+-- name: FailOutbox :exec
+update channels_gateway.outbox
+set failed       = true,
+    locked_by    = null,
+    locked_until = null
+where id = @id
+  and locked_by = @locked_by::uuid;
+
+-- name: ReleaseOutbox :exec
+update channels_gateway.outbox
+set next_try_at  = now(),
     locked_by    = null,
     locked_until = null
 where id = @id

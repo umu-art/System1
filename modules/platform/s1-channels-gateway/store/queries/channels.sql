@@ -108,8 +108,8 @@ where c.id = @id
   and not c.removed
   and not s.removed;
 
--- name: GetInboxChannel :one
-select c.service_id, c.platform, c.token
+-- name: GetBotChannel :one
+select c.service_id, c.platform, c.token, c.status = 'active' as active
 from channels_gateway.channels c
          join owners.services s on s.id = c.service_id
 where c.id = @id
@@ -124,11 +124,11 @@ where id = @id
   and token = @token
   and not removed;
 
--- name: GetOutboxChannel :one
-select c.service_id, c.platform, c.token
+-- name: ListWebhookChannels :many
+select c.id, c.platform, c.token, c.secret
 from channels_gateway.channels c
          join owners.services s on s.id = c.service_id
-where c.id = @id
+where c.platform = any (@platforms::varchar[])
   and c.status = 'active'
   and not c.removed
   and not s.removed;

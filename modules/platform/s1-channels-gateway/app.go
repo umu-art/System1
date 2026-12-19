@@ -16,10 +16,14 @@ import (
 	"system1/platform/internal/logx"
 	"system1/platform/internal/mq"
 	"system1/platform/internal/pg"
+	"system1/platform/s1-channels-gateway/channels"
 	"system1/platform/s1-channels-gateway/dialogs"
 	"system1/platform/s1-channels-gateway/files"
+	"system1/platform/s1-channels-gateway/ingress"
+	"system1/platform/s1-channels-gateway/messenger"
 	"system1/platform/s1-channels-gateway/messenger/max"
 	"system1/platform/s1-channels-gateway/messenger/telegram"
+	"system1/platform/s1-channels-gateway/queue"
 	"system1/platform/s1-channels-gateway/secret"
 	"system1/platform/s1-channels-gateway/service"
 	"system1/platform/s1-channels-gateway/store/sqlc"
@@ -55,21 +59,41 @@ func run() error {
 	fc := files.New(cfg.FilesURL, log)
 	rabbit := mq.New(cfg.RabbitMQURL, log, mq.QueueOutbound)
 	q := sqlc.New(pool)
-	adapters := service.Adapters{
+	adapters := messenger.Adapters{
 		string(gatewayapi.CHANNELPLATFORM_TELEGRAM): telegram.New(telegram.APIURL, log),
 		string(gatewayapi.CHANNELPLATFORM_MAX):      max.New(max.APIURL, log),
 	}
-	inbox, err := worker.New(service.NewInboxStore(q), service.NewInbox(q, adapters, dc, fc, box, log), poolConfig("inbox", cfg.InboxWorkers), log)
+	opener := channels.NewOpener(q, adapters, box, log)
+	inboxQueue := queue.NewInbox(q, leaseDuration)
+	outboxQueue := queue.NewOutbox(q, leaseDuration)
+	inbox, err := worker.New(inboxQueue, service.NewInbox(q, opener, dc, fc, log), poolConfig("inbox", cfg.InboxWorkers), log)
 	if err != nil {
 		return err
 	}
-	outbox, err := worker.New(service.NewOutboxStore(q), service.NewOutbox(q, adapters, dc, fc, box, log), poolConfig("outbox", cfg.OutboxWorkers), log)
+	outbox, err := worker.New(outboxQueue, service.NewOutbox(q, outboxQueue, opener, dc, fc, log), poolConfig("outbox", cfg.OutboxWorkers), log)
 	if err != nil {
 		return err
 	}
-	replies := service.NewReplies(q, dc, rabbit, outbox.Wake, log)
-	channels := service.NewChannel(q, adapters, dc, box, cfg.PublicDomain)
-	e := newServer(cfg, log, pool, channels, service.NewWebhook(q, adapters, inbox.Wake, log))
+	consumer := ingress.NewConsumer(pool, outboxQueue, rabbit, outbox.Wake, log)
+	modes := messenger.ReceiveModes{
+		string(gatewayapi.CHANNELPLATFORM_TELEGRAM): cfg.TelegramReceiveMode,
+		string(gatewayapi.CHANNELPLATFORM_MAX):      cfg.MaxReceiveMode,
+	}
+	poller, err := ingress.NewPoller(pool, inboxQueue, opener, inbox.Wake, log, ingress.PollerConfig{
+		Platforms:    modes.Platforms(messenger.ReceivePolling),
+		PublicDomain: cfg.PublicDomain,
+	})
+	if err != nil {
+		return err
+	}
+	channelService, err := service.NewChannel(q, adapters, dc, box, service.ChannelConfig{
+		PublicDomain: cfg.PublicDomain,
+		ReceiveModes: modes,
+	})
+	if err != nil {
+		return err
+	}
+	e := newServer(cfg, log, pool, channelService, ingress.NewWebhook(pool, inboxQueue, adapters, inbox.Wake, log))
 
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
@@ -85,13 +109,19 @@ func run() error {
 		return outbox.Run(ctx)
 	})
 	g.Go(func() error {
-		return replies.Run(ctx)
+		return consumer.Run(ctx)
 	})
 	g.Go(func() error {
-		return service.Clean(ctx, q, log)
+		return poller.Run(ctx)
 	})
 	g.Go(func() error {
-		return channels.Sweep(ctx, log)
+		return queue.Clean(ctx, q, log)
+	})
+	g.Go(func() error {
+		return channelService.Sweep(ctx, log)
+	})
+	g.Go(func() error {
+		return channelService.RegisterWebhooks(ctx, log)
 	})
 	log.Info("service started", "server.port", cfg.Port)
 
@@ -102,14 +132,15 @@ func run() error {
 	return nil
 }
 
+const leaseDuration = 30 * time.Second
+
 func poolConfig(name string, workers int) worker.Config {
 	return worker.Config{
 		Name:      name,
 		Workers:   workers,
-		Lease:     30 * time.Second,
+		Lease:     leaseDuration,
 		Heartbeat: 10 * time.Second,
 		Timeout:   5 * time.Minute,
 		Idle:      5 * time.Second,
-		Backoff:   worker.Backoff{First: time.Second, Max: time.Minute, For: 5 * time.Minute},
 	}
 }

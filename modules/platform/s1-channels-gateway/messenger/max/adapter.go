@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +23,7 @@ const APIURL = "https://platform-api2.max.ru"
 const (
 	timeout       = 10 * time.Second
 	uploadTimeout = 4 * time.Minute
+	pollMargin    = 10 * time.Second
 	retryWait     = time.Second
 )
 
@@ -31,6 +33,7 @@ type Adapter struct {
 	baseURL   string
 	http      *http.Client
 	upload    *http.Client
+	poll      *http.Client
 	retryWait time.Duration
 }
 
@@ -39,6 +42,7 @@ func New(baseURL string, log *slog.Logger) *Adapter {
 		baseURL:   strings.TrimRight(baseURL, "/"),
 		http:      httpx.NewExternalClient("max", timeout, log),
 		upload:    httpx.NewExternalClient("max", uploadTimeout, log),
+		poll:      httpx.NewExternalClient("max", 0, log),
 		retryWait: retryWait,
 	}
 }
@@ -61,13 +65,26 @@ func (a *Adapter) GetBot(ctx context.Context, token string) (messenger.Bot, erro
 func (a *Adapter) SetWebhook(ctx context.Context, token, webhookURL, secret string) error {
 	params := map[string]any{
 		"url":          webhookURL,
-		"update_types": []string{updateMessageCreated, updateBotStarted, updateMessageCallback},
+		"update_types": updateTypes,
 		"secret":       secret,
 	}
 	return a.simple(ctx, token, http.MethodPost, "/subscriptions", nil, params)
 }
 
+type subscription struct {
+	URL string `json:"url"`
+}
+
 func (a *Adapter) DeleteWebhook(ctx context.Context, token, webhookURL string) error {
+	var r struct {
+		Subscriptions []subscription `json:"subscriptions"`
+	}
+	if err := a.call(ctx, token, http.MethodGet, "/subscriptions", nil, nil, &r); err != nil {
+		return err
+	}
+	if !slices.Contains(r.Subscriptions, subscription{URL: webhookURL}) {
+		return nil
+	}
 	return a.simple(ctx, token, http.MethodDelete, "/subscriptions", url.Values{"url": {webhookURL}}, nil)
 }
 
