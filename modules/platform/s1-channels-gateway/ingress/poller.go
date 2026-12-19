@@ -22,7 +22,8 @@ const (
 	pollHeartbeat      = 10 * time.Second
 	pollLeaseDuration  = 30 * time.Second
 	pollReleaseTimeout = 5 * time.Second
-	pollRetryWait      = time.Second
+	pollBackoffFirst   = time.Second
+	pollBackoffMax     = 30 * time.Second
 )
 
 type PollerConfig struct {

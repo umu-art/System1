@@ -27,6 +27,7 @@ func (p *Poller) hold(ctx context.Context, lease pollLease) {
 
 	termEnd := time.Now().Add(pollTerm + rand.N(pollTermJitter))
 	webhookDeleted := false
+	failures := 0
 	for ctx.Err() == nil && time.Now().Before(termEnd) {
 		bot, err := p.opener.Open(ctx, lease.ChannelID)
 		if errors.Is(err, channels.ErrNotFound) || (err == nil && !bot.Active) {
@@ -34,16 +35,25 @@ func (p *Poller) hold(ctx context.Context, lease pollLease) {
 			return
 		}
 		if err == nil && !webhookDeleted {
-			err = bot.Adapter.DeleteWebhook(ctx, bot.Token, channels.WebhookURL(p.cfg.PublicDomain, lease.ChannelID))
+			err = p.deleteWebhook(ctx, bot)
 			webhookDeleted = err == nil
 		}
 		if err == nil {
 			lease.Cursor, err = p.fetch(ctx, bot, lease)
 		}
-		if err != nil && !p.continueAfter(ctx, err) {
+		if err == nil {
+			failures = 0
+			continue
+		}
+		if !p.continueAfter(ctx, bot, err, failures) {
 			return
 		}
+		failures++
 	}
+}
+
+func (p *Poller) deleteWebhook(ctx context.Context, bot channels.Bot) error {
+	return bot.Adapter.DeleteWebhook(ctx, bot.Token, channels.WebhookURL(p.cfg.PublicDomain, bot.ChannelID))
 }
 
 func (p *Poller) fetch(ctx context.Context, bot channels.Bot, lease pollLease) (string, error) {
@@ -58,21 +68,4 @@ func (p *Poller) fetch(ctx context.Context, bot channels.Bot, lease pollLease) (
 		return lease.Cursor, err
 	}
 	return updates.Cursor, nil
-}
-
-func (p *Poller) continueAfter(ctx context.Context, err error) bool {
-	if ctx.Err() != nil {
-		return false
-	}
-	if errors.Is(err, errLeaseLost) {
-		p.log.WarnContext(ctx, errLeaseLost.Error())
-		return false
-	}
-	p.log.WarnContext(ctx, "poll failed", slog.String("exception.message", err.Error()))
-	select {
-	case <-ctx.Done():
-		return false
-	case <-time.After(pollRetryWait):
-		return true
-	}
 }
