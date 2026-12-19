@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"system1/platform/internal/testutil"
@@ -21,17 +20,21 @@ const (
 
 var errBoom = errors.New("boom")
 
+const (
+	completed = "complete"
+	retried   = "retry"
+	failed    = "fail"
+	released  = "release"
+)
+
 type finished struct {
-	outcome worker.Outcome
+	outcome string
 	delay   time.Duration
-	owner   uuid.UUID
 }
 
 type fakeStore struct {
 	mu       sync.Mutex
 	jobs     []worker.Job[string]
-	owners   map[int64]uuid.UUID
-	leases   []time.Duration
 	claims   int
 	extends  int
 	extend   func(n int) (bool, error)
@@ -39,24 +42,22 @@ type fakeStore struct {
 }
 
 func newStore(jobs ...worker.Job[string]) *fakeStore {
-	return &fakeStore{jobs: jobs, owners: map[int64]uuid.UUID{}, finished: map[int64]finished{}}
+	return &fakeStore{jobs: jobs, finished: map[int64]finished{}}
 }
 
-func (s *fakeStore) Claim(_ context.Context, owner uuid.UUID, lease time.Duration) (worker.Job[string], bool, error) {
+func (s *fakeStore) Claim(context.Context) (worker.Job[string], bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.claims++
-	s.leases = append(s.leases, lease)
 	if len(s.jobs) == 0 {
 		return worker.Job[string]{}, false, nil
 	}
 	j := s.jobs[0]
 	s.jobs = s.jobs[1:]
-	s.owners[j.ID] = owner
 	return j, true, nil
 }
 
-func (s *fakeStore) Extend(context.Context, int64, uuid.UUID, time.Duration) (bool, error) {
+func (s *fakeStore) Heartbeat(context.Context, worker.Job[string]) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.extends++
@@ -66,11 +67,27 @@ func (s *fakeStore) Extend(context.Context, int64, uuid.UUID, time.Duration) (bo
 	return s.extend(s.extends)
 }
 
-func (s *fakeStore) Finish(_ context.Context, id int64, owner uuid.UUID, o worker.Outcome, delay time.Duration) error {
+func (s *fakeStore) finish(job worker.Job[string], outcome string, delay time.Duration) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.finished[id] = finished{outcome: o, delay: delay, owner: owner}
+	s.finished[job.ID] = finished{outcome: outcome, delay: delay}
 	return nil
+}
+
+func (s *fakeStore) Complete(_ context.Context, job worker.Job[string]) error {
+	return s.finish(job, completed, 0)
+}
+
+func (s *fakeStore) Retry(_ context.Context, job worker.Job[string], delay time.Duration) error {
+	return s.finish(job, retried, delay)
+}
+
+func (s *fakeStore) Fail(_ context.Context, job worker.Job[string]) error {
+	return s.finish(job, failed, 0)
+}
+
+func (s *fakeStore) Release(_ context.Context, job worker.Job[string]) error {
+	return s.finish(job, released, 0)
 }
 
 func (s *fakeStore) add(j worker.Job[string]) {
@@ -140,17 +157,17 @@ func TestOutcomes(t *testing.T) {
 	for name, tc := range map[string]struct {
 		attempts int
 		err      error
-		outcome  worker.Outcome
+		outcome  string
 		delay    time.Duration
 	}{
-		"success":                {err: nil, outcome: worker.Complete},
-		"error retries":          {attempts: 2, err: errBoom, outcome: worker.Retry, delay: 4 * time.Second},
-		"backoff capped":         {attempts: 3, err: errBoom, outcome: worker.Retry, delay: 4 * time.Second},
-		"backoff exhausted":      {attempts: 4, err: errBoom, outcome: worker.Fail},
-		"stop fails":             {err: worker.Stop(errBoom), outcome: worker.Fail},
-		"retry after":            {attempts: 100, err: worker.RetryAfter(errBoom, 7*time.Second), outcome: worker.Retry, delay: 7 * time.Second},
-		"timeout retries":        {err: context.DeadlineExceeded, outcome: worker.Retry, delay: time.Second},
-		"stop wins over backoff": {attempts: 100, err: worker.Stop(errBoom), outcome: worker.Fail},
+		"success":                {err: nil, outcome: completed},
+		"error retries":          {attempts: 2, err: errBoom, outcome: retried, delay: 4 * time.Second},
+		"backoff capped":         {attempts: 3, err: errBoom, outcome: retried, delay: 4 * time.Second},
+		"backoff exhausted":      {attempts: 4, err: errBoom, outcome: failed},
+		"stop fails":             {err: worker.Stop(errBoom), outcome: failed},
+		"retry after":            {attempts: 100, err: worker.RetryAfter(errBoom, 7*time.Second), outcome: retried, delay: 7 * time.Second},
+		"timeout retries":        {err: context.DeadlineExceeded, outcome: retried, delay: time.Second},
+		"stop wins over backoff": {attempts: 100, err: worker.Stop(errBoom), outcome: failed},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newStore(worker.Job[string]{ID: 1, Attempts: tc.attempts, Row: "a"})
@@ -161,18 +178,6 @@ func TestOutcomes(t *testing.T) {
 			require.Equal(t, tc.delay, f.delay)
 		})
 	}
-}
-
-func TestFinishUsesClaimOwnerAndLease(t *testing.T) {
-	s := newStore(worker.Job[string]{ID: 1})
-	start(t, s, func(context.Context, worker.Job[string]) error { return nil }, config())
-
-	f := waitResult(t, s, 1)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	require.Equal(t, s.owners[1], f.owner)
-	require.NotEqual(t, uuid.Nil, f.owner)
-	require.Equal(t, 200*time.Millisecond, s.leases[0])
 }
 
 func TestReleasesOnShutdown(t *testing.T) {
@@ -187,7 +192,7 @@ func TestReleasesOnShutdown(t *testing.T) {
 	<-started
 	cancel()
 
-	require.Equal(t, worker.Release, waitResult(t, s, 1).outcome)
+	require.Equal(t, released, waitResult(t, s, 1).outcome)
 }
 
 func TestLeaseLostCancelsExecution(t *testing.T) {
@@ -230,7 +235,7 @@ func TestExtendErrorWithinLeaseKeepsRunning(t *testing.T) {
 		}
 	}, config())
 
-	require.Equal(t, worker.Complete, waitResult(t, s, 1).outcome)
+	require.Equal(t, completed, waitResult(t, s, 1).outcome)
 }
 
 func TestExtendErrorPastLeaseLosesJob(t *testing.T) {
@@ -271,7 +276,7 @@ func TestWakeClaimsAtOnce(t *testing.T) {
 	s.add(worker.Job[string]{ID: 1})
 	p.Wake()
 
-	require.Equal(t, worker.Complete, waitResult(t, s, 1).outcome)
+	require.Equal(t, completed, waitResult(t, s, 1).outcome)
 }
 
 func TestNewValidatesConfig(t *testing.T) {

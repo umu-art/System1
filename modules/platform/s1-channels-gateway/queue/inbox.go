@@ -23,11 +23,12 @@ type InboxItem struct {
 }
 
 type Inbox struct {
-	q sqlc.Querier
+	q     sqlc.Querier
+	lease time.Duration
 }
 
-func NewInbox(q sqlc.Querier) *Inbox {
-	return &Inbox{q: q}
+func NewInbox(q sqlc.Querier, lease time.Duration) *Inbox {
+	return &Inbox{q: q, lease: lease}
 }
 
 func (s *Inbox) Insert(ctx context.Context, db sqlc.DBTX, item InboxItem) (bool, error) {
@@ -43,36 +44,51 @@ func (s *Inbox) Insert(ctx context.Context, db sqlc.DBTX, item InboxItem) (bool,
 	return n > 0, nil
 }
 
-func (s *Inbox) Claim(ctx context.Context, owner uuid.UUID, lease time.Duration) (InboxJob, bool, error) {
-	row, err := s.q.ClaimInbox(ctx, sqlc.ClaimInboxParams{LockedBy: owner, LeaseSeconds: lease.Seconds()})
+func (s *Inbox) Claim(ctx context.Context) (InboxJob, bool, error) {
+	owner := uuid.New()
+	row, err := s.q.ClaimInbox(ctx, sqlc.ClaimInboxParams{LockedBy: owner, LeaseSeconds: s.lease.Seconds()})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return InboxJob{}, false, nil
 	}
 	if err != nil {
 		return InboxJob{}, false, fmt.Errorf("claim inbox: %w", err)
 	}
-	return InboxJob{ID: row.ID, Attempts: int(row.Attempts), Row: row}, true, nil
+	return InboxJob{ID: row.ID, Attempts: int(row.Attempts), Owner: owner, Row: row}, true, nil
 }
 
-func (s *Inbox) Extend(ctx context.Context, id int64, owner uuid.UUID, lease time.Duration) (bool, error) {
-	n, err := s.q.ExtendInbox(ctx, sqlc.ExtendInboxParams{ID: id, LockedBy: owner, LeaseSeconds: lease.Seconds()})
+func (s *Inbox) Heartbeat(ctx context.Context, job InboxJob) (bool, error) {
+	n, err := s.q.ExtendInbox(ctx, sqlc.ExtendInboxParams{ID: job.ID, LockedBy: job.Owner, LeaseSeconds: s.lease.Seconds()})
 	if err != nil {
-		return false, fmt.Errorf("extend inbox: %w", err)
+		return false, fmt.Errorf("heartbeat inbox: %w", err)
 	}
 	return n > 0, nil
 }
 
-func (s *Inbox) Finish(ctx context.Context, id int64, owner uuid.UUID, o worker.Outcome, delay time.Duration) error {
-	err := s.q.FinishInbox(ctx, sqlc.FinishInboxParams{
-		ID:           id,
-		LockedBy:     owner,
-		Processed:    o == worker.Complete,
-		Failed:       o == worker.Fail,
-		Retried:      o == worker.Retry,
-		DelaySeconds: delay.Seconds(),
-	})
+func (s *Inbox) Complete(ctx context.Context, job InboxJob) error {
+	if err := s.q.CompleteInbox(ctx, sqlc.CompleteInboxParams{ID: job.ID, LockedBy: job.Owner}); err != nil {
+		return fmt.Errorf("complete inbox: %w", err)
+	}
+	return nil
+}
+
+func (s *Inbox) Retry(ctx context.Context, job InboxJob, delay time.Duration) error {
+	err := s.q.RetryInbox(ctx, sqlc.RetryInboxParams{ID: job.ID, LockedBy: job.Owner, DelaySeconds: delay.Seconds()})
 	if err != nil {
-		return fmt.Errorf("finish inbox: %w", err)
+		return fmt.Errorf("retry inbox: %w", err)
+	}
+	return nil
+}
+
+func (s *Inbox) Fail(ctx context.Context, job InboxJob) error {
+	if err := s.q.FailInbox(ctx, sqlc.FailInboxParams{ID: job.ID, LockedBy: job.Owner}); err != nil {
+		return fmt.Errorf("fail inbox: %w", err)
+	}
+	return nil
+}
+
+func (s *Inbox) Release(ctx context.Context, job InboxJob) error {
+	if err := s.q.ReleaseInbox(ctx, sqlc.ReleaseInboxParams{ID: job.ID, LockedBy: job.Owner}); err != nil {
+		return fmt.Errorf("release inbox: %w", err)
 	}
 	return nil
 }

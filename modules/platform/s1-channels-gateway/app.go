@@ -61,8 +61,8 @@ func run() error {
 		string(gatewayapi.CHANNELPLATFORM_TELEGRAM): telegram.New(telegram.APIURL, log),
 		string(gatewayapi.CHANNELPLATFORM_MAX):      max.New(max.APIURL, log),
 	}
-	inboxQueue := queue.NewInbox(q)
-	outboxQueue := queue.NewOutbox(q)
+	inboxQueue := queue.NewInbox(q, leaseDuration)
+	outboxQueue := queue.NewOutbox(q, leaseDuration)
 	inbox, err := worker.New(inboxQueue, service.NewInbox(q, adapters, dc, fc, box, log), poolConfig("inbox", cfg.InboxWorkers), log)
 	if err != nil {
 		return err
@@ -106,11 +106,13 @@ func run() error {
 	return nil
 }
 
+const leaseDuration = 30 * time.Second
+
 func poolConfig(name string, workers int) worker.Config {
 	return worker.Config{
 		Name:      name,
 		Workers:   workers,
-		Lease:     30 * time.Second,
+		Lease:     leaseDuration,
 		Heartbeat: 10 * time.Second,
 		Timeout:   5 * time.Minute,
 		Idle:      5 * time.Second,

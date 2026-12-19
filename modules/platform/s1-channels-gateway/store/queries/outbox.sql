@@ -49,12 +49,34 @@ set locked_until = now() + make_interval(secs => @lease_seconds::float8)
 where id = @id
   and locked_by = @locked_by::uuid;
 
--- name: FinishOutbox :exec
+-- name: CompleteOutbox :exec
 update channels_gateway.outbox
-set processed_at = case when @processed::boolean then now() end,
-    failed       = @failed::boolean,
-    attempts     = attempts + (@retried::boolean)::int,
+set processed_at = now(),
+    locked_by    = null,
+    locked_until = null
+where id = @id
+  and locked_by = @locked_by::uuid;
+
+-- name: RetryOutbox :exec
+update channels_gateway.outbox
+set attempts     = attempts + 1,
     next_try_at  = now() + make_interval(secs => @delay_seconds::float8),
+    locked_by    = null,
+    locked_until = null
+where id = @id
+  and locked_by = @locked_by::uuid;
+
+-- name: FailOutbox :exec
+update channels_gateway.outbox
+set failed       = true,
+    locked_by    = null,
+    locked_until = null
+where id = @id
+  and locked_by = @locked_by::uuid;
+
+-- name: ReleaseOutbox :exec
+update channels_gateway.outbox
+set next_try_at  = now(),
     locked_by    = null,
     locked_until = null
 where id = @id
