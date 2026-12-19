@@ -62,15 +62,22 @@ func (p *Poller) Run(ctx context.Context) error {
 			return nil
 		case <-ticker.C:
 		}
+		p.claimFree(ctx, &holders)
+	}
+}
+
+func (p *Poller) claimFree(ctx context.Context, holders *sync.WaitGroup) {
+	for ctx.Err() == nil {
 		lease, ok, err := claimPollLease(ctx, p.q, p.cfg.Platforms)
 		if err != nil {
 			if ctx.Err() == nil {
 				p.log.WarnContext(ctx, "claim poll lease failed", slog.String("exception.message", err.Error()))
 			}
-			continue
+			return
 		}
-		if ok {
-			holders.Go(func() { p.hold(ctx, lease) })
+		if !ok {
+			return
 		}
+		holders.Go(func() { p.hold(ctx, lease) })
 	}
 }
