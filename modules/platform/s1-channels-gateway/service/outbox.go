@@ -7,20 +7,18 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/http"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	dialogsapi "s1_dialogs_api/models"
 	"system1/platform/internal/apperr"
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/logx"
 	"system1/platform/internal/mq"
+	"system1/platform/s1-channels-gateway/channels"
 	"system1/platform/s1-channels-gateway/messenger"
 	"system1/platform/s1-channels-gateway/queue"
-	"system1/platform/s1-channels-gateway/secret"
 	"system1/platform/s1-channels-gateway/store/sqlc"
 	"system1/platform/s1-channels-gateway/worker"
 )
@@ -28,16 +26,15 @@ import (
 const settleTimeout = 10 * time.Second
 
 type Outbox struct {
-	q        sqlc.Querier
-	adapters messenger.Adapters
-	dialogs  Dialogs
-	files    Files
-	box      *secret.Box
-	log      *slog.Logger
+	q       sqlc.Querier
+	opener  *channels.Opener
+	dialogs Dialogs
+	files   Files
+	log     *slog.Logger
 }
 
-func NewOutbox(q sqlc.Querier, adapters messenger.Adapters, dialogs Dialogs, files Files, box *secret.Box, log *slog.Logger) *Outbox {
-	return &Outbox{q: q, adapters: adapters, dialogs: dialogs, files: files, box: box, log: log}
+func NewOutbox(q sqlc.Querier, opener *channels.Opener, dialogs Dialogs, files Files, log *slog.Logger) *Outbox {
+	return &Outbox{q: q, opener: opener, dialogs: dialogs, files: files, log: log}
 }
 
 func (s *Outbox) Execute(ctx context.Context, job queue.OutboxJob) (worker.Result, error) {
@@ -99,14 +96,10 @@ func (s *Outbox) settle(ctx context.Context, req dialogsapi.MessageDeliveryReque
 }
 
 func (s *Outbox) send(ctx context.Context, row sqlc.ClaimOutboxRow) (string, error) {
-	ch, err := s.q.GetOutboxChannel(ctx, row.ChannelID)
-	if errors.Is(err, pgx.ErrNoRows) {
+	bot, err := s.opener.Open(ctx, row.ChannelID)
+	if errors.Is(err, channels.ErrNotFound) || err == nil && !bot.Active {
 		return "", apperr.NotFound("channel not found or disabled")
 	}
-	if err != nil {
-		return "", fmt.Errorf("get channel: %w", err)
-	}
-	adapter, err := s.adapters.Find(ch.Platform)
 	if err != nil {
 		return "", err
 	}
@@ -114,22 +107,12 @@ func (s *Outbox) send(ctx context.Context, row sqlc.ClaimOutboxRow) (string, err
 	if err := json.Unmarshal(row.Payload, &msg); err != nil {
 		return "", apperr.Wrap(apperr.KindInvalid, "parse reply", err)
 	}
-	reply, err := s.reply(ctx, ch.ServiceID, msg)
+	reply, err := s.reply(ctx, bot.ServiceID, msg)
 	if err != nil {
 		return "", err
 	}
-	token, err := s.box.Decrypt(ch.Token)
-	if err != nil {
-		return "", fmt.Errorf("decrypt token: %w", err)
-	}
-	externalID, err := adapter.SendReply(ctx, token, row.ExternalChatID, reply)
-	var me *messenger.Error
-	if errors.As(err, &me) && me.Status == http.StatusUnauthorized {
-		if err := s.q.DisableChannel(ctx, sqlc.DisableChannelParams{ID: row.ChannelID, Token: ch.Token}); err != nil {
-			return "", fmt.Errorf("disable channel: %w", err)
-		}
-		s.log.WarnContext(ctx, "channel disabled: invalid token", slog.String("channel.id", row.ChannelID.String()))
-	}
+	externalID, err := bot.Adapter.SendReply(ctx, bot.Token, row.ExternalChatID, reply)
+	s.opener.Unauthorized(ctx, bot, err)
 	return externalID, err
 }
 

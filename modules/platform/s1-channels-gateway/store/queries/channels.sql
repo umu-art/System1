@@ -108,8 +108,8 @@ where c.id = @id
   and not c.removed
   and not s.removed;
 
--- name: GetInboxChannel :one
-select c.service_id, c.platform, c.token
+-- name: GetBotChannel :one
+select c.service_id, c.platform, c.token, c.status = 'active' as active
 from channels_gateway.channels c
          join owners.services s on s.id = c.service_id
 where c.id = @id
@@ -123,12 +123,3 @@ set status  = 'disabled',
 where id = @id
   and token = @token
   and not removed;
-
--- name: GetOutboxChannel :one
-select c.service_id, c.platform, c.token
-from channels_gateway.channels c
-         join owners.services s on s.id = c.service_id
-where c.id = @id
-  and c.status = 'active'
-  and not c.removed
-  and not s.removed;
