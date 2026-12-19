@@ -70,7 +70,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	outbox, err := worker.New(outboxQueue, service.NewOutbox(q, opener, dc, fc, log), poolConfig("outbox", cfg.OutboxWorkers), log)
+	outbox, err := worker.New(outboxQueue, service.NewOutbox(outboxQueue, opener, dc, fc, log), poolConfig("outbox", cfg.OutboxWorkers), log)
 	if err != nil {
 		return err
 	}
