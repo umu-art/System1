@@ -27,14 +27,14 @@ const fileTooLargeText = "Файл слишком большой. Пожалуй
 
 type Inbox struct {
 	q        sqlc.Querier
-	adapters Adapters
+	adapters messenger.Adapters
 	dialogs  Dialogs
 	files    Files
 	box      *secret.Box
 	log      *slog.Logger
 }
 
-func NewInbox(q sqlc.Querier, adapters Adapters, dialogs Dialogs, files Files, box *secret.Box, log *slog.Logger) *Inbox {
+func NewInbox(q sqlc.Querier, adapters messenger.Adapters, dialogs Dialogs, files Files, box *secret.Box, log *slog.Logger) *Inbox {
 	return &Inbox{q: q, adapters: adapters, dialogs: dialogs, files: files, box: box, log: log}
 }
 
@@ -59,7 +59,7 @@ func (s *Inbox) handle(ctx context.Context, row sqlc.ClaimInboxRow) error {
 	if err != nil {
 		return fmt.Errorf("get channel: %w", err)
 	}
-	adapter, err := s.adapters.get(ch.Platform)
+	adapter, err := s.adapters.Find(ch.Platform)
 	if err != nil {
 		return err
 	}

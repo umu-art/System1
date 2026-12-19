@@ -17,6 +17,7 @@ import (
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/testutil"
 	"system1/platform/s1-channels-gateway/handler"
+	"system1/platform/s1-channels-gateway/messenger"
 	"system1/platform/s1-channels-gateway/messenger/telegram"
 	"system1/platform/s1-channels-gateway/service"
 	"system1/platform/s1-channels-gateway/store/sqlc"
@@ -50,7 +51,7 @@ func (f *webhookDB) CreateInbox(_ context.Context, arg sqlc.CreateInboxParams) (
 
 func setupWebhook(db *webhookDB, wakes *int) *echo.Echo {
 	log := testutil.DiscardLog()
-	adapters := service.Adapters{"telegram": telegram.New(telegram.APIURL, log)}
+	adapters := messenger.Adapters{"telegram": telegram.New(telegram.APIURL, log)}
 	e := httpx.New(log)
 	gatewayroutes.RouteWebhookAPI(e, handler.NewWebhook(service.NewWebhook(db, adapters, func() { *wakes++ }, log)))
 	return e

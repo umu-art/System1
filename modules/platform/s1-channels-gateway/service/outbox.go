@@ -25,14 +25,14 @@ import (
 
 type Outbox struct {
 	q        sqlc.Querier
-	adapters Adapters
+	adapters messenger.Adapters
 	dialogs  Dialogs
 	files    Files
 	box      *secret.Box
 	log      *slog.Logger
 }
 
-func NewOutbox(q sqlc.Querier, adapters Adapters, dialogs Dialogs, files Files, box *secret.Box, log *slog.Logger) *Outbox {
+func NewOutbox(q sqlc.Querier, adapters messenger.Adapters, dialogs Dialogs, files Files, box *secret.Box, log *slog.Logger) *Outbox {
 	return &Outbox{q: q, adapters: adapters, dialogs: dialogs, files: files, box: box, log: log}
 }
 
@@ -104,7 +104,7 @@ func (s *Outbox) send(ctx context.Context, row sqlc.ClaimOutboxRow) (string, err
 	if err != nil {
 		return "", fmt.Errorf("get channel: %w", err)
 	}
-	adapter, err := s.adapters.get(ch.Platform)
+	adapter, err := s.adapters.Find(ch.Platform)
 	if err != nil {
 		return "", err
 	}

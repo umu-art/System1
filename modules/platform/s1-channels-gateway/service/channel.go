@@ -27,13 +27,13 @@ const (
 
 type Channel struct {
 	q            sqlc.Querier
-	adapters     Adapters
+	adapters     messenger.Adapters
 	dialogs      Dialogs
 	box          *secret.Box
 	publicDomain string
 }
 
-func NewChannel(q sqlc.Querier, adapters Adapters, dialogs Dialogs, box *secret.Box, publicDomain string) *Channel {
+func NewChannel(q sqlc.Querier, adapters messenger.Adapters, dialogs Dialogs, box *secret.Box, publicDomain string) *Channel {
 	return &Channel{q: q, adapters: adapters, dialogs: dialogs, box: box, publicDomain: publicDomain}
 }
 

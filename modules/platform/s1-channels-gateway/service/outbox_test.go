@@ -151,7 +151,7 @@ func newOutboxEnv(t *testing.T) *outboxEnv {
 			Payload:        []byte(`{"messageId":"m","dialogId":"d","text":"Здравствуйте"}`),
 		},
 	}
-	env.outbox = service.NewOutbox(env.db, service.Adapters{"telegram": env.adapter}, env.dialogs, &outboxFiles{}, box, testutil.DiscardLog())
+	env.outbox = service.NewOutbox(env.db, messenger.Adapters{"telegram": env.adapter}, env.dialogs, &outboxFiles{}, box, testutil.DiscardLog())
 	return env
 }
 

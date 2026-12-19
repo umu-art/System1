@@ -155,7 +155,7 @@ func newInboxEnv(t *testing.T, msg messenger.Message) *inboxEnv {
 		files:   &inboxFiles{},
 		adapter: &inboxAdapter{msg: msg},
 	}
-	adapters := service.Adapters{"telegram": env.adapter}
+	adapters := messenger.Adapters{"telegram": env.adapter}
 	env.inbox = service.NewInbox(env.db, adapters, env.dialogs, env.files, box, testutil.DiscardLog())
 	return env
 }

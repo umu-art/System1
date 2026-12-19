@@ -13,6 +13,7 @@ import (
 
 	"system1/platform/internal/apperr"
 	"system1/platform/internal/logx"
+	"system1/platform/s1-channels-gateway/messenger"
 	"system1/platform/s1-channels-gateway/store/sqlc"
 )
 
@@ -20,12 +21,12 @@ const webhookPath = "/api/channels-gateway/webhook"
 
 type Webhook struct {
 	q        sqlc.Querier
-	adapters Adapters
+	adapters messenger.Adapters
 	wake     func()
 	log      *slog.Logger
 }
 
-func NewWebhook(q sqlc.Querier, adapters Adapters, wake func(), log *slog.Logger) *Webhook {
+func NewWebhook(q sqlc.Querier, adapters messenger.Adapters, wake func(), log *slog.Logger) *Webhook {
 	return &Webhook{q: q, adapters: adapters, wake: wake, log: log}
 }
 
@@ -37,7 +38,7 @@ func (s *Webhook) Receive(ctx context.Context, channelID uuid.UUID, header http.
 	if err != nil {
 		return fmt.Errorf("get channel: %w", err)
 	}
-	adapter, err := s.adapters.get(ch.Platform)
+	adapter, err := s.adapters.Find(ch.Platform)
 	if err != nil {
 		return err
 	}

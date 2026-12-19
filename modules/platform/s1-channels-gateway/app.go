@@ -18,6 +18,7 @@ import (
 	"system1/platform/internal/pg"
 	"system1/platform/s1-channels-gateway/dialogs"
 	"system1/platform/s1-channels-gateway/files"
+	"system1/platform/s1-channels-gateway/messenger"
 	"system1/platform/s1-channels-gateway/messenger/max"
 	"system1/platform/s1-channels-gateway/messenger/telegram"
 	"system1/platform/s1-channels-gateway/secret"
@@ -55,7 +56,7 @@ func run() error {
 	fc := files.New(cfg.FilesURL, log)
 	rabbit := mq.New(cfg.RabbitMQURL, log, mq.QueueOutbound)
 	q := sqlc.New(pool)
-	adapters := service.Adapters{
+	adapters := messenger.Adapters{
 		string(gatewayapi.CHANNELPLATFORM_TELEGRAM): telegram.New(telegram.APIURL, log),
 		string(gatewayapi.CHANNELPLATFORM_MAX):      max.New(max.APIURL, log),
 	}

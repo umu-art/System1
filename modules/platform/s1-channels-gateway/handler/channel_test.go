@@ -182,7 +182,7 @@ func setupWith(q *fakeQueries, a *fakeAdapter, box *secret.Box) *echo.Echo {
 
 func setupFull(q *fakeQueries, a *fakeAdapter, dialogs *fakeDialogs, box *secret.Box) *echo.Echo {
 	e := httpx.New(slog.New(slog.DiscardHandler))
-	adapters := service.Adapters{"telegram": a}
+	adapters := messenger.Adapters{"telegram": a}
 	gatewayroutes.RouteChannelAPI(e, handler.NewChannel(service.NewChannel(q, adapters, dialogs, box, publicDomain)))
 	return e
 }
