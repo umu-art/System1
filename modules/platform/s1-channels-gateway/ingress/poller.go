@@ -15,11 +15,14 @@ import (
 )
 
 const (
-	pollClaimInterval = time.Second
-	pollWait          = 25 * time.Second
-	pollHeartbeat     = 10 * time.Second
-	pollLeaseDuration = 30 * time.Second
-	pollRetryWait     = time.Second
+	pollTerm           = 10 * time.Minute
+	pollTermJitter     = 2 * time.Minute
+	pollClaimInterval  = time.Second
+	pollWait           = 25 * time.Second
+	pollHeartbeat      = 10 * time.Second
+	pollLeaseDuration  = 30 * time.Second
+	pollReleaseTimeout = 5 * time.Second
+	pollRetryWait      = time.Second
 )
 
 type PollerConfig struct {

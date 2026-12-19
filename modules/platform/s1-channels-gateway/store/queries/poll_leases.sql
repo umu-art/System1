@@ -32,3 +32,10 @@ update channels_gateway.channel_poll_leases
 set cursor = @cursor
 where channel_id = @channel_id
   and owner = @owner::uuid;
+
+-- name: ReleasePollLease :exec
+update channels_gateway.channel_poll_leases
+set owner       = null,
+    lease_until = null
+where channel_id = @channel_id
+  and owner = @owner::uuid;

@@ -61,3 +61,12 @@ func (l pollLease) saveCursor(ctx context.Context, db sqlc.DBTX, cursor string) 
 	}
 	return nil
 }
+
+func (l pollLease) release(ctx context.Context, q sqlc.Querier) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), pollReleaseTimeout)
+	defer cancel()
+	if err := q.ReleasePollLease(ctx, sqlc.ReleasePollLeaseParams{ChannelID: l.ChannelID, Owner: l.Owner}); err != nil {
+		return fmt.Errorf("release poll lease: %w", err)
+	}
+	return nil
+}

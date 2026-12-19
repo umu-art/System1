@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"math/rand/v2"
 	"sync"
 	"time"
 
@@ -19,10 +20,14 @@ func (p *Poller) hold(ctx context.Context, lease pollLease) {
 	defer func() {
 		cancel()
 		heartbeat.Wait()
+		if err := lease.release(ctx, p.q); err != nil {
+			p.log.WarnContext(ctx, "release poll lease failed", slog.String("exception.message", err.Error()))
+		}
 	}()
 
+	termEnd := time.Now().Add(pollTerm + rand.N(pollTermJitter))
 	webhookDeleted := false
-	for ctx.Err() == nil {
+	for ctx.Err() == nil && time.Now().Before(termEnd) {
 		bot, err := p.opener.Open(ctx, lease.ChannelID)
 		if errors.Is(err, channels.ErrNotFound) || (err == nil && !bot.Active) {
 			p.log.DebugContext(ctx, "poll stopped: channel not active")
