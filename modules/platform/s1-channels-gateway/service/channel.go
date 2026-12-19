@@ -27,16 +27,29 @@ const (
 
 const webhookPath = "/api/channels-gateway/webhook"
 
-type Channel struct {
-	q            sqlc.Querier
-	adapters     messenger.Adapters
-	dialogs      Dialogs
-	box          *secret.Box
-	publicDomain string
+type ChannelConfig struct {
+	PublicDomain string
+	ReceiveModes messenger.ReceiveModes
 }
 
-func NewChannel(q sqlc.Querier, adapters messenger.Adapters, dialogs Dialogs, box *secret.Box, publicDomain string) *Channel {
-	return &Channel{q: q, adapters: adapters, dialogs: dialogs, box: box, publicDomain: publicDomain}
+type Channel struct {
+	q        sqlc.Querier
+	adapters messenger.Adapters
+	dialogs  Dialogs
+	box      *secret.Box
+	cfg      ChannelConfig
+}
+
+func NewChannel(q sqlc.Querier, adapters messenger.Adapters, dialogs Dialogs, box *secret.Box, cfg ChannelConfig) (*Channel, error) {
+	if cfg.PublicDomain == "" {
+		return nil, errors.New("channel config: public domain is empty")
+	}
+	for platform := range adapters {
+		if _, ok := cfg.ReceiveModes[platform]; !ok {
+			return nil, fmt.Errorf("channel config: no receive mode for platform %s", platform)
+		}
+	}
+	return &Channel{q: q, adapters: adapters, dialogs: dialogs, box: box, cfg: cfg}, nil
 }
 
 func (s *Channel) Create(ctx context.Context, serviceID uuid.UUID, platform gatewayapi.ChannelPlatform, token string) (gatewayapi.ChannelDto, error) {
@@ -81,7 +94,7 @@ func (s *Channel) Create(ctx context.Context, serviceID uuid.UUID, platform gate
 	if err != nil {
 		return gatewayapi.ChannelDto{}, fmt.Errorf("create channel: %w", pg.MapErr(err))
 	}
-	if err := adapter.SetWebhook(ctx, token, s.webhookURL(row.ID), sec); err != nil {
+	if err := s.setWebhook(ctx, adapter, string(platform), token, row.ID, sec); err != nil {
 		if _, rerr := s.q.RemoveChannel(context.WithoutCancel(ctx), row.ID); rerr != nil {
 			return gatewayapi.ChannelDto{}, errors.Join(platformErr(err), fmt.Errorf("remove channel: %w", rerr))
 		}
@@ -106,7 +119,7 @@ func (s *Channel) UpdateToken(ctx context.Context, id uuid.UUID, token string) (
 	if bot.ExternalID != ch.ExternalBotID {
 		return gatewayapi.ChannelDto{}, apperr.Unprocessable("token belongs to another bot")
 	}
-	if err := adapter.SetWebhook(ctx, token, s.webhookURL(id), ch.Secret); err != nil {
+	if err := s.setWebhook(ctx, adapter, ch.Platform, token, id, ch.Secret); err != nil {
 		return gatewayapi.ChannelDto{}, platformErr(err)
 	}
 	encrypted, err := s.box.Encrypt(token)
@@ -220,8 +233,15 @@ func (s *Channel) adapter(platform string) (messenger.Adapter, error) {
 	return adapter, nil
 }
 
+func (s *Channel) setWebhook(ctx context.Context, adapter messenger.Adapter, platform, token string, id uuid.UUID, sec string) error {
+	if s.cfg.ReceiveModes[platform] == messenger.ReceivePolling {
+		return nil
+	}
+	return adapter.SetWebhook(ctx, token, s.webhookURL(id), sec)
+}
+
 func (s *Channel) webhookURL(id uuid.UUID) string {
-	return "https://" + s.publicDomain + webhookPath + "?channelId=" + id.String()
+	return "https://" + s.cfg.PublicDomain + webhookPath + "?channelId=" + id.String()
 }
 
 func newSecret() (string, error) {

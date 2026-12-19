@@ -75,7 +75,16 @@ func run() error {
 		return err
 	}
 	consumer := ingress.NewConsumer(pool, outboxQueue, rabbit, outbox.Wake, log)
-	channelService := service.NewChannel(q, adapters, dc, box, cfg.PublicDomain)
+	channelService, err := service.NewChannel(q, adapters, dc, box, service.ChannelConfig{
+		PublicDomain: cfg.PublicDomain,
+		ReceiveModes: messenger.ReceiveModes{
+			string(gatewayapi.CHANNELPLATFORM_TELEGRAM): cfg.TelegramReceiveMode,
+			string(gatewayapi.CHANNELPLATFORM_MAX):      cfg.MaxReceiveMode,
+		},
+	})
+	if err != nil {
+		return err
+	}
 	e := newServer(cfg, log, pool, channelService, ingress.NewWebhook(pool, inboxQueue, adapters, inbox.Wake, log))
 
 	g, ctx := errgroup.WithContext(ctx)
@@ -99,6 +108,9 @@ func run() error {
 	})
 	g.Go(func() error {
 		return channelService.Sweep(ctx, log)
+	})
+	g.Go(func() error {
+		return channelService.RegisterWebhooks(ctx, log)
 	})
 	log.Info("service started", "server.port", cfg.Port)
 

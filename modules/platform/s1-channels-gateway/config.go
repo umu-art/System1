@@ -1,5 +1,7 @@
 package main
 
+import "system1/platform/s1-channels-gateway/messenger"
+
 type Config struct {
 	Port        string `env:"PORT" envDefault:"8080"`
 	Env         string `env:"S1_ENV" envDefault:"local"`
@@ -13,5 +15,7 @@ type Config struct {
 	InboxWorkers  int    `env:"INBOX_WORKERS,required"`
 	OutboxWorkers int    `env:"OUTBOX_WORKERS,required"`
 	// PublicDomain — домен, по которому платформы присылают обновления шлюзу.
-	PublicDomain string `env:"PUBLIC_DOMAIN,required"`
+	PublicDomain        string                `env:"PUBLIC_DOMAIN,required"`
+	TelegramReceiveMode messenger.ReceiveMode `env:"TELEGRAM_RECEIVE_MODE,required"`
+	MaxReceiveMode      messenger.ReceiveMode `env:"MAX_RECEIVE_MODE,required"`
 }

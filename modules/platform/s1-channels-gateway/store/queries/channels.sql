@@ -123,3 +123,12 @@ set status  = 'disabled',
 where id = @id
   and token = @token
   and not removed;
+
+-- name: ListWebhookChannels :many
+select c.id, c.platform, c.token, c.secret
+from channels_gateway.channels c
+         join owners.services s on s.id = c.service_id
+where c.platform = any (@platforms::varchar[])
+  and c.status = 'active'
+  and not c.removed
+  and not s.removed;

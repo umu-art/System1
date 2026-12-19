@@ -29,10 +29,15 @@ func (f *fakeAdapter) GetBot(_ context.Context, token string) (messenger.Bot, er
 	return messenger.Bot{}, nil
 }
 
-func setup(a *fakeAdapter) *echo.Echo {
+func setup(t *testing.T, a *fakeAdapter) *echo.Echo {
 	e := httpx.New(slog.New(slog.DiscardHandler))
 	adapters := messenger.Adapters{"telegram": a}
-	gatewayroutes.RouteChannelAPI(e, handler.NewChannel(service.NewChannel(nil, adapters, nil, nil, "stage.system1.pro")))
+	ch, err := service.NewChannel(nil, adapters, nil, nil, service.ChannelConfig{
+		PublicDomain: "stage.system1.pro",
+		ReceiveModes: messenger.ReceiveModes{"telegram": messenger.ReceiveWebhook},
+	})
+	require.NoError(t, err)
+	gatewayroutes.RouteChannelAPI(e, handler.NewChannel(ch))
 	return e
 }
 
@@ -42,7 +47,7 @@ func TestGetChannelInvalidID(t *testing.T) {
 		"/api/channels-gateway/channel?id=abc",
 	} {
 		t.Run(target, func(t *testing.T) {
-			rec := testutil.Do(t, setup(&fakeAdapter{}), http.MethodGet, target, nil)
+			rec := testutil.Do(t, setup(t, &fakeAdapter{}), http.MethodGet, target, nil)
 
 			require.Equal(t, http.StatusBadRequest, rec.Code)
 		})
@@ -61,7 +66,7 @@ func TestListChannelsInvalidParams(t *testing.T) {
 		"serviceId=" + serviceID + "&size=101",
 	} {
 		t.Run(query, func(t *testing.T) {
-			rec := testutil.Do(t, setup(&fakeAdapter{}), http.MethodGet, "/api/channels-gateway/channel/list?"+query, nil)
+			rec := testutil.Do(t, setup(t, &fakeAdapter{}), http.MethodGet, "/api/channels-gateway/channel/list?"+query, nil)
 
 			require.Equal(t, http.StatusBadRequest, rec.Code)
 		})
@@ -79,7 +84,7 @@ func TestCreateChannelNoAdapter(t *testing.T) {
 			body := createBody()
 			body["platform"] = platform
 
-			rec := testutil.Do(t, setup(a), http.MethodPost, "/api/channels-gateway/channel", body)
+			rec := testutil.Do(t, setup(t, a), http.MethodPost, "/api/channels-gateway/channel", body)
 
 			require.Equal(t, http.StatusNotImplemented, rec.Code)
 			require.Empty(t, a.getBotTokens)
@@ -103,7 +108,7 @@ func TestCreateChannelInvalidRequest(t *testing.T) {
 			body := createBody()
 			change(body)
 
-			rec := testutil.Do(t, setup(a), http.MethodPost, "/api/channels-gateway/channel", body)
+			rec := testutil.Do(t, setup(t, a), http.MethodPost, "/api/channels-gateway/channel", body)
 
 			require.Equal(t, http.StatusBadRequest, rec.Code)
 			require.Empty(t, a.getBotTokens)
@@ -124,7 +129,7 @@ func TestUpdateChannelInvalidRequest(t *testing.T) {
 			body := map[string]any{"id": uuid.New(), "token": "123456:new-token"}
 			change(body)
 
-			rec := testutil.Do(t, setup(a), http.MethodPut, "/api/channels-gateway/channel", body)
+			rec := testutil.Do(t, setup(t, a), http.MethodPut, "/api/channels-gateway/channel", body)
 
 			require.Equal(t, http.StatusBadRequest, rec.Code)
 			require.Empty(t, a.getBotTokens)
@@ -133,7 +138,7 @@ func TestUpdateChannelInvalidRequest(t *testing.T) {
 }
 
 func TestDeleteChannelInvalidID(t *testing.T) {
-	rec := testutil.Do(t, setup(&fakeAdapter{}), http.MethodDelete, "/api/channels-gateway/channel?id=abc", nil)
+	rec := testutil.Do(t, setup(t, &fakeAdapter{}), http.MethodDelete, "/api/channels-gateway/channel?id=abc", nil)
 
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 }
