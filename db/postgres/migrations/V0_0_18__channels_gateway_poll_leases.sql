@@ -10,6 +10,6 @@ create table if not exists channels_gateway.channel_poll_leases
 
 comment on table channels_gateway.channel_poll_leases is 'Аренды на получение обновлений канала запросами к платформе, одна строка на канал.';
 comment on column channels_gateway.channel_poll_leases.channel_id is 'Канал, обновления которого получают по аренде.';
-comment on column channels_gateway.channel_poll_leases.owner is 'Экземпляр шлюза, который держит аренду. Пусто, пока аренду никто не держит.';
+comment on column channels_gateway.channel_poll_leases.owner is 'Метка текущей аренды, создаётся заново при каждом захвате. Пусто, пока аренду никто не держит.';
 comment on column channels_gateway.channel_poll_leases.lease_until is 'До этого времени аренду держит её владелец.';
 comment on column channels_gateway.channel_poll_leases.cursor is 'Позиция, с которой платформа отдаст следующие обновления.';
