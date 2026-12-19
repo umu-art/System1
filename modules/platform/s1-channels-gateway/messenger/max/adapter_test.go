@@ -115,13 +115,33 @@ func TestAnswerCallbackNotSuccess(t *testing.T) {
 }
 
 func TestDeleteWebhook(t *testing.T) {
-	a := server(t, http.StatusOK, `{"success":true}`, func(r *http.Request) {
-		require.Equal(t, http.MethodDelete, r.Method)
-		require.Equal(t, "/subscriptions", r.URL.Path)
-		require.Equal(t, "https://example.com/hook?channelId=1", r.URL.Query().Get("url"))
-	})
+	const hook = "https://example.com/hook?channelId=1"
+	for name, tc := range map[string]struct {
+		subscribed string
+		deleted    []string
+	}{
+		"subscribed":     {subscribed: hook, deleted: []string{hook}},
+		"not subscribed": {subscribed: "https://example.com/other"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var deleted []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				require.Equal(t, token, r.Header.Get("Authorization"))
+				require.Equal(t, "/subscriptions", r.URL.Path)
+				switch r.Method {
+				case http.MethodGet:
+					_ = json.NewEncoder(w).Encode(map[string]any{"subscriptions": []map[string]string{{"url": tc.subscribed}}})
+				case http.MethodDelete:
+					deleted = append(deleted, r.URL.Query().Get("url"))
+					_, _ = io.WriteString(w, `{"success":true}`)
+				}
+			}))
+			t.Cleanup(srv.Close)
 
-	require.NoError(t, a.DeleteWebhook(t.Context(), token, "https://example.com/hook?channelId=1"))
+			require.NoError(t, New(srv.URL, testutil.DiscardLog()).DeleteWebhook(t.Context(), token, hook))
+			require.Equal(t, tc.deleted, deleted)
+		})
+	}
 }
 
 func TestDownloadURL(t *testing.T) {

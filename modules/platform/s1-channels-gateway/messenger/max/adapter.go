@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -70,7 +71,20 @@ func (a *Adapter) SetWebhook(ctx context.Context, token, webhookURL, secret stri
 	return a.simple(ctx, token, http.MethodPost, "/subscriptions", nil, params)
 }
 
+type subscription struct {
+	URL string `json:"url"`
+}
+
 func (a *Adapter) DeleteWebhook(ctx context.Context, token, webhookURL string) error {
+	var r struct {
+		Subscriptions []subscription `json:"subscriptions"`
+	}
+	if err := a.call(ctx, token, http.MethodGet, "/subscriptions", nil, nil, &r); err != nil {
+		return err
+	}
+	if !slices.Contains(r.Subscriptions, subscription{URL: webhookURL}) {
+		return nil
+	}
 	return a.simple(ctx, token, http.MethodDelete, "/subscriptions", url.Values{"url": {webhookURL}}, nil)
 }
 
