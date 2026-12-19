@@ -16,6 +16,6 @@ type Config struct {
 	OutboxWorkers int    `env:"OUTBOX_WORKERS,required"`
 	// PublicDomain — домен, по которому платформы присылают обновления шлюзу.
 	PublicDomain        string                `env:"PUBLIC_DOMAIN,required"`
-	TelegramReceiveMode messenger.ReceiveMode `env:"TELEGRAM_RECEIVE_MODE,required"`
-	MaxReceiveMode      messenger.ReceiveMode `env:"MAX_RECEIVE_MODE,required"`
+	TelegramReceiveMode messenger.ReceiveMode `env:"TELEGRAM_RECEIVE_MODE,required,notEmpty"`
+	MaxReceiveMode      messenger.ReceiveMode `env:"MAX_RECEIVE_MODE,required,notEmpty"`
 }

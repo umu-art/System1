@@ -42,6 +42,13 @@ func TestConfigRejectsUnknownReceiveMode(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestConfigRejectsEmptyReceiveMode(t *testing.T) {
+	setRequiredEnv(t)
+	t.Setenv("TELEGRAM_RECEIVE_MODE", "")
+	_, err := env.ParseAs[Config]()
+	require.Error(t, err)
+}
+
 func TestConfigRequiresReceiveMode(t *testing.T) {
 	setRequiredEnv(t)
 	t.Setenv("TELEGRAM_RECEIVE_MODE", "")
