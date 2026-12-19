@@ -2,7 +2,6 @@ package service
 
 import (
 	"errors"
-	"time"
 
 	"system1/platform/s1-channels-gateway/messenger"
 	"system1/platform/s1-channels-gateway/queue"
@@ -10,27 +9,17 @@ import (
 	"system1/platform/s1-channels-gateway/worker"
 )
 
-const (
-	sendAttempts   = 5
-	sendFirstDelay = time.Second
-	sendMaxDelay   = 8 * time.Second
-
-	reportAttempts   = 11
-	reportFirstDelay = time.Second
-	reportMaxDelay   = time.Minute
-)
-
 func decideOutbox(job queue.OutboxJob, err error) worker.Result {
-	attempts, firstDelay, maxDelay := sendAttempts, sendFirstDelay, sendMaxDelay
+	policy := sendRetry
 	if hasSendResult(job.Row) {
-		attempts, firstDelay, maxDelay = reportAttempts, reportFirstDelay, reportMaxDelay
+		policy = reportRetry
 	}
-	delay := worker.Backoff(job.Attempts, firstDelay, maxDelay)
+	delay := policy.delay(job.Attempts)
 	var me *messenger.Error
 	switch {
 	case err == nil:
 		return worker.Done()
-	case permanent(err), job.Attempts+1 >= attempts:
+	case permanent(err), policy.exhausted(job.Attempts + 1):
 		return worker.Failed()
 	case errors.As(err, &me):
 		return worker.RetryIn(max(delay, me.RetryAfter))
@@ -52,5 +41,5 @@ func hasSendResult(row sqlc.ClaimOutboxRow) bool {
 }
 
 func resendable(attempts int, externalID string, err error) bool {
-	return externalID == "" && !permanent(err) && !errors.Is(err, messenger.ErrMaybeSent) && attempts+1 < sendAttempts
+	return externalID == "" && !permanent(err) && !errors.Is(err, messenger.ErrMaybeSent) && !sendRetry.exhausted(attempts+1)
 }

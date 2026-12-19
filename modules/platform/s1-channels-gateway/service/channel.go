@@ -213,8 +213,8 @@ func (s *Channel) getBot(ctx context.Context, id uuid.UUID) (sqlc.GetChannelBotR
 }
 
 func (s *Channel) adapter(platform string) (messenger.Adapter, error) {
-	adapter, ok := s.adapters[platform]
-	if !ok {
+	adapter, err := s.adapters.Find(platform)
+	if err != nil {
 		return nil, apperr.NotImplemented()
 	}
 	return adapter, nil

@@ -43,7 +43,7 @@ func (s *Outbox) Execute(ctx context.Context, job queue.OutboxJob) (worker.Resul
 		err := s.finishEarlierAttempt(ctx, job.Row)
 		return decideOutbox(job, err), err
 	}
-	if job.Attempts >= sendAttempts {
+	if sendRetry.exhausted(job.Attempts) {
 		s.log.WarnContext(ctx, "reply not sent: attempts used up")
 		return s.failSend(ctx, job)
 	}
@@ -68,6 +68,9 @@ func (s *Outbox) finishEarlierAttempt(ctx context.Context, row sqlc.ClaimOutboxR
 
 func (s *Outbox) finishSent(ctx context.Context, job queue.OutboxJob, externalID string) (worker.Result, error) {
 	saved, err := s.queue.MarkSent(ctx, job, externalID)
+	if errors.Is(err, worker.ErrLeaseLost) {
+		return worker.Failed(), err
+	}
 	if err != nil {
 		s.warnNotSaved(ctx, err)
 		err := s.reportSent(ctx, job.Row.MessageID, externalID)
@@ -79,6 +82,9 @@ func (s *Outbox) finishSent(ctx context.Context, job queue.OutboxJob, externalID
 
 func (s *Outbox) failSend(ctx context.Context, job queue.OutboxJob) (worker.Result, error) {
 	saved, err := s.queue.MarkSendFailed(ctx, job)
+	if errors.Is(err, worker.ErrLeaseLost) {
+		return worker.Failed(), err
+	}
 	if err != nil {
 		s.warnNotSaved(ctx, err)
 		err := s.reportFailed(ctx, job.Row.MessageID)
@@ -117,7 +123,7 @@ func (s *Outbox) send(ctx context.Context, row sqlc.ClaimOutboxRow) (string, err
 		return "", err
 	}
 	externalID, err := bot.Adapter.SendReply(ctx, bot.Token, chat.ExternalChatID, reply)
-	s.opener.Unauthorized(ctx, bot, err)
+	s.opener.DisableIfUnauthorized(ctx, bot, err)
 	return externalID, err
 }
 

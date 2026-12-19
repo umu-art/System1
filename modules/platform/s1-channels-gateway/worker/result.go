@@ -5,7 +5,7 @@ import "time"
 type outcome int
 
 const (
-	done outcome = iota
+	done outcome = iota + 1
 	retry
 	fail
 	leaseLost

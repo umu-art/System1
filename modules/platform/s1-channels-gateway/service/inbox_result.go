@@ -1,16 +1,6 @@
 package service
 
-import (
-	"time"
-
-	"system1/platform/s1-channels-gateway/worker"
-)
-
-const (
-	inboxAttempts   = 11
-	inboxFirstDelay = time.Second
-	inboxMaxDelay   = time.Minute
-)
+import "system1/platform/s1-channels-gateway/worker"
 
 func decideInbox(attempts int, err error) worker.Result {
 	switch {
@@ -18,9 +8,9 @@ func decideInbox(attempts int, err error) worker.Result {
 		return worker.Done()
 	case permanent(err):
 		return worker.Failed()
-	case attempts+1 >= inboxAttempts:
+	case inboxRetry.exhausted(attempts + 1):
 		return worker.Failed()
 	default:
-		return worker.RetryIn(worker.Backoff(attempts, inboxFirstDelay, inboxMaxDelay))
+		return worker.RetryIn(inboxRetry.delay(attempts))
 	}
 }

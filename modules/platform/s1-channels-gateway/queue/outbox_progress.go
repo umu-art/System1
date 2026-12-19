@@ -2,16 +2,14 @@ package queue
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
 	"system1/platform/s1-channels-gateway/store/sqlc"
+	"system1/platform/s1-channels-gateway/worker"
 )
 
 const progressTimeout = 10 * time.Second
-
-var errLeaseLost = errors.New("lease lost")
 
 func (s *Outbox) MarkSent(ctx context.Context, job OutboxJob, externalID string) (OutboxJob, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), progressTimeout)
@@ -40,7 +38,7 @@ func progressSaved(n int64, err error) error {
 		return err
 	}
 	if n == 0 {
-		return errLeaseLost
+		return worker.ErrLeaseLost
 	}
 	return nil
 }

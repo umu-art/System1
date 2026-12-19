@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-var errLeaseLost = errors.New("lease lost")
+var ErrLeaseLost = errors.New("lease lost")
 
 type execution struct {
 	result Result
@@ -32,14 +32,14 @@ func (w *worker[T]) execute(ctx context.Context, job Job[T]) (Result, error) {
 	for {
 		select {
 		case e := <-done:
-			if errors.Is(context.Cause(execCtx), errLeaseLost) {
-				return Result{outcome: leaseLost}, errLeaseLost
+			if errors.Is(context.Cause(execCtx), ErrLeaseLost) {
+				return Result{outcome: leaseLost}, ErrLeaseLost
 			}
 			return e.result, e.err
 		case <-tick:
 			var ok bool
 			if extended, ok = w.heartbeat(ctx, job, extended); !ok {
-				lose(errLeaseLost)
+				lose(ErrLeaseLost)
 				tick = nil
 			}
 		}

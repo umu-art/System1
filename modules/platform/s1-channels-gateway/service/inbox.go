@@ -57,7 +57,7 @@ func (s *Inbox) handle(ctx context.Context, row sqlc.ClaimInboxRow) error {
 		return apperr.Wrap(apperr.KindInvalid, "parse update", err)
 	}
 	err = s.receive(ctx, bot, msg)
-	s.opener.Unauthorized(ctx, bot, err)
+	s.opener.DisableIfUnauthorized(ctx, bot, err)
 	return err
 }
 
