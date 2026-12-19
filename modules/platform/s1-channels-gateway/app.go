@@ -21,6 +21,7 @@ import (
 	"system1/platform/s1-channels-gateway/messenger"
 	"system1/platform/s1-channels-gateway/messenger/max"
 	"system1/platform/s1-channels-gateway/messenger/telegram"
+	"system1/platform/s1-channels-gateway/queue"
 	"system1/platform/s1-channels-gateway/secret"
 	"system1/platform/s1-channels-gateway/service"
 	"system1/platform/s1-channels-gateway/store/sqlc"
@@ -60,17 +61,19 @@ func run() error {
 		string(gatewayapi.CHANNELPLATFORM_TELEGRAM): telegram.New(telegram.APIURL, log),
 		string(gatewayapi.CHANNELPLATFORM_MAX):      max.New(max.APIURL, log),
 	}
-	inbox, err := worker.New(service.NewInboxStore(q), service.NewInbox(q, adapters, dc, fc, box, log), poolConfig("inbox", cfg.InboxWorkers), log)
+	inboxQueue := queue.NewInbox(q)
+	outboxQueue := queue.NewOutbox(q)
+	inbox, err := worker.New(inboxQueue, service.NewInbox(q, adapters, dc, fc, box, log), poolConfig("inbox", cfg.InboxWorkers), log)
 	if err != nil {
 		return err
 	}
-	outbox, err := worker.New(service.NewOutboxStore(q), service.NewOutbox(q, adapters, dc, fc, box, log), poolConfig("outbox", cfg.OutboxWorkers), log)
+	outbox, err := worker.New(outboxQueue, service.NewOutbox(q, adapters, dc, fc, box, log), poolConfig("outbox", cfg.OutboxWorkers), log)
 	if err != nil {
 		return err
 	}
-	replies := service.NewReplies(q, dc, rabbit, outbox.Wake, log)
+	replies := service.NewReplies(q, pool, outboxQueue, dc, rabbit, outbox.Wake, log)
 	channels := service.NewChannel(q, adapters, dc, box, cfg.PublicDomain)
-	e := newServer(cfg, log, pool, channels, service.NewWebhook(q, adapters, inbox.Wake, log))
+	e := newServer(cfg, log, pool, channels, service.NewWebhook(q, pool, inboxQueue, adapters, inbox.Wake, log))
 
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
@@ -89,7 +92,7 @@ func run() error {
 		return replies.Run(ctx)
 	})
 	g.Go(func() error {
-		return service.Clean(ctx, q, log)
+		return queue.Clean(ctx, q, log)
 	})
 	g.Go(func() error {
 		return channels.Sweep(ctx, log)

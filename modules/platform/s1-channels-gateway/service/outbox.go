@@ -18,6 +18,7 @@ import (
 	"system1/platform/internal/logx"
 	"system1/platform/internal/mq"
 	"system1/platform/s1-channels-gateway/messenger"
+	"system1/platform/s1-channels-gateway/queue"
 	"system1/platform/s1-channels-gateway/secret"
 	"system1/platform/s1-channels-gateway/store/sqlc"
 	"system1/platform/s1-channels-gateway/worker"
@@ -36,7 +37,7 @@ func NewOutbox(q sqlc.Querier, adapters messenger.Adapters, dialogs Dialogs, fil
 	return &Outbox{q: q, adapters: adapters, dialogs: dialogs, files: files, box: box, log: log}
 }
 
-func (s *Outbox) Execute(ctx context.Context, job OutboxJob) error {
+func (s *Outbox) Execute(ctx context.Context, job queue.OutboxJob) error {
 	return stopPermanent(s.handle(ctx, job.Row, job.Owner))
 }
 

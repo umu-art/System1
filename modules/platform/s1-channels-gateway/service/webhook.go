@@ -14,6 +14,7 @@ import (
 	"system1/platform/internal/apperr"
 	"system1/platform/internal/logx"
 	"system1/platform/s1-channels-gateway/messenger"
+	"system1/platform/s1-channels-gateway/queue"
 	"system1/platform/s1-channels-gateway/store/sqlc"
 )
 
@@ -21,13 +22,15 @@ const webhookPath = "/api/channels-gateway/webhook"
 
 type Webhook struct {
 	q        sqlc.Querier
+	db       sqlc.DBTX
+	inbox    *queue.Inbox
 	adapters messenger.Adapters
 	wake     func()
 	log      *slog.Logger
 }
 
-func NewWebhook(q sqlc.Querier, adapters messenger.Adapters, wake func(), log *slog.Logger) *Webhook {
-	return &Webhook{q: q, adapters: adapters, wake: wake, log: log}
+func NewWebhook(q sqlc.Querier, db sqlc.DBTX, inbox *queue.Inbox, adapters messenger.Adapters, wake func(), log *slog.Logger) *Webhook {
+	return &Webhook{q: q, db: db, inbox: inbox, adapters: adapters, wake: wake, log: log}
 }
 
 func (s *Webhook) Receive(ctx context.Context, channelID uuid.UUID, header http.Header, body []byte) error {
@@ -53,16 +56,16 @@ func (s *Webhook) Receive(ctx context.Context, channelID uuid.UUID, header http.
 		s.log.DebugContext(ctx, logx.EventInboundIgnored)
 		return nil
 	}
-	n, err := s.q.CreateInbox(ctx, sqlc.CreateInboxParams{
+	stored, err := s.inbox.Insert(ctx, s.db, queue.InboxItem{
 		ChannelID:      channelID,
 		ExternalChatID: in.ExternalChatID,
 		DedupKey:       in.DedupKey,
 		Payload:        body,
 	})
 	if err != nil {
-		return fmt.Errorf("create inbox: %w", err)
+		return err
 	}
-	if n > 0 {
+	if stored {
 		s.log.DebugContext(ctx, logx.EventInboundReceived)
 		s.wake()
 	}

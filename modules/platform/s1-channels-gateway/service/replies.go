@@ -14,6 +14,7 @@ import (
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/logx"
 	"system1/platform/internal/mq"
+	"system1/platform/s1-channels-gateway/queue"
 	"system1/platform/s1-channels-gateway/store/sqlc"
 )
 
@@ -29,14 +30,16 @@ type Consumer interface {
 
 type Replies struct {
 	q        sqlc.Querier
+	db       sqlc.DBTX
+	outbox   *queue.Outbox
 	dialogs  Dialogs
 	consumer Consumer
 	wake     func()
 	log      *slog.Logger
 }
 
-func NewReplies(q sqlc.Querier, dialogs Dialogs, consumer Consumer, wake func(), log *slog.Logger) *Replies {
-	return &Replies{q: q, dialogs: dialogs, consumer: consumer, wake: wake, log: log}
+func NewReplies(q sqlc.Querier, db sqlc.DBTX, outbox *queue.Outbox, dialogs Dialogs, consumer Consumer, wake func(), log *slog.Logger) *Replies {
+	return &Replies{q: q, db: db, outbox: outbox, dialogs: dialogs, consumer: consumer, wake: wake, log: log}
 }
 
 func (s *Replies) Run(ctx context.Context) error {
@@ -99,16 +102,12 @@ func (s *Replies) store(ctx context.Context, body []byte) (bool, error) {
 		s.log.WarnContext(ctx, "reply not sent: dialog has no chat")
 		return false, reportDelivery(ctx, s.dialogs, s.log, failed(messageID))
 	}
-	n, err := s.q.CreateOutbox(ctx, sqlc.CreateOutboxParams{
+	return s.outbox.Insert(ctx, s.db, queue.OutboxItem{
 		MessageID:      messageID,
 		ChannelID:      chat.ChannelID,
 		ExternalChatID: chat.ExternalChatID,
 		Payload:        body,
 	})
-	if err != nil {
-		return false, fmt.Errorf("create outbox: %w", err)
-	}
-	return n > 0, nil
 }
 
 func (s *Replies) chat(ctx context.Context, dialogID string) (sqlc.GetDialogChatRow, bool, error) {

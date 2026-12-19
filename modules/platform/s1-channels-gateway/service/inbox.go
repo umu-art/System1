@@ -17,6 +17,7 @@ import (
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/logx"
 	"system1/platform/s1-channels-gateway/messenger"
+	"system1/platform/s1-channels-gateway/queue"
 	"system1/platform/s1-channels-gateway/secret"
 	"system1/platform/s1-channels-gateway/store/sqlc"
 )
@@ -45,7 +46,7 @@ type inboxChat struct {
 	token     string
 }
 
-func (s *Inbox) Execute(ctx context.Context, job InboxJob) error {
+func (s *Inbox) Execute(ctx context.Context, job queue.InboxJob) error {
 	return stopPermanent(s.handle(ctx, job.Row))
 }
 
