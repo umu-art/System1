@@ -22,6 +22,7 @@ type Adapter interface {
 	GetBot(ctx context.Context, token string) (Bot, error)
 	SetWebhook(ctx context.Context, token, url, secret string) error
 	DeleteWebhook(ctx context.Context, token, url string) error
+	FetchUpdates(ctx context.Context, token, cursor string, wait time.Duration) (Updates, error)
 }
 
 type Inspection struct {

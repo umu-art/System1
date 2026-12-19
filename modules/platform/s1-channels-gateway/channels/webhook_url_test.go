@@ -1,4 +1,4 @@
-package service
+package channels
 
 import (
 	"net/http"
@@ -23,5 +23,5 @@ func TestWebhookPathMatchesContract(t *testing.T) {
 		routes = append(routes, r.Method+" "+r.Path)
 	}
 
-	require.Contains(t, routes, http.MethodPost+" "+webhookPath)
+	require.Contains(t, routes, http.MethodPost+" "+WebhookPath)
 }

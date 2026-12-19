@@ -22,15 +22,19 @@ const APIURL = "https://api.telegram.org"
 const (
 	timeout       = 10 * time.Second
 	uploadTimeout = 4 * time.Minute
+	pollMargin    = 10 * time.Second
 	retryWait     = time.Second
 )
 
 const secretHeader = "X-Telegram-Bot-Api-Secret-Token"
 
+var allowedUpdates = []string{"message", "callback_query"}
+
 type Adapter struct {
 	baseURL   string
 	http      *http.Client
 	upload    *http.Client
+	poll      *http.Client
 	retryWait time.Duration
 }
 
@@ -39,6 +43,7 @@ func New(baseURL string, log *slog.Logger) *Adapter {
 		baseURL:   strings.TrimRight(baseURL, "/"),
 		http:      httpx.NewExternalClient("telegram", timeout, log),
 		upload:    httpx.NewExternalClient("telegram", uploadTimeout, log),
+		poll:      httpx.NewExternalClient("telegram", 0, log),
 		retryWait: retryWait,
 	}
 }
@@ -62,7 +67,7 @@ func (a *Adapter) SetWebhook(ctx context.Context, token, webhookURL, secret stri
 	params := map[string]any{
 		"url":             webhookURL,
 		"secret_token":    secret,
-		"allowed_updates": []string{"message", "callback_query"},
+		"allowed_updates": allowedUpdates,
 	}
 	return a.call(ctx, token, "setWebhook", params, nil)
 }

@@ -15,6 +15,7 @@ import (
 	gatewayapi "s1_channels_gateway_api/models"
 	"system1/platform/internal/apperr"
 	"system1/platform/internal/pg"
+	"system1/platform/s1-channels-gateway/channels"
 	"system1/platform/s1-channels-gateway/messenger"
 	"system1/platform/s1-channels-gateway/secret"
 	"system1/platform/s1-channels-gateway/store/sqlc"
@@ -24,8 +25,6 @@ const (
 	removeBatch = 1000
 	secretBytes = 32
 )
-
-const webhookPath = "/api/channels-gateway/webhook"
 
 type ChannelConfig struct {
 	PublicDomain string
@@ -241,7 +240,7 @@ func (s *Channel) setWebhook(ctx context.Context, adapter messenger.Adapter, pla
 }
 
 func (s *Channel) webhookURL(id uuid.UUID) string {
-	return "https://" + s.cfg.PublicDomain + webhookPath + "?channelId=" + id.String()
+	return channels.WebhookURL(s.cfg.PublicDomain, id)
 }
 
 func newSecret() (string, error) {

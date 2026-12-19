@@ -75,12 +75,20 @@ func run() error {
 		return err
 	}
 	consumer := ingress.NewConsumer(pool, outboxQueue, rabbit, outbox.Wake, log)
+	modes := messenger.ReceiveModes{
+		string(gatewayapi.CHANNELPLATFORM_TELEGRAM): cfg.TelegramReceiveMode,
+		string(gatewayapi.CHANNELPLATFORM_MAX):      cfg.MaxReceiveMode,
+	}
+	poller, err := ingress.NewPoller(pool, inboxQueue, opener, inbox.Wake, log, ingress.PollerConfig{
+		Platforms:    modes.Platforms(messenger.ReceivePolling),
+		PublicDomain: cfg.PublicDomain,
+	})
+	if err != nil {
+		return err
+	}
 	channelService, err := service.NewChannel(q, adapters, dc, box, service.ChannelConfig{
 		PublicDomain: cfg.PublicDomain,
-		ReceiveModes: messenger.ReceiveModes{
-			string(gatewayapi.CHANNELPLATFORM_TELEGRAM): cfg.TelegramReceiveMode,
-			string(gatewayapi.CHANNELPLATFORM_MAX):      cfg.MaxReceiveMode,
-		},
+		ReceiveModes: modes,
 	})
 	if err != nil {
 		return err
@@ -102,6 +110,9 @@ func run() error {
 	})
 	g.Go(func() error {
 		return consumer.Run(ctx)
+	})
+	g.Go(func() error {
+		return poller.Run(ctx)
 	})
 	g.Go(func() error {
 		return queue.Clean(ctx, q, log)
