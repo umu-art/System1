@@ -17,6 +17,8 @@ const (
 	updateMessageCallback = "message_callback"
 )
 
+var updateTypes = []string{updateMessageCreated, updateBotStarted, updateMessageCallback}
+
 const chatDialog = "dialog"
 
 type update struct {
