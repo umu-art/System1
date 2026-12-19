@@ -24,5 +24,5 @@ type Queue[T any] interface {
 }
 
 type Executor[T any] interface {
-	Execute(ctx context.Context, job Job[T]) error
+	Execute(ctx context.Context, job Job[T]) (Result, error)
 }

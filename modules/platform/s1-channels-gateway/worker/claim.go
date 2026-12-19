@@ -22,8 +22,9 @@ func (w *worker[T]) run(ctx context.Context) {
 			w.idle(ctx)
 			continue
 		}
-		ctx := logx.With(ctx, slog.Int64(w.pool.cfg.Name+".id", job.ID))
-		w.finish(ctx, job, w.execute(ctx, job))
+		ctx := logx.With(ctx, slog.Int64(w.pool.cfg.Name+".id", job.ID), slog.Int(w.pool.cfg.Name+".attempt", job.Attempts+1))
+		result, err := w.execute(ctx, job)
+		w.finish(ctx, job, result, err)
 	}
 }
 

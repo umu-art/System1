@@ -20,6 +20,7 @@ import (
 	"system1/platform/s1-channels-gateway/queue"
 	"system1/platform/s1-channels-gateway/secret"
 	"system1/platform/s1-channels-gateway/store/sqlc"
+	"system1/platform/s1-channels-gateway/worker"
 )
 
 const maxLanguageLen = 10
@@ -46,8 +47,9 @@ type inboxChat struct {
 	token     string
 }
 
-func (s *Inbox) Execute(ctx context.Context, job queue.InboxJob) error {
-	return stopPermanent(s.handle(ctx, job.Row))
+func (s *Inbox) Execute(ctx context.Context, job queue.InboxJob) (worker.Result, error) {
+	err := s.handle(ctx, job.Row)
+	return decideInbox(job.Attempts, err), err
 }
 
 func (s *Inbox) handle(ctx context.Context, row sqlc.ClaimInboxRow) error {

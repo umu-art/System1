@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -24,6 +25,8 @@ import (
 	"system1/platform/s1-channels-gateway/worker"
 )
 
+const settleTimeout = 10 * time.Second
+
 type Outbox struct {
 	q        sqlc.Querier
 	adapters messenger.Adapters
@@ -37,47 +40,46 @@ func NewOutbox(q sqlc.Querier, adapters messenger.Adapters, dialogs Dialogs, fil
 	return &Outbox{q: q, adapters: adapters, dialogs: dialogs, files: files, box: box, log: log}
 }
 
-func (s *Outbox) Execute(ctx context.Context, job queue.OutboxJob) error {
-	return stopPermanent(s.handle(ctx, job.Row, job.Owner))
-}
-
-func (s *Outbox) handle(ctx context.Context, row sqlc.ClaimOutboxRow, owner uuid.UUID) error {
+func (s *Outbox) Execute(ctx context.Context, job queue.OutboxJob) (worker.Result, error) {
+	row := job.Row
 	ctx = httpx.WithRequestID(ctx, uuid.NewString())
 	ctx = logx.With(ctx, slog.String("messaging.message.id", row.MessageID.String()))
-	if row.SentExternalID != nil {
-		return reportDelivery(ctx, s.dialogs, s.log, sent(row.MessageID, *row.SentExternalID))
-	}
-	if row.SendFailed {
-		return reportDelivery(ctx, s.dialogs, s.log, failed(row.MessageID))
-	}
-	if row.Attempts >= sendAttempts {
+	switch {
+	case row.SentExternalID != nil:
+		err := reportDelivery(ctx, s.dialogs, s.log, sent(row.MessageID, *row.SentExternalID))
+		return decideOutbox(job.Attempts, err), err
+	case row.SendFailed:
+		err := reportDelivery(ctx, s.dialogs, s.log, failed(row.MessageID))
+		return decideOutbox(job.Attempts, err), err
+	case job.Attempts >= outboxAttempts:
 		s.log.WarnContext(ctx, "reply not sent: attempts used up")
-		return s.giveUp(ctx, row, owner)
+		return s.giveUp(ctx, row, job.Owner)
 	}
 	externalID, err := s.send(ctx, row)
-	if err != nil {
-		if ctx.Err() != nil && externalID == "" && !errors.Is(err, messenger.ErrMaybeSent) {
-			return err
-		}
-		if delay, ok := sendDelay(row, err); ok && externalID == "" {
-			return worker.RetryAfter(err, delay)
-		}
-		s.log.WarnContext(ctx, "reply not sent", slog.String("exception.message", err.Error()))
-		return s.giveUp(ctx, row, owner)
+	switch {
+	case err == nil:
+		s.log.DebugContext(ctx, logx.EventReplySent)
+		return s.settle(ctx, sent(row.MessageID, externalID), func(ctx context.Context) (int64, error) {
+			return s.q.SetOutboxSentExternalID(ctx, sqlc.SetOutboxSentExternalIDParams{ID: row.ID, LockedBy: job.Owner, SentExternalID: &externalID})
+		})
+	case sendInterrupted(ctx, externalID, err), resendable(job.Attempts, externalID, err):
+		return decideOutbox(job.Attempts, err), err
 	}
-	s.log.DebugContext(ctx, logx.EventReplySent)
-	return s.settle(ctx, sent(row.MessageID, externalID), func(ctx context.Context) (int64, error) {
-		return s.q.SetOutboxSentExternalID(ctx, sqlc.SetOutboxSentExternalIDParams{ID: row.ID, LockedBy: owner, SentExternalID: &externalID})
-	})
+	s.log.WarnContext(ctx, "reply not sent", slog.String("exception.message", err.Error()))
+	return s.giveUp(ctx, row, job.Owner)
 }
 
-func (s *Outbox) giveUp(ctx context.Context, row sqlc.ClaimOutboxRow, owner uuid.UUID) error {
+func sendInterrupted(ctx context.Context, externalID string, err error) bool {
+	return errors.Is(ctx.Err(), context.Canceled) && externalID == "" && !errors.Is(err, messenger.ErrMaybeSent)
+}
+
+func (s *Outbox) giveUp(ctx context.Context, row sqlc.ClaimOutboxRow, owner uuid.UUID) (worker.Result, error) {
 	return s.settle(ctx, failed(row.MessageID), func(ctx context.Context) (int64, error) {
 		return s.q.SetOutboxSendFailed(ctx, sqlc.SetOutboxSendFailedParams{ID: row.ID, LockedBy: owner})
 	})
 }
 
-func (s *Outbox) settle(ctx context.Context, req dialogsapi.MessageDeliveryRequest, save func(context.Context) (int64, error)) error {
+func (s *Outbox) settle(ctx context.Context, req dialogsapi.MessageDeliveryRequest, save func(context.Context) (int64, error)) (worker.Result, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
 	defer cancel()
 	n, saveErr := save(ctx)
@@ -86,15 +88,14 @@ func (s *Outbox) settle(ctx context.Context, req dialogsapi.MessageDeliveryReque
 		s.log.WarnContext(ctx, "delivery result not saved", slog.String("exception.message", saveErr.Error()))
 	case n == 0:
 		s.log.WarnContext(ctx, "delivery result not saved: lease lost")
-		return nil
+		return worker.Done(), nil
 	}
-	if err := reportDelivery(ctx, s.dialogs, s.log, req); err != nil {
-		if saveErr != nil {
-			return worker.Stop(err)
-		}
-		return worker.RetryAfter(err, reportRetryDelay)
+	err := reportDelivery(ctx, s.dialogs, s.log, req)
+	if err != nil && saveErr != nil {
+		err = fmt.Errorf("%w: %w", errResultNotSaved, err)
 	}
-	return nil
+	// saving the delivery result resets the attempts
+	return decideOutbox(0, err), err
 }
 
 func (s *Outbox) send(ctx context.Context, row sqlc.ClaimOutboxRow) (string, error) {

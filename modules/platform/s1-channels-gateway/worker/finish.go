@@ -2,46 +2,38 @@ package worker
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"time"
 )
 
 const finishTimeout = 5 * time.Second
 
-func (w *worker[T]) finish(ctx context.Context, job Job[T], err error) {
-	if errors.Is(err, errLeaseLost) {
-		return
-	}
+func (w *worker[T]) finish(ctx context.Context, job Job[T], result Result, err error) {
 	finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
 	defer cancel()
 	queue := w.pool.queue
+	log := w.pool.log
+	attrs := outcomeAttrs(err)
 
-	var stop *StopError
-	var after *RetryAfterError
 	switch {
-	case err == nil:
+	case result.outcome == leaseLost:
+		log.WarnContext(ctx, "job lease lost", attrs...)
+	case result.outcome == done:
+		log.DebugContext(ctx, "job done", attrs...)
 		w.settled(ctx, queue.Complete(finishCtx, job))
 	case ctx.Err() != nil:
+		log.DebugContext(ctx, "job released", attrs...)
 		w.settled(ctx, queue.Release(finishCtx, job))
-	case errors.As(err, &stop):
-		w.pool.log.ErrorContext(ctx, "handle failed", slog.String("exception.message", err.Error()))
-		w.settled(ctx, queue.Fail(finishCtx, job))
-	case errors.As(err, &after):
-		w.retry(ctx, finishCtx, job, err, after.Delay)
+	case result.outcome == retry:
+		log.WarnContext(ctx, "job failed, will retry", append(attrs, slog.Duration("retry.delay", result.delay))...)
+		w.retry(ctx, finishCtx, job, result.delay)
 	default:
-		delay, ok := w.pool.cfg.Backoff.Next(job.Attempts)
-		if !ok {
-			w.pool.log.ErrorContext(ctx, "handle failed after retries", slog.Int("attempts", job.Attempts+1), slog.String("exception.message", err.Error()))
-			w.settled(ctx, queue.Fail(finishCtx, job))
-			return
-		}
-		w.retry(ctx, finishCtx, job, err, delay)
+		log.ErrorContext(ctx, "job failed", attrs...)
+		w.settled(ctx, queue.Fail(finishCtx, job))
 	}
 }
 
-func (w *worker[T]) retry(ctx, finishCtx context.Context, job Job[T], err error, delay time.Duration) {
-	w.pool.log.WarnContext(ctx, "handle failed, will retry", slog.Int("attempts", job.Attempts+1), slog.String("exception.message", err.Error()))
+func (w *worker[T]) retry(ctx, finishCtx context.Context, job Job[T], delay time.Duration) {
 	if err := w.pool.queue.Retry(finishCtx, job, delay); err != nil {
 		w.settled(ctx, err)
 		return
@@ -53,4 +45,11 @@ func (w *worker[T]) settled(ctx context.Context, err error) {
 	if err != nil {
 		w.pool.log.WarnContext(ctx, "finish failed", slog.String("exception.message", err.Error()))
 	}
+}
+
+func outcomeAttrs(err error) []any {
+	if err == nil {
+		return nil
+	}
+	return []any{slog.String("exception.message", err.Error())}
 }
