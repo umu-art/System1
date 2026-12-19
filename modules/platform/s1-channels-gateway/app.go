@@ -18,6 +18,7 @@ import (
 	"system1/platform/internal/pg"
 	"system1/platform/s1-channels-gateway/dialogs"
 	"system1/platform/s1-channels-gateway/files"
+	"system1/platform/s1-channels-gateway/ingress"
 	"system1/platform/s1-channels-gateway/messenger"
 	"system1/platform/s1-channels-gateway/messenger/max"
 	"system1/platform/s1-channels-gateway/messenger/telegram"
@@ -71,9 +72,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	replies := service.NewReplies(q, pool, outboxQueue, dc, rabbit, outbox.Wake, log)
+	consumer := ingress.NewConsumer(pool, outboxQueue, dc, rabbit, outbox.Wake, log)
 	channels := service.NewChannel(q, adapters, dc, box, cfg.PublicDomain)
-	e := newServer(cfg, log, pool, channels, service.NewWebhook(q, pool, inboxQueue, adapters, inbox.Wake, log))
+	e := newServer(cfg, log, pool, channels, ingress.NewWebhook(pool, inboxQueue, adapters, inbox.Wake, log))
 
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
@@ -89,7 +90,7 @@ func run() error {
 		return outbox.Run(ctx)
 	})
 	g.Go(func() error {
-		return replies.Run(ctx)
+		return consumer.Run(ctx)
 	})
 	g.Go(func() error {
 		return queue.Clean(ctx, q, log)

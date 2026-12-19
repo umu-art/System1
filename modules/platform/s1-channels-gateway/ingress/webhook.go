@@ -1,4 +1,4 @@
-package service
+package ingress
 
 import (
 	"context"
@@ -18,10 +18,8 @@ import (
 	"system1/platform/s1-channels-gateway/store/sqlc"
 )
 
-const webhookPath = "/api/channels-gateway/webhook"
-
 type Webhook struct {
-	q        sqlc.Querier
+	q        *sqlc.Queries
 	db       sqlc.DBTX
 	inbox    *queue.Inbox
 	adapters messenger.Adapters
@@ -29,8 +27,8 @@ type Webhook struct {
 	log      *slog.Logger
 }
 
-func NewWebhook(q sqlc.Querier, db sqlc.DBTX, inbox *queue.Inbox, adapters messenger.Adapters, wake func(), log *slog.Logger) *Webhook {
-	return &Webhook{q: q, db: db, inbox: inbox, adapters: adapters, wake: wake, log: log}
+func NewWebhook(db sqlc.DBTX, inbox *queue.Inbox, adapters messenger.Adapters, wake func(), log *slog.Logger) *Webhook {
+	return &Webhook{q: sqlc.New(db), db: db, inbox: inbox, adapters: adapters, wake: wake, log: log}
 }
 
 func (s *Webhook) Receive(ctx context.Context, channelID uuid.UUID, header http.Header, body []byte) error {

@@ -8,14 +8,14 @@ import (
 	"github.com/labstack/echo/v4"
 
 	"system1/platform/internal/httpx"
-	"system1/platform/s1-channels-gateway/service"
+	"system1/platform/s1-channels-gateway/ingress"
 )
 
 type Webhook struct {
-	svc *service.Webhook
+	svc *ingress.Webhook
 }
 
-func NewWebhook(svc *service.Webhook) *Webhook {
+func NewWebhook(svc *ingress.Webhook) *Webhook {
 	return &Webhook{svc: svc}
 }
 

@@ -25,6 +25,8 @@ const (
 	secretBytes = 32
 )
 
+const webhookPath = "/api/channels-gateway/webhook"
+
 type Channel struct {
 	q            sqlc.Querier
 	adapters     messenger.Adapters
