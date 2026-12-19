@@ -121,6 +121,12 @@ func run() error {
 		return channelService.Sweep(ctx, log)
 	})
 	g.Go(func() error {
+		_ = channelService.RegisterWebhooks(ctx, log)
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(webhookReregisterDelay):
+		}
 		return channelService.RegisterWebhooks(ctx, log)
 	})
 	log.Info("service started", "server.port", cfg.Port)
@@ -133,6 +139,8 @@ func run() error {
 }
 
 const leaseDuration = 30 * time.Second
+
+const webhookReregisterDelay = 5 * time.Minute
 
 func poolConfig(name string, workers int) worker.Config {
 	return worker.Config{
