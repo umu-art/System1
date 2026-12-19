@@ -32,7 +32,7 @@ func (w *worker[T]) execute(ctx context.Context, job Job[T]) (Result, error) {
 	for {
 		select {
 		case e := <-done:
-			if errors.Is(context.Cause(execCtx), ErrLeaseLost) {
+			if errors.Is(context.Cause(execCtx), ErrLeaseLost) || errors.Is(e.err, ErrLeaseLost) {
 				return Result{outcome: leaseLost}, ErrLeaseLost
 			}
 			return e.result, e.err

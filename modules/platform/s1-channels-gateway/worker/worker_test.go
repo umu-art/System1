@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"testing"
@@ -225,6 +226,21 @@ func TestLeaseLostCancelsExecution(t *testing.T) {
 		claims, _ := s.counts()
 		return claims >= 2
 	}, waitFor, tick)
+	_, ok := s.result(1)
+	require.False(t, ok)
+}
+
+func TestExecutorLeaseLostSkipsFinish(t *testing.T) {
+	s := newStore(worker.Job[string]{ID: 1})
+	var logs logBuffer
+	startLogged(t, s, func(context.Context, worker.Job[string]) (worker.Result, error) {
+		return worker.Failed(), fmt.Errorf("mark sent: %w", worker.ErrLeaseLost)
+	}, config(), logs.logger())
+
+	require.Eventually(t, func() bool { return len(logs.lines(t)) == 1 }, waitFor, tick)
+	line := logs.lines(t)[0]
+	require.Equal(t, "WARN", line["level"])
+	require.Equal(t, "job lease lost", line["msg"])
 	_, ok := s.result(1)
 	require.False(t, ok)
 }
