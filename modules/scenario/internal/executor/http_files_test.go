@@ -3,6 +3,7 @@ package executor
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -63,7 +64,7 @@ func TestQueuedResponseFiles(t *testing.T) {
 	exec("INSERT INTO owners.services(id,owner_id,name) VALUES ($1,$2,'Files')", service, owner)
 	for _, mode := range []string{"http", "poll_http", "interrupted"} {
 		t.Run(mode, func(t *testing.T) {
-			ids := []string{uuid.NewString(), uuid.NewString(), uuid.NewString()}
+			ids := []string{uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()}
 			var generations, gets atomic.Int32
 			last := make(chan struct{})
 			provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -73,7 +74,7 @@ func TestQueuedResponseFiles(t *testing.T) {
 						t.Error("missing provider credential")
 					}
 					base := "https://8.8.8.8"
-					fmt.Fprintf(w, `{"ready":%t,"text":"caption","images":[{"url":%q},{"url":%q}],"pdf":%q}`, mode != "poll_http" || n > 1, base+"/first", base+"/second?sig=a%2Bb", base+"/report")
+					fmt.Fprintf(w, `{"ready":%t,"text":"caption","images":[{"url":%q},{"url":%q}],"pdf":%q,"audioContent":"SUQz/w=="}`, mode != "poll_http" || n > 1, base+"/first", base+"/second?sig=a%2Bb", base+"/report")
 					return
 				}
 				t.Error("workflow fetched a response URL instead of delegating import")
@@ -82,6 +83,17 @@ func TestQueuedResponseFiles(t *testing.T) {
 			setHTTPTestClient(t, provider.Client())
 			files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				gets.Add(1)
+				if req.URL.Path == "/api/files/file/upload" {
+					q := req.URL.Query()
+					data, err := io.ReadAll(req.Body)
+					if err != nil || string(data) != "ID3\xff" || req.Method != "POST" || req.Header.Get("Authorization") != "" || req.Header.Get("Content-Type") != "application/octet-stream" ||
+						q.Get("serviceId") != service || q.Get("dialogId") != dialog || q.Get("kind") != "audio" || q.Get("mimeType") != "audio/mpeg" || q.Get("name") != "speech.mp3" {
+						t.Error("unexpected audio upload")
+					}
+					w.WriteHeader(201)
+					_ = json.NewEncoder(w).Encode(filesapi.FileDto{Id: ids[3], Kind: "audio", ServiceId: service, DialogId: dialog, Size: 4})
+					return
+				}
 				var job filesapi.ImportFileRequest
 				if err := json.NewDecoder(req.Body).Decode(&job); err != nil || req.URL.Path != "/api/files/file/import" || req.Method != "POST" || job.ServiceId != service || job.DialogId != dialog || len(job.Source.Headers) != 0 || req.Header.Get("Authorization") != "" {
 					t.Error("unexpected file import")
@@ -122,7 +134,7 @@ func TestQueuedResponseFiles(t *testing.T) {
 			}))
 			defer files.Close()
 			t.Setenv("FILES_URL", files.URL)
-			request := fmt.Sprintf(`"url":%q,"headers":{"Authorization":"private"},"response":{"type":"json","files":[{"source":"response.body.images.map(f, f.url)","kind":"photo"},{"source":"response.body.pdf"}]}`, provider.URL+"/job")
+			request := fmt.Sprintf(`"url":%q,"headers":{"Authorization":"private"},"response":{"type":"json","files":[{"source":"response.body.images.map(f, f.url)","kind":"photo"},{"source":"response.body.pdf"},{"source":"response.body.audioContent","encoding":"base64","kind":"audio","mimeType":"audio/mpeg","name":"speech.mp3"}]}`, provider.URL+"/job")
 			const on = `"on":{"success":"reply","error":"failed"}`
 			meta := `{"method":"POST",` + request + "," + on + "}"
 			kind := "http"
@@ -185,7 +197,7 @@ func TestQueuedResponseFiles(t *testing.T) {
 				if gets.Load() != 0 || msg.Text != "error" {
 					t.Fatalf("replayed interrupted download: %+v", msg)
 				}
-			} else if gets.Load() != 3 || msg.Text != "caption" || !slices.Equal(msg.FileIDs, ids) {
+			} else if gets.Load() != 4 || msg.Text != "caption" || !slices.Equal(msg.FileIDs, ids) {
 				t.Fatalf("unexpected reply %+v: %v", msg, saved.Data.Results)
 			}
 		})
@@ -246,5 +258,30 @@ func TestHTTPFileSources(t *testing.T) {
 		if hasIDs != (next == "done") {
 			t.Fatalf("incorrect attachment list: %v", result)
 		}
+	}
+}
+
+func TestBase64FileSources(t *testing.T) {
+	var calls atomic.Int32
+	files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer files.Close()
+	t.Setenv("FILES_URL", files.URL)
+	r := newRun("run", "", "job", graph{"job": {Type: "http", Metadata: json.RawMessage(`{"response":{"type":"json","files":[{"source":"response.body","encoding":"base64","mimeType":"audio/mpeg","kind":"audio"}]},"on":{"error":"failed"}}`)}})
+	r.ServiceID = uuid.NewString()
+	r.Recipient.DialogID = uuid.NewString()
+	for _, body := range []any{"", nil, "data:audio/mpeg;base64,QQ==", "private!", []any{"QQ==", "private!"}, strings.Repeat("A", maxHTTPBody+1)} {
+		result := map[string]any{"body": body}
+		r.Data.Results["job"] = result
+		next, port, err := r.executeHTTPFiles(t.Context(), "job", "", false)
+		if err != nil || next != "failed" || port != "error" || calls.Load() != 0 || result["fileIds"] != nil || strings.Contains(fmt.Sprint(result["error"]), "private") {
+			t.Fatalf("unexpected result: %v %v %v %v", next, port, err, result["error"])
+		}
+	}
+	job, err := r.base64FileJob(httpFileSource{Kind: "audio", MimeType: "audio/mpeg"}, "SUQz/w")
+	if err != nil || string(job.data) != "ID3\xff" {
+		t.Fatalf("unpadded Base64: %v", err)
 	}
 }
