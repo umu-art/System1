@@ -1,3 +1,4 @@
+import { globalAgent as httpsAgent } from 'node:https'
 import { fileURLToPath, URL } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
@@ -55,6 +56,11 @@ export default defineConfig({
         target: apiTarget,
         changeOrigin: true,
         secure: true,
+        // Vite otherwise uses agent: false, bypassing Node's environment proxy.
+        agent:
+          process.env.NODE_USE_ENV_PROXY === '1' && apiTarget.startsWith('https:')
+            ? httpsAgent
+            : undefined,
       },
     },
   },
