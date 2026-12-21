@@ -39,9 +39,11 @@ func scanPayment(row pgx.Row) (payment, error) {
 var positiveRub = regexp.MustCompile(`^(0|[1-9][0-9]{0,9})\.[0-9]{2}$`)
 
 func (s *Server) CreateSalesPayment(c echo.Context) error {
+	op := requestLog(c, "payment.create")
 	if err := s.requireEngine(c); err != nil {
 		return err
 	}
+	op.phase = "validate_request"
 	key, err := workflowhttp.UUID(c.Request().Header.Get("Idempotency-Key"), "Idempotency-Key")
 	if err != nil {
 		return err
@@ -64,10 +66,12 @@ func (s *Server) CreateSalesPayment(c echo.Context) error {
 		return echo.NewHTTPError(400, "Некорректная сумма, валюта или заказ")
 	}
 	ctx := c.Request().Context()
+	op.runID, op.serviceID, op.phase = in.RunId, in.ServiceId, "service_owner"
 	owner, err := s.serviceOwner(ctx, in.ServiceId, nil)
 	if err != nil {
 		return err
 	}
+	op.phase = "store_payment"
 	raw, err := json.Marshal(in)
 	if err != nil {
 		return err
@@ -84,7 +88,7 @@ func (s *Server) CreateSalesPayment(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(ctx, `INSERT INTO sales.payments(service_id,run_id,client_id,order_id,attempt_id,connection_id,request,provider_request)
+	insert, err := s.db.Exec(ctx, `INSERT INTO sales.payments(service_id,run_id,client_id,order_id,attempt_id,connection_id,request,provider_request)
         SELECT c.service_id,$2,NULLIF($3,'')::uuid,$4,$5,c.id,$6,$7::jsonb || jsonb_build_object('confirmation',jsonb_build_object('type','redirect','return_url',c.return_url))
         FROM sales.connections c
         WHERE c.service_id=$1 AND c.test=$8 AND c.active AND c.owner_id=$9
@@ -99,26 +103,36 @@ func (s *Server) CreateSalesPayment(c echo.Context) error {
         FROM sales.payments p JOIN sales.connections c ON c.id = p.connection_id
         WHERE p.service_id = $1 AND p.attempt_id = $2 AND c.owner_id = $4 AND c.test = $5`, in.ServiceId, key, raw, owner, s.test).Scan(&id, &same)
 	if errors.Is(err, pgx.ErrNoRows) {
+		op.phase = "no_active_shop"
 		return echo.NewHTTPError(409, "Подключите магазин ЮKassa для сервиса")
 	}
 	if err != nil {
 		return err
 	}
+	op.paymentID = id
 	if !same {
+		op.phase = "idempotency_conflict"
 		return echo.NewHTTPError(409, "Ключ уже использован с другими данными")
 	}
 	p, err := scanPayment(s.db.QueryRow(ctx, selectPayment+"WHERE p.id=$1", id))
 	if err != nil {
 		return err
 	}
+	op.payment(p)
 	if p.Status == "creating" {
-		if err = s.syncPayment(ctx, &p); err != nil {
+		op.phase = "sync_payment"
+		if err = s.syncPayment(ctx, &p, op); err != nil {
 			return echo.NewHTTPError(502, "Не удалось подтвердить создание платежа").SetInternal(err)
 		}
+		op.phase = "reload_payment"
 		p, err = scanPayment(s.db.QueryRow(ctx, selectPayment+"WHERE p.id=$1", id))
 		if err != nil {
 			return err
 		}
+	}
+	op.phase, op.outcome, op.status = "response", "created", string(p.Status)
+	if insert.RowsAffected() == 0 {
+		op.outcome = "reused"
 	}
 	return c.JSON(200, p.SalesPayment)
 }
@@ -131,7 +145,7 @@ func (s *Server) secret(p payment) (string, error) {
 	return string(b), nil
 }
 
-func (s *Server) syncPayment(ctx context.Context, p *payment) error {
+func (s *Server) syncPayment(ctx context.Context, p *payment, op *operationLog) error {
 	key, err := s.secret(*p)
 	if err != nil {
 		return err
@@ -141,9 +155,11 @@ func (s *Server) syncPayment(ctx context.Context, p *payment) error {
 		if time.Since(p.created) >= 23*time.Hour {
 			return reconcileReason("payment_requires_manual_reconciliation")
 		}
-		err = s.provider.call(ctx, p.connection.ShopID, key, "POST", "/payments", p.Id, p.body, &data)
+		op.upstreamOperation = "create_payment"
+		err = s.provider.call(ctx, op, p.connection.ShopID, key, "POST", "/payments", p.Id, p.body, &data)
 	} else {
-		err = s.provider.call(ctx, p.connection.ShopID, key, "GET", "/payments/"+url.PathEscape(p.providerID), "", nil, &data)
+		op.upstreamOperation = "get_payment"
+		err = s.provider.call(ctx, op, p.connection.ShopID, key, "GET", "/payments/"+url.PathEscape(p.providerID), "", nil, &data)
 	}
 	if err != nil {
 		return err
@@ -165,12 +181,21 @@ func (s *Server) syncPayment(ctx context.Context, p *payment) error {
 	default:
 		return reconcileReason("unexpected_payment_status")
 	}
-	_, err = s.db.Exec(ctx, `UPDATE sales.payments SET provider_id=$2,status=$3,attempts=0,payment_url=coalesce(nullif($4,''),payment_url),updated=now(),
+	var paused bool
+	err = s.db.QueryRow(ctx, `UPDATE sales.payments SET provider_id=$2,status=$3,attempts=0,payment_url=coalesce(nullif($4,''),payment_url),updated=now(),
         next_check=CASE
             WHEN $3 <> 'pending' THEN now()
             WHEN created + interval '7 days' > now() THEN now() + interval '30 seconds'
         END
-        WHERE id=$1 AND status IN ('creating','pending') AND (provider_id IS NULL OR provider_id=$2)`, p.Id, data.ID, data.Status, data.Confirmation.URL)
+        WHERE id=$1 AND status IN ('creating','pending') AND (provider_id IS NULL OR provider_id=$2)
+        RETURNING next_check IS NULL`, p.Id, data.ID, data.Status, data.Confirmation.URL).Scan(&paused)
+	if errors.Is(err, pgx.ErrNoRows) {
+		op.outcome = "unchanged"
+		return nil
+	}
+	if err == nil {
+		op.synced(string(p.Status), data.Status, paused)
+	}
 	return err
 }
 

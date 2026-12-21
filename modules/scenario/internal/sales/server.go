@@ -82,6 +82,7 @@ func New(db *pgxpool.Pool) (*Server, error) {
 
 func (s *Server) Routes() *echo.Echo {
 	e := workflowhttp.NewServer(s.db, "SELECT id FROM sales.payments LIMIT 0")
+	e.Use(s.logRequests)
 	handlers.RouteSalesAPI(e, s)
 	return e
 }
@@ -114,15 +115,18 @@ func (s *Server) GetSalesConnection(c echo.Context) error {
 }
 
 func (s *Server) ConnectSalesShop(c echo.Context) error {
+	op := requestLog(c, "shop.connect")
 	owner, err := s.owner(c)
 	if err != nil {
 		return err
 	}
 	ctx := c.Request().Context()
+	op.phase = "validate_request"
 	serviceID, err := workflowhttp.UUID(c.Param("serviceId"), "serviceId")
 	if err != nil {
 		return err
 	}
+	op.serviceID = serviceID
 	var settings models.SalesConnectionSettings
 	if err = workflowhttp.ReadJSON(c, &settings); err != nil {
 		return err
@@ -131,6 +135,7 @@ func (s *Server) ConnectSalesShop(c echo.Context) error {
 	if err != nil || u.Hostname() == "" || u.Scheme != "https" || u.User != nil || strings.TrimSpace(settings.ShopId) == "" || settings.SecretKey == "" {
 		return echo.NewHTTPError(400, "Требуются shopId, секретный ключ и HTTPS-адрес возврата")
 	}
+	op.phase = "service_owner"
 	if err = s.checkServiceOwner(c, serviceID, owner); err != nil {
 		return err
 	}
@@ -138,12 +143,15 @@ func (s *Server) ConnectSalesShop(c echo.Context) error {
 		Account string `json:"account_id"`
 		Test    *bool  `json:"test"`
 	}
-	if err = s.provider.call(ctx, settings.ShopId, settings.SecretKey, "GET", "/me", "", nil, &profile); err != nil {
-		return echo.NewHTTPError(422, "ЮKassa не подтвердила доступ к магазину")
+	op.phase, op.upstreamOperation = "verify_shop", "get_shop"
+	if err = s.provider.call(ctx, op, settings.ShopId, settings.SecretKey, "GET", "/me", "", nil, &profile); err != nil {
+		return echo.NewHTTPError(422, "ЮKassa не подтвердила доступ к магазину").SetInternal(err)
 	}
 	if profile.Account != settings.ShopId || profile.Test == nil || *profile.Test != s.test {
+		op.phase = "shop_or_mode_mismatch"
 		return echo.NewHTTPError(422, "Магазин или режим не совпадает")
 	}
+	op.phase = "store_connection"
 	cipherKey := s.box.Seal(nil, nil, []byte(settings.SecretKey), []byte(serviceID+"/"+settings.ShopId))
 	out := models.SalesConnection{ShopId: settings.ShopId, ReturnUrl: u.String(), Test: s.test}
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
@@ -163,6 +171,7 @@ func (s *Server) ConnectSalesShop(c echo.Context) error {
 	if err != nil {
 		return storeError(err)
 	}
+	op.connectionID, op.outcome = out.Id, "connected"
 	return c.JSON(200, out)
 }
 

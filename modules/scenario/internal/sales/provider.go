@@ -46,7 +46,9 @@ type shop struct {
 	Test                           bool
 }
 
-func (p provider) call(ctx context.Context, shopID, key, method, path, idem string, body []byte, out any) error {
+func (p provider) call(ctx context.Context, op *operationLog, shopID, key, method, path, idem string, body []byte, out any) error {
+	started := time.Now()
+	defer func() { op.upstreamDuration = time.Since(started) }()
 	req, err := http.NewRequestWithContext(ctx, method, p.base+path, bytes.NewReader(body))
 	if err != nil {
 		return &upstreamError{dependency: "yookassa", reason: "invalid_request"}
@@ -65,6 +67,7 @@ func (p provider) call(ctx context.Context, shopID, key, method, path, idem stri
 		return &upstreamError{dependency: "yookassa", reason: workflowhttp.TransportFailure(err)}
 	}
 	defer resp.Body.Close()
+	op.upstreamStatus = resp.StatusCode
 	if resp.StatusCode/100 != 2 {
 		return &upstreamError{dependency: "yookassa", reason: "http_status", status: resp.StatusCode}
 	}

@@ -38,6 +38,10 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 		t.Skip("requires migrated TEST_DATABASE_URL")
 	}
 	ctx := context.Background()
+	var logs, echoLogs bytes.Buffer
+	previousLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(previousLogger) })
 	db, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -186,7 +190,9 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 	}))
 	defer remote.Close()
 	s.provider.base = remote.URL
-	api := httptest.NewServer(s.Routes())
+	routes := s.Routes()
+	routes.Logger.SetOutput(&echoLogs)
+	api := httptest.NewServer(routes)
 	defer api.Close()
 	t.Setenv("SALES_URL", api.URL)
 	catalog, err := validator.LoadCatalog("../../../../api/src/workflow-blocks.schema.yaml")
@@ -263,6 +269,20 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 		t.Fatal(payments)
 	}
 	id := payments[0].Id
+	t.Cleanup(func() {
+		if t.Failed() {
+			return
+		}
+		if echoLogs.Len() != 0 {
+			t.Error("sales request errors were also logged by Echo")
+		}
+		for _, private := range []string{key, checkout, returnURL, "test-session", providerID, os.Getenv("SALES_API_TOKEN"), os.Getenv("ENGINE_PAYMENT_EVENT_TOKEN")} {
+			if strings.Contains(logs.String(), private) {
+				t.Fatal("sensitive value in sales log")
+			}
+		}
+		checkPaymentLogs(t, logs.Bytes(), id, runID, finalStatus)
+	})
 	serviceOwner.Store(uuid.NewString())
 	call("GET", path, nil, nil, 404, "Cookie", cookie)
 	call("GET", history, nil, nil, 404, "Cookie", cookie)
@@ -348,14 +368,21 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 		}
 		deliveryStatus.Store(http.StatusServiceUnavailable)
 		exec("UPDATE sales.payments SET attempts=0 WHERE id=$1", id)
-		var logs bytes.Buffer
-		previousLogger := slog.Default()
-		slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
-		t.Cleanup(func() { slog.SetDefault(previousLogger) })
+		// Two events in the same batch must both be diagnosable.
+		other := uuid.NewString()
+		exec(`INSERT INTO sales.payments(id,service_id,run_id,order_id,attempt_id,connection_id,request,provider_request,provider_id,status)
+			SELECT $2,service_id,run_id,order_id,gen_random_uuid(),connection_id,request,provider_request,gen_random_uuid()::text,status
+			FROM sales.payments WHERE id=$1`, id, other)
 		for attempt := 1; attempt <= 3; attempt++ {
 			exec("UPDATE sales.payments SET next_check=now() WHERE id=$1", id)
 			if err := worker.Reconcile(ctx); err != nil {
 				t.Fatalf("payment attempt %d failed the job: %v", attempt, err)
+			}
+			if attempt == 1 {
+				if !strings.Contains(logs.String(), `"payment_id":"`+other+`"`) {
+					t.Error("second deferred payment missing from reconciliation logs")
+				}
+				exec("DELETE FROM sales.payments WHERE id=$1", other)
 			}
 			var scheduled bool
 			if err := db.QueryRow(ctx, "SELECT attempts=$2 AND next_check>now() FROM sales.payments WHERE id=$1", id, attempt).Scan(&scheduled); err != nil || !scheduled {
@@ -366,13 +393,25 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 		if claimed, err := s.workPayment(ctx); claimed || err != nil {
 			t.Fatal("payment retry budget not enforced", claimed, err)
 		}
-		for _, field := range []string{"level=ERROR", "sales reconciliation stopped retrying operation", "failure.operation_id=" + id, "failure.attempt=3", "failure.http_status=503"} {
-			if !strings.Contains(logs.String(), field) {
-				t.Fatalf("missing %q in reconciliation logs: %s", field, logs.String())
-			}
-		}
-		slog.SetDefault(previousLogger)
 		exec("UPDATE sales.payments SET attempts=0 WHERE id=$1", id)
+
+		// The engine acknowledged the event but the DB connection was lost before marking delivery.
+		interruptedDB, err := pgxpool.New(ctx, dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer interruptedDB.Close()
+		ack := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			interruptedDB.Close()
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer ack.Close()
+		interrupted := *s
+		interrupted.db, interrupted.engineURL = interruptedDB, ack.URL
+		if claimed, err := interrupted.workPayment(ctx); !claimed || err == nil || !strings.Contains(err.Error(), "mark_payment_delivered") {
+			t.Fatalf("expected a failure after acknowledgement, got %v, %v", claimed, err)
+		}
+		exec("UPDATE sales.payments SET attempts=0,next_check=now() WHERE id=$1", id)
 	}
 	if err := s.Reconcile(ctx); err != nil {
 		t.Fatal(err)

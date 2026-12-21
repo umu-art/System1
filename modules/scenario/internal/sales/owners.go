@@ -11,6 +11,7 @@ import (
 	"github.com/labstack/echo/v4"
 
 	owners "s1_owners_api/models"
+	"system1/scenario/internal/workflowhttp"
 )
 
 func (s *Server) readOwners(ctx context.Context, path string, cookie *http.Cookie, dst any) error {
@@ -23,18 +24,21 @@ func (s *Server) readOwners(ctx context.Context, path string, cookie *http.Cooki
 	}
 	resp, err := s.http.Do(req)
 	if err != nil {
-		return echo.NewHTTPError(503, "Сервис владельцев недоступен")
+		return echo.NewHTTPError(503, "Сервис владельцев недоступен").SetInternal(
+			&upstreamError{dependency: "s1-owners", reason: workflowhttp.TransportFailure(err)})
 	}
 	defer resp.Body.Close()
+	failure := &upstreamError{dependency: "s1-owners", status: resp.StatusCode, reason: "http_status"}
 	switch resp.StatusCode {
 	case http.StatusOK:
 		if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(dst); err == nil {
 			return nil
 		}
+		failure.reason = "invalid_response"
 	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound:
-		return echo.NewHTTPError(resp.StatusCode)
+		return echo.NewHTTPError(resp.StatusCode).SetInternal(failure)
 	}
-	return echo.NewHTTPError(503, "Не удалось получить данные владельца")
+	return echo.NewHTTPError(503, "Не удалось получить данные владельца").SetInternal(failure)
 }
 
 func (s *Server) authCookieName() string {
