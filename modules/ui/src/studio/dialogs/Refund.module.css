@@ -1,0 +1,8 @@
+.actions button.danger {
+  background: #b6372a;
+  border-color: #b6372a;
+  color: white;
+}
+.actions button.danger:enabled:hover {
+  background: #9b2b20;
+}
