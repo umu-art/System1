@@ -1,4 +1,3 @@
-// System1 Studio v3 · core.js and settings.js, including the final filter override.
 export const iconPaths = {
   undo: 'm9 4-6 6 6 6M4 10h10a6 6 0 0 1 0 12h-3',
   chat: 'M21 11.5a9 8.5 0 0 1-12.9 7.7L3 21l1.6-5A9 8.5 0 1 1 21 11.5ZM8 11.5h8',

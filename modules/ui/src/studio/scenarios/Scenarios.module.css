@@ -169,7 +169,6 @@
   color: #555961;
   overflow-wrap: anywhere;
 }
-/* Preserve the v3 column widths while publication state is unavailable. */
 .line > svg {
   color: #888;
   grid-column: -2;
@@ -248,8 +247,7 @@
   padding: 0 6px 0 11px;
   border-radius: 10px;
   color: #66696e;
-  /* Percentage minima collapse during flex intrinsic sizing with short command
-     names. Reserve the full v3 tab width before deciding whether to scroll. */
+  /* При ширине в процентах flex сжимает вкладки с короткими командами до появления прокрутки. */
   min-width: 148px;
   max-width: min(235px, 100%);
 }

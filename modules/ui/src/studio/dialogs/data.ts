@@ -50,8 +50,7 @@ export function useInbox(
         .map((row) => [row.id, row]),
     ).values(),
   )
-  // A shared conversation may be outside the loaded pages. Never guess its
-  // recipient from the first item in the list or page through the entire inbox.
+  // Диалог из прямой ссылки может быть за пределами загруженных страниц.
   const needsLookup =
     !!selectedId && !dialogs.isPending && !pageRows.some((row) => row.id === selectedId)
   const lookup = useQuery({
