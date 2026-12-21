@@ -25,13 +25,27 @@ type payment struct {
 	created             time.Time
 }
 
-const selectPayment = `SELECT p.id,p.service_id,p.run_id,coalesce(p.client_id::text,''),p.order_id,p.request->'amount'->>'value',p.request->'amount'->>'currency',
-    p.payment_url,p.status,p.created,coalesce(f.status,''),c.id,c.owner_id,c.shop_id,c.secret,c.test,c.return_url,coalesce(p.provider_id,''),p.event_id,p.provider_request
+// The list and the guarded UPDATE must agree even if the worker has claimed the row in between.
+func (s *Server) retryCondition() string {
+	return `p.provider_id IS NOT NULL AND NOT p.delivered AND p.status IN ('pending','succeeded','canceled')
+        AND (p.next_check IS NULL OR (p.attempts >= ` + strconv.Itoa(s.maxWorkerAttempts) + ` AND p.next_check <= now()))
+        AND coalesce(p.provider_refunded_amount,0)=0
+        AND NOT EXISTS (SELECT FROM sales.refunds r WHERE r.payment_id=p.id AND r.status <> 'canceled')`
+}
+
+func (s *Server) selectPayment() string {
+	return `SELECT p.id,p.service_id,p.run_id,coalesce(p.client_id::text,''),p.order_id,p.amount::text,p.currency,
+    CASE WHEN p.status='pending' AND (p.expires_at IS NULL OR p.expires_at>now()) THEN p.payment_url ELSE '' END,
+    p.status,p.delivered,(` + s.retryCondition() + `),p.created,coalesce(f.status,''),c.id,c.owner_id,c.shop_id,c.secret,c.test,c.return_url,coalesce(p.provider_id,''),p.event_id,p.provider_request
     FROM sales.payments p JOIN sales.connections c ON c.id=p.connection_id LEFT JOIN sales.refunds f ON f.payment_id=p.id `
+}
 
 func scanPayment(row pgx.Row) (payment, error) {
 	var p payment
-	err := row.Scan(&p.Id, &p.ServiceId, &p.RunId, &p.ClientId, &p.OrderId, &p.Amount.Value, &p.Amount.Currency, &p.PaymentUrl, &p.Status, &p.created, &p.RefundStatus, &p.connection.ID, &p.connection.OwnerID, &p.connection.ShopID, &p.connection.Secret, &p.connection.Test, &p.connection.ReturnURL, &p.providerID, &p.eventID, &p.body)
+	err := row.Scan(&p.Id, &p.ServiceId, &p.RunId, &p.ClientId, &p.OrderId, &p.Amount.Value, &p.Amount.Currency,
+		&p.PaymentUrl, &p.Status, &p.EventDelivered, &p.RetryAvailable, &p.created, &p.RefundStatus,
+		&p.connection.ID, &p.connection.OwnerID, &p.connection.ShopID, &p.connection.Secret,
+		&p.connection.Test, &p.connection.ReturnURL, &p.providerID, &p.eventID, &p.body)
 	p.CreatedAt = p.created.UTC().Format(time.RFC3339Nano)
 	return p, err
 }
@@ -114,7 +128,7 @@ func (s *Server) CreateSalesPayment(c echo.Context) error {
 		op.phase = "idempotency_conflict"
 		return echo.NewHTTPError(409, "Ключ уже использован с другими данными")
 	}
-	p, err := scanPayment(s.db.QueryRow(ctx, selectPayment+"WHERE p.id=$1", id))
+	p, err := scanPayment(s.db.QueryRow(ctx, s.selectPayment()+"WHERE p.id=$1", id))
 	if err != nil {
 		return err
 	}
@@ -125,7 +139,7 @@ func (s *Server) CreateSalesPayment(c echo.Context) error {
 			return echo.NewHTTPError(502, "Не удалось подтвердить создание платежа").SetInternal(err)
 		}
 		op.phase = "reload_payment"
-		p, err = scanPayment(s.db.QueryRow(ctx, selectPayment+"WHERE p.id=$1", id))
+		p, err = scanPayment(s.db.QueryRow(ctx, s.selectPayment()+"WHERE p.id=$1", id))
 		if err != nil {
 			return err
 		}
@@ -169,26 +183,46 @@ func (s *Server) syncPayment(ctx context.Context, p *payment, op *operationLog) 
 	}
 	switch data.Status {
 	case "succeeded":
-		if !data.Paid {
+		if data.Paid == nil || !*data.Paid {
 			return reconcileReason("payment_not_paid")
 		}
 	case "pending":
 		u, err := url.Parse(data.Confirmation.URL)
-		if p.providerID == "" && (err != nil || u.Scheme != "https" || u.Host == "") {
+		if (p.providerID == "" || data.Confirmation.URL != "") && (err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil) {
 			return reconcileReason("missing_payment_confirmation_url")
 		}
 	case "canceled":
 	default:
 		return reconcileReason("unexpected_payment_status")
 	}
+	// Optional reporting fields must not block a verified payment or round an invalid value.
+	if !positiveRub.MatchString(data.Income.Value) || len(data.Income.Currency) != 3 {
+		data.Income = money{}
+	}
+	if !positiveRub.MatchString(data.Refunded.Value) || data.Refunded.Currency != data.Amount.Currency {
+		data.Refunded = money{}
+	}
 	var paused bool
-	err = s.db.QueryRow(ctx, `UPDATE sales.payments SET provider_id=$2,status=$3,attempts=0,payment_url=coalesce(nullif($4,''),payment_url),updated=now(),
+	err = s.db.QueryRow(ctx, `UPDATE sales.payments SET provider_id=$2,status=$3,attempts=0,updated=now(),
+        payment_url=CASE WHEN $3='pending' THEN coalesce(nullif($4,''),payment_url) ELSE '' END,
+        verified_at=now(), provider_created_at=coalesce($5,provider_created_at),
+        captured_at=coalesce($6,captured_at), expires_at=coalesce($7,expires_at),
+        paid=coalesce($8,paid), refundable=coalesce($9,refundable),
+        payment_method_type=coalesce(nullif($10,''),payment_method_type),
+        income_amount=coalesce(nullif($11,'')::numeric,income_amount),
+        income_currency=coalesce(nullif($12,''),income_currency),
+        provider_refunded_amount=coalesce(nullif($13,'')::numeric,provider_refunded_amount),
+        receipt_registration=coalesce(nullif($14,''),receipt_registration),
+        cancellation_party=nullif($15,''), cancellation_reason=nullif($16,''),
         next_check=CASE
             WHEN $3 <> 'pending' THEN now()
             WHEN created + interval '7 days' > now() THEN now() + interval '30 seconds'
         END
         WHERE id=$1 AND status IN ('creating','pending') AND (provider_id IS NULL OR provider_id=$2)
-        RETURNING next_check IS NULL`, p.Id, data.ID, data.Status, data.Confirmation.URL).Scan(&paused)
+        RETURNING next_check IS NULL`, p.Id, data.ID, data.Status, data.Confirmation.URL,
+		data.CreatedAt, data.CapturedAt, data.ExpiresAt, data.Paid, data.Refundable, data.Method.Type,
+		data.Income.Value, data.Income.Currency, data.Refunded.Value, data.ReceiptRegistration,
+		data.Cancellation.Party, data.Cancellation.Reason).Scan(&paused)
 	if errors.Is(err, pgx.ErrNoRows) {
 		op.outcome = "unchanged"
 		return nil
@@ -216,7 +250,7 @@ func (s *Server) ownedPayment(c echo.Context) (payment, error) {
 	if err != nil {
 		return payment{}, err
 	}
-	p, err := scanPayment(s.db.QueryRow(c.Request().Context(), selectPayment+`WHERE p.id=$1 AND c.owner_id=$2 AND c.test=$3`, id, owner, s.test))
+	p, err := scanPayment(s.db.QueryRow(c.Request().Context(), s.selectPayment()+`WHERE p.id=$1 AND c.owner_id=$2 AND c.test=$3`, id, owner, s.test))
 	if err != nil {
 		return payment{}, storeError(err)
 	}
@@ -244,6 +278,15 @@ func (s *Server) ListSalesPayments(c echo.Context) error {
 			return err
 		}
 	}
+	var pending *bool
+	if c.QueryParams().Has("deliveryPending") {
+		value := c.QueryParam("deliveryPending")
+		if value != "true" && value != "false" {
+			return echo.NewHTTPError(400, "Некорректный deliveryPending")
+		}
+		filter := value == "true"
+		pending = &filter
+	}
 	offset := 0
 	if v := c.QueryParam("offset"); v != "" {
 		offset, err = strconv.Atoi(v)
@@ -251,7 +294,10 @@ func (s *Server) ListSalesPayments(c echo.Context) error {
 			return echo.NewHTTPError(400, "Некорректный offset")
 		}
 	}
-	rows, err := s.db.Query(c.Request().Context(), selectPayment+`WHERE p.service_id=$1 AND c.owner_id=$2 AND c.test=$3 AND ($4='' OR p.client_id=NULLIF($4,'')::uuid) ORDER BY p.created DESC,p.id LIMIT 100 OFFSET $5`, id, owner, s.test, client, offset)
+	rows, err := s.db.Query(c.Request().Context(), s.selectPayment()+`
+        WHERE p.service_id=$1 AND c.owner_id=$2 AND c.test=$3 AND ($4='' OR p.client_id=NULLIF($4,'')::uuid)
+          AND ($6::boolean IS NULL OR (p.status='succeeded' AND NOT p.delivered)=$6)
+        ORDER BY p.created DESC,p.id LIMIT 100 OFFSET $5`, id, owner, s.test, client, offset, pending)
 	if err != nil {
 		return err
 	}

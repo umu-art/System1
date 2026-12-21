@@ -108,7 +108,7 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var confirmed, refuseRefund, refundPending atomic.Bool
+	var confirmed, refuseRefund, refundPending, wrongAmount atomic.Bool
 	var providerKey atomic.Value
 	var creates, refunds atomic.Int32
 	const shop = "123456"
@@ -176,7 +176,8 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 			if refundPending.Load() {
 				status = "pending"
 			}
-			json.NewEncoder(w).Encode(map[string]any{"id": "refund-1", "payment_id": providerID, "amount": amount, "status": status})
+			json.NewEncoder(w).Encode(map[string]any{"id": "refund-1", "payment_id": providerID, "amount": amount, "status": status,
+				"created_at": "2026-12-21T11:00:00Z", "receipt_registration": "succeeded"})
 			return
 		default:
 			w.WriteHeader(404)
@@ -186,7 +187,26 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 		if confirmed.Load() {
 			status = finalStatus
 		}
-		json.NewEncoder(w).Encode(map[string]any{"id": providerID, "test": true, "paid": status == "succeeded", "amount": amount, "status": status, "recipient": map[string]string{"account_id": shop}, "confirmation": map[string]string{"confirmation_url": checkout}})
+		response := map[string]any{"id": providerID, "test": true, "paid": status == "succeeded", "amount": amount, "status": status,
+			"recipient": map[string]string{"account_id": shop}, "created_at": "2026-12-21T10:00:00Z"}
+		switch status {
+		case "pending":
+			response["confirmation"] = map[string]string{"confirmation_url": checkout}
+			response["expires_at"] = "2099-12-21T11:00:00Z"
+		case "succeeded":
+			response["refundable"] = true
+			response["receipt_registration"] = "succeeded"
+			response["captured_at"] = "2026-12-21T10:01:00Z"
+			response["income_amount"] = money{"121.08", "RUB"}
+			response["refunded_amount"] = money{"0.00", "RUB"}
+			response["payment_method"] = map[string]any{"type": "bank_card", "id": "private-method-token", "card": map[string]string{"last4": "5555"}}
+		case "canceled":
+			response["cancellation_details"] = map[string]string{"party": "payment_network", "reason": "insufficient_funds"}
+		}
+		if wrongAmount.Load() {
+			response["amount"] = money{"125.01", "RUB"}
+		}
+		json.NewEncoder(w).Encode(response)
 	}))
 	defer remote.Close()
 	s.provider.base = remote.URL
@@ -245,7 +265,7 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 	call("POST", def.URL+"/api/workflow-validator/workflow"+user, map[string]string{"serviceId": service}, &wf, 201)
 	blocks := []graph.WorkflowBlockDto{
 		{Id: "start", Type: "command", Metadata: `{"command":"/buy","scope":"entry","next":"invoice"}`},
-		{Id: "invoice", Type: "create_invoice", Metadata: `{"amount":{"value":"125.00","currency":"RUB"},"next":"link"}`},
+		{Id: "invoice", Type: "create_invoice", Metadata: `{"amount":{"value":"125.00","currency":"RUB"},"description":"Урок","next":"link"}`},
 		{Id: "link", Type: "send_message", Metadata: `{"text":{"ref":"invoice.result.paymentUrl"},"next":"wait"}`},
 		{Id: "wait", Type: "wait_payment", Metadata: `{"paymentId":{"ref":"invoice.result.paymentId"},"onSucceeded":"paid","onCanceled":"cancel"}`},
 		{Id: "paid", Type: "send_message", Metadata: `{"text":"Оплачено"}`},
@@ -269,6 +289,26 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 		t.Fatal(payments)
 	}
 	id := payments[0].Id
+	retry := api.URL + "/api/sales/services/" + service + "/payments/" + id + "/retry"
+	pending := history + "&deliveryPending=true"
+	assertReport := func(condition string) {
+		t.Helper()
+		var ok bool
+		err := db.QueryRow(ctx, "SELECT count(*)=1 FROM sales.payment_analytics a WHERE payment_id=$1 AND ("+condition+")", id).Scan(&ok)
+		if err != nil || !ok {
+			t.Fatalf("payment report failed %q: %v", condition, err)
+		}
+	}
+	assertReport(`amount=125.00 AND currency='RUB' AND test AND NOT paid AND verified_at IS NOT NULL
+		AND provider_created_at='2026-12-21T10:00:00Z' AND expires_at IS NOT NULL AND captured_at IS NULL
+		AND NOT (to_jsonb(a) ?| array['request','provider_request','secret','payment_url','return_url'])`)
+	call("GET", history+"&deliveryPending=all", nil, nil, 400, "Cookie", cookie)
+	call("GET", pending, nil, &payments, 200, "Cookie", cookie)
+	if len(payments) != 0 {
+		t.Fatal("unpaid invoice in delivery queue")
+	}
+	call("PUT", retry, nil, nil, 401)
+	call("PUT", retry, nil, nil, 409, "Cookie", cookie)
 	t.Cleanup(func() {
 		if t.Failed() {
 			return
@@ -276,7 +316,7 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 		if echoLogs.Len() != 0 {
 			t.Error("sales request errors were also logged by Echo")
 		}
-		for _, private := range []string{key, checkout, returnURL, "test-session", providerID, os.Getenv("SALES_API_TOKEN"), os.Getenv("ENGINE_PAYMENT_EVENT_TOKEN")} {
+		for _, private := range []string{key, checkout, returnURL, "test-session", providerID, "private-method-token", os.Getenv("SALES_API_TOKEN"), os.Getenv("ENGINE_PAYMENT_EVENT_TOKEN")} {
 			if strings.Contains(logs.String(), private) {
 				t.Fatal("sensitive value in sales log")
 			}
@@ -284,6 +324,7 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 		checkPaymentLogs(t, logs.Bytes(), id, runID, finalStatus)
 	})
 	serviceOwner.Store(uuid.NewString())
+	call("PUT", retry, nil, nil, 404, "Cookie", cookie)
 	call("GET", path, nil, nil, 404, "Cookie", cookie)
 	call("GET", history, nil, nil, 404, "Cookie", cookie)
 	call("GET", api.URL+"/api/sales/payments/"+id, nil, nil, 404, "Cookie", cookie)
@@ -326,6 +367,9 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 		if err := db.QueryRow(ctx, "SELECT next_check IS NULL FROM sales.payments WHERE id=$1", id).Scan(&paused); err != nil || !paused {
 			t.Fatalf("expected automatic polling to stop: %v, %v", paused, err)
 		}
+		call("PUT", retry, nil, nil, 204, "Cookie", cookie)
+		call("PUT", retry, nil, nil, 409, "Cookie", cookie)
+		work()
 	}
 	getRun := runner.URL + "/api/workflow-engine/run/" + runID + user
 	call("GET", getRun, nil, &state, 200)
@@ -333,6 +377,16 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 		t.Fatal(state)
 	}
 	confirmed.Store(true)
+	p, err := scanPayment(s.db.QueryRow(ctx, s.selectPayment()+"WHERE p.id=$1", id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrongAmount.Store(true)
+	if err := s.syncPayment(ctx, &p, &operationLog{}); err == nil || err.Error() != "payment_verification_failed" {
+		t.Fatalf("unexpected verification result %v", err)
+	}
+	wrongAmount.Store(false)
+	assertReport("status='pending' AND NOT paid AND income_amount IS NULL AND cancellation_reason IS NULL")
 	if finalStatus == "succeeded" {
 		call("POST", webhook, notification, nil, 200)
 	} else {
@@ -341,6 +395,13 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 	}
 	work()
 	if finalStatus == "succeeded" {
+		assertReport(`paid AND refundable AND payment_method_type='bank_card' AND receipt_registration='succeeded'
+			AND income_amount=121.08 AND income_currency='RUB' AND refunded_amount=0 AND NOT event_delivered
+			AND captured_at='2026-12-21T10:01:00Z' AND to_jsonb(a)::text NOT LIKE '%private-method-token%'`)
+		call("GET", pending, nil, &payments, 200, "Cookie", cookie)
+		if len(payments) != 1 || payments[0].EventDelivered || payments[0].PaymentUrl != "" {
+			t.Fatal("missing paid order or stale URL", payments)
+		}
 		serviceOwner.Store(uuid.NewString())
 		if claimed, err := s.workPayment(ctx); !claimed || err == nil {
 			t.Fatal("expected delivery to stop after transfer", claimed, err)
@@ -393,7 +454,12 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 		if claimed, err := s.workPayment(ctx); claimed || err != nil {
 			t.Fatal("payment retry budget not enforced", claimed, err)
 		}
-		exec("UPDATE sales.payments SET attempts=0 WHERE id=$1", id)
+		call("GET", pending, nil, &payments, 200, "Cookie", cookie)
+		if len(payments) != 1 || !payments[0].RetryAvailable {
+			t.Fatal("owner cannot find stopped delivery")
+		}
+		call("PUT", retry, nil, nil, 204, "Cookie", cookie)
+		call("PUT", retry, nil, nil, 409, "Cookie", cookie)
 
 		// The engine acknowledged the event but the DB connection was lost before marking delivery.
 		interruptedDB, err := pgxpool.New(ctx, dsn)
@@ -417,6 +483,11 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 		t.Fatal(err)
 	}
 	// Simulate loss of the delivery acknowledgement after the engine committed.
+	call("PUT", retry, nil, nil, 409, "Cookie", cookie)
+	call("GET", pending, nil, &payments, 200, "Cookie", cookie)
+	if len(payments) != 0 || creates.Load() != 3 {
+		t.Fatal("unexpected repeat payment or queued delivery")
+	}
 	exec("UPDATE sales.payments SET delivered=false,next_check=now() WHERE id=$1", id)
 	work()
 	call("POST", webhook, notification, nil, 200)
@@ -429,13 +500,14 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 		expected = "Отмена"
 	}
 	var messages []struct{ Text string }
-	if err = db.QueryRow(ctx, "SELECT state->'messages' FROM workflow.runs WHERE id=$1", runID).Scan(&messages); err != nil || len(messages) != 2 || messages[0].Text != checkout || messages[1].Text != expected {
+	if err = db.QueryRow(ctx, "SELECT state->'messages' FROM workflow.runs WHERE id=$1", runID).Scan(&messages); err != nil || len(messages) != 2 || messages[0].Text != "Урок\nК оплате 125.00 RUB.\n"+checkout || messages[1].Text != expected {
 		t.Fatal("messages", messages, err)
 	}
 	refundKey := uuid.NewString()
 	if finalStatus == "canceled" {
 		call("GET", history, nil, &payments, 200, "Cookie", cookie)
-		if len(payments) != 1 || payments[0].Status != "canceled" {
+		assertReport("NOT paid AND cancellation_reason='insufficient_funds' AND cancellation_party='payment_network' AND event_delivered")
+		if len(payments) != 1 || payments[0].Status != "canceled" || payments[0].PaymentUrl != "" || !payments[0].EventDelivered {
 			t.Fatal(payments)
 		}
 		call("POST", api.URL+"/api/sales/payments/"+id+"/refunds", nil, nil, 409, "Cookie", cookie, "Idempotency-Key", refundKey)
@@ -467,6 +539,7 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 		t.Fatalf("expected refund polling to stop: %v, %v", paused, err)
 	}
 	refundPending.Store(false)
+	assertReport("refund_status='pending' AND refunded_amount=0")
 	call("POST", webhook, map[string]any{"type": "notification", "event": "refund.succeeded", "object": map[string]string{"id": "refund-1"}}, nil, 200)
 	if err := s.Reconcile(ctx); err != nil {
 		t.Fatal(err)
@@ -475,6 +548,10 @@ func testPaymentFlow(t *testing.T, finalStatus string) {
 	if refunds.Load() != 1 || len(payments) != 1 || payments[0].Status != "succeeded" || payments[0].RefundStatus != "succeeded" {
 		t.Fatal("refund and history", payments)
 	}
+	assertReport(`amount=125.00 AND refunded_amount=125.00 AND refund_status='succeeded' AND provider_refund_id='refund-1'
+		AND refund_verified_at IS NOT NULL AND provider_refund_created_at='2026-12-21T11:00:00Z' AND refund_receipt_registration='succeeded'`)
+	exec("UPDATE sales.payments SET delivered=false,attempts=3,next_check=now() WHERE id=$1", id)
+	call("PUT", retry, nil, nil, 409, "Cookie", cookie)
 
 	closedDB, err := pgxpool.New(ctx, dsn)
 	if err != nil {

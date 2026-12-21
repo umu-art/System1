@@ -60,6 +60,32 @@ func (s *Server) AcceptSalesNotification(c echo.Context) error {
 	return c.NoContent(200)
 }
 
+func (s *Server) RetrySalesPayment(c echo.Context) error {
+	op := requestLog(c, "payment.retry")
+	p, err := s.ownedPayment(c)
+	if err != nil {
+		return err
+	}
+	op.payment(p)
+	if c.Param("serviceId") != p.ServiceId {
+		return echo.NewHTTPError(404, "Платёж не найден")
+	}
+	op.phase = "schedule_retry"
+	// Only resume a stopped job. Never reset a worker's active lease or retry a provider POST.
+	tag, err := s.db.Exec(c.Request().Context(), `
+		UPDATE sales.payments p SET attempts=0, next_check=now()
+		WHERE p.id=$1 AND `+s.retryCondition(), p.Id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		op.phase = "retry_unavailable"
+		return echo.NewHTTPError(409, "Нет остановленной операции для повтора")
+	}
+	op.outcome = "scheduled"
+	return c.NoContent(http.StatusNoContent)
+}
+
 // The payment row is also the durable outbox: the terminal status and its stable event ID
 // are visible together. A lost acknowledgement results in another delivery of the same event.
 func (s *Server) workPayment(ctx context.Context) (bool, error) {
@@ -96,7 +122,7 @@ func (s *Server) workPayment(ctx context.Context) (bool, error) {
 
 func (s *Server) processPayment(ctx context.Context, op *operationLog, retryScheduled bool) error {
 	id, attempt := op.paymentID, op.attempt
-	p, err := scanPayment(s.db.QueryRow(ctx, selectPayment+"WHERE p.id=$1", id))
+	p, err := scanPayment(s.db.QueryRow(ctx, s.selectPayment()+"WHERE p.id=$1", id))
 	if err != nil {
 		return failedReconcile("load_payment", id, attempt, retryScheduled, err)
 	}

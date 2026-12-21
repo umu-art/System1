@@ -68,6 +68,23 @@ func TestCatalogExamples(t *testing.T) {
 	}
 }
 
+func TestInvoicePriceLimits(t *testing.T) {
+	catalog, err := LoadCatalog(filepath.Join("..", "..", "..", "..", "api", "src", "workflow-blocks.schema.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for value, valid := range map[string]bool{
+		"0.01": true, "9999999999.99": true,
+		"0.00": false, "001.00": false, "10.999": false, "10000000000.00": false,
+	} {
+		metadata := `{"amount":{"value":"` + value + `","currency":"RUB"}}`
+		err := catalog.validate(models.WorkflowBlockDto{Id: "invoice", Type: "create_invoice", Metadata: metadata})
+		if (err == nil) != valid {
+			t.Errorf("price %q: valid=%t, err=%v", value, valid, err)
+		}
+	}
+}
+
 func TestHTTPRequestFileBodies(t *testing.T) {
 	catalog, err := LoadCatalog(filepath.Join("..", "..", "..", "..", "api", "src", "workflow-blocks.schema.yaml"))
 	if err != nil {

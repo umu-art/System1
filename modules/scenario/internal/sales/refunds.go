@@ -71,9 +71,8 @@ func (s *Server) syncRefund(ctx context.Context, p payment, op *operationLog) (s
 		return "", err
 	}
 	var obj struct {
-		ID, Status string
-		PaymentID  string `json:"payment_id"`
-		Amount     money
+		providerOperation
+		PaymentID string `json:"payment_id"`
 	}
 	if pid == "" {
 		if time.Since(created) >= 23*time.Hour {
@@ -98,8 +97,12 @@ func (s *Server) syncRefund(ctx context.Context, p payment, op *operationLog) (s
 		return "", reconcileReason("refund_verification_failed")
 	}
 	tag, err := s.db.Exec(ctx, `UPDATE sales.refunds SET status=$2, provider_id=$3, attempts=0,
+        verified_at=now(), provider_created_at=coalesce($4,provider_created_at),
+        receipt_registration=coalesce(nullif($5,''),receipt_registration),
+        cancellation_party=nullif($6,''), cancellation_reason=nullif($7,''),
         next_check=CASE WHEN $2='pending' AND created + interval '7 days' > now() THEN now() + interval '1 minute' END
-        WHERE id=$1 AND status IN ('creating','pending')`, id, obj.Status, obj.ID)
+        WHERE id=$1 AND status IN ('creating','pending') AND (provider_id IS NULL OR provider_id=$3)`,
+		id, obj.Status, obj.ID, obj.CreatedAt, obj.ReceiptRegistration, obj.Cancellation.Party, obj.Cancellation.Reason)
 	if err != nil {
 		return "", err
 	}
@@ -144,7 +147,7 @@ func (s *Server) workRefund(ctx context.Context) (bool, error) {
 		return false, failedReconcile("claim_refund", "", 0, false, err)
 	}
 	op := &operationLog{started: started, event: "refund.sync", paymentID: paymentID, refundID: id, attempt: attempt}
-	p, err := scanPayment(s.db.QueryRow(ctx, selectPayment+"WHERE p.id=$1", paymentID))
+	p, err := scanPayment(s.db.QueryRow(ctx, s.selectPayment()+"WHERE p.id=$1", paymentID))
 	if err != nil {
 		err = failedReconcile("load_refund_payment", id, attempt, retryScheduled, err)
 	} else {

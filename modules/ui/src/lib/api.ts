@@ -153,7 +153,7 @@ export const salesApi = new SalesApi(new Configuration({
   fetchApi: (input, init) => loggedFetch(input, init, {
     silentStatuses: [404],
     omitRequestBody: true,
-    omitResponseBody: init?.method?.toUpperCase() === 'PUT',
+    omitResponseBody: true,
   }),
 }))
 

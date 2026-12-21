@@ -75,11 +75,79 @@ export function SalesSettings({
       </fieldset>
     </form>
   )
-  if (!inChat || !shop) return form
+  if (!inChat) return (
+    <div className="space-y-6">
+      {form}
+      {shop && <PendingDeliveries serviceId={serviceId} disabled={disabled} />}
+    </div>
+  )
+  if (!shop) return form
   return (
     <details className="space-y-3">
       <summary className="cursor-pointer text-xs">Магазин подключён · {shop.shopId}</summary>
       {form}
     </details>
+  )
+}
+
+function PendingDeliveries({ serviceId, disabled }: { serviceId: string, disabled: boolean }) {
+  const [offset, setOffset] = useState(0)
+  const [retrying, setRetrying] = useState<string | null>(null)
+  const queue = useQuery({
+    queryKey: ['sales-deliveries', serviceId, offset],
+    queryFn: () => salesApi.listSalesPayments({ serviceId, deliveryPending: true, offset }),
+    retry: false,
+  })
+
+  async function retry(paymentId: string) {
+    if (disabled || retrying) return
+    setRetrying(paymentId)
+    try {
+      await salesApi.retrySalesPayment({ serviceId, paymentId })
+      toast.success('Событие поставлено в очередь. Повторного списания не будет.')
+    } catch (error) {
+      toast.error(error instanceof ResponseError && error.response.status === 409
+        ? 'Состояние платежа изменилось. Проверьте обновлённый список.'
+        : 'Не удалось возобновить доставку события.')
+    } finally {
+      await queue.refetch()
+      setRetrying(null)
+    }
+  }
+
+  return (
+    <section className="space-y-3 border-t border-border pt-4 text-sm">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-medium">Оплаты без подтверждения сценария</h3>
+        <Button size="sm" variant="secondary" disabled={queue.isFetching || !!retrying} onClick={() => queue.refetch()}>Обновить</Button>
+      </div>
+      <p className="text-xs text-muted">ЮKassa подтвердила оплату, но движок ещё не подтвердил приём события. Повтор доступен после остановки автоматических попыток.</p>
+      {queue.isPending && <p>Проверяем платежи…</p>}
+      {queue.isError && <p role="alert">Не удалось загрузить платежи.</p>}
+      {queue.isSuccess && !queue.data.length && <p>{offset ? 'На этой странице больше нет платежей.' : 'Все события оплаты переданы.'}</p>}
+      {queue.data?.map(payment => (
+        <div key={payment.id} className="space-y-2 rounded-lg border border-border p-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-1">
+            <strong className="tabular-nums">{payment.amount.value} {payment.amount.currency}</strong>
+            <time className="text-xs text-muted" dateTime={payment.createdAt}>{new Date(payment.createdAt).toLocaleString('ru-RU')}</time>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            Платёж <CopyChip value={payment.id} /> Запуск <CopyChip value={payment.runId} />
+          </div>
+          {payment.retryAvailable
+            ? <Button size="sm" disabled={disabled || !!retrying} onClick={() => retry(payment.id)}>
+              {retrying === payment.id ? 'Отправляем…' : 'Возобновить доставку'}
+            </Button>
+            : <p className="text-xs text-muted">{payment.refundStatus === 'succeeded' ? 'Деньги возвращены' :
+              payment.refundStatus && payment.refundStatus !== 'canceled' ? 'Оформляется возврат' : 'Ожидает обработки'}</p>}
+        </div>
+      ))}
+      {(offset > 0 || queue.data?.length === 100) && (
+        <div className="flex gap-2">
+          <Button size="sm" variant="secondary" disabled={!offset || !!retrying} onClick={() => setOffset(offset - 100)}>Назад</Button>
+          <Button size="sm" variant="secondary" disabled={queue.data?.length !== 100 || !!retrying} onClick={() => setOffset(offset + 100)}>Далее</Button>
+        </div>
+      )}
+    </section>
   )
 }

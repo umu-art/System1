@@ -26,12 +26,30 @@ type money struct {
 	Currency string `json:"currency"`
 }
 
+type providerOperation struct {
+	ID                  string     `json:"id"`
+	Amount              money      `json:"amount"`
+	Status              string     `json:"status"`
+	CreatedAt           *time.Time `json:"created_at"`
+	ReceiptRegistration string     `json:"receipt_registration"`
+	Cancellation        struct {
+		Party  string `json:"party"`
+		Reason string `json:"reason"`
+	} `json:"cancellation_details"`
+}
+
 type providerPayment struct {
-	ID        string `json:"id"`
-	Amount    money  `json:"amount"`
-	Status    string `json:"status"`
-	Paid      bool   `json:"paid"`
-	Test      *bool  `json:"test"`
+	providerOperation
+	Paid       *bool      `json:"paid"`
+	Refundable *bool      `json:"refundable"`
+	CapturedAt *time.Time `json:"captured_at"`
+	ExpiresAt  *time.Time `json:"expires_at"`
+	Income     money      `json:"income_amount"`
+	Refunded   money      `json:"refunded_amount"`
+	Method     struct {
+		Type string `json:"type"`
+	} `json:"payment_method"`
+	Test      *bool `json:"test"`
 	Recipient struct {
 		Account string `json:"account_id"`
 	} `json:"recipient"`

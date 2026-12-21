@@ -155,15 +155,18 @@ func remindActiveRun(ctx context.Context, tx pgx.Tx, workflowID, entryID, servic
 		workflowID, entryID, serviceID, recipient.DialogID, recipient.ClientID))
 	if err == nil {
 		sent := len(current.Data.Messages)
-		text := "Сценарий уже запущен и ожидает сообщение."
+		reply := storedMessage{BlockId: current.BlockID, Text: "Сценарий уже запущен и ожидает сообщение."}
 		switch current.Status {
 		case waitingPayment:
-			text = "Сценарий уже запущен и ожидает результат оплаты."
+			reply, err = current.paymentReminder(ctx, tx)
+			if err != nil {
+				return nil, err
+			}
 		case waitingHTTP:
-			text = "Сценарий уже запущен и ожидает ответ внешнего сервиса."
+			reply.Text = "Сценарий уже запущен и ожидает ответ внешнего сервиса."
 		}
 		current.Data.Events[event.EventId] = event
-		current.addMessage(storedMessage{BlockId: current.BlockID, Text: text})
+		current.addMessage(reply)
 		return current, saveProgress(ctx, tx, current, sent, nil)
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
