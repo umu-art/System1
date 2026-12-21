@@ -13,10 +13,6 @@ function subscribe(onChange: () => void) {
   }
 }
 
-export function usePathname(): string {
-  return useSyncExternalStore(subscribe, () => window.location.pathname)
-}
-
 export function currentPath() {
   return window.location.pathname + window.location.search + window.location.hash
 }

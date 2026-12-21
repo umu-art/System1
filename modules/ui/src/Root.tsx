@@ -1,10 +1,21 @@
 import { Loader2 } from 'lucide-react'
-import { lazy, Suspense, useEffect } from 'react'
+import {
+  Component,
+  lazy,
+  Suspense,
+  useLayoutEffect,
+  useRef,
+  type ReactNode,
+} from 'react'
+import type { OwnerDto } from 's1-ui-api'
 import App from '@/App'
 import { Button } from '@/components/ui'
 import { AppStateProvider } from '@/lib/app-state'
 import { useMe } from '@/lib/auth'
-import { navigate, usePathname } from '@/lib/router'
+import { navigate, useRoutePath } from '@/lib/router'
+import { isStudioPath, loginTargetFor, postLoginPath } from '@/studio/routes'
+import { LocaleProvider, useLocale } from '@/studio/locale'
+import { OpenStudioContext, readPreference, useDashboardVersion } from '@/studio/version'
 
 const LoginPage = lazy(() =>
   import('@/features/auth/LoginPage').then((m) => ({ default: m.LoginPage })),
@@ -12,6 +23,7 @@ const LoginPage = lazy(() =>
 const ProfileSetupPage = lazy(() =>
   import('@/features/auth/ProfileSetupPage').then((m) => ({ default: m.ProfileSetupPage })),
 )
+const Studio = lazy(() => import('@/studio/Studio'))
 
 function FullScreenSpinner() {
   return (
@@ -22,56 +34,160 @@ function FullScreenSpinner() {
 }
 
 function Redirect({ to }: { to: string }) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     navigate(to, { replace: true })
   }, [to])
   return <FullScreenSpinner />
 }
 
-// Root на старте спрашивает /api/owners/me: без входа пускает только на /login, после входа — на /dashboard,
-// а владельца без имени или фамилии сначала просит их заполнить.
+function SessionError({ onRetry }: { onRetry: () => void }) {
+  const { t } = useLocale()
+  return (
+    <div
+      role="alert"
+      className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-background px-6 text-center text-sm text-secondary"
+    >
+      <span>{t('Не удалось проверить вход', 'Couldn’t check your sign-in status')}</span>
+      <Button variant="outline" size="sm" onClick={onRetry}>
+        {t('Повторить', 'Try again')}
+      </Button>
+    </div>
+  )
+}
+
+function StudioUnavailable({ onLegacy }: { onLegacy: () => void }) {
+  const { t } = useLocale()
+  return (
+    <div
+      role="alert"
+      className="flex h-screen flex-col items-center justify-center gap-4 bg-background text-sm text-foreground"
+    >
+      {t('Не удалось открыть новый интерфейс', 'Could not open the new interface')}
+      <div className="flex flex-wrap justify-center gap-2">
+        <Button variant="outline" onClick={onLegacy}>
+          {t('Вернуться к прежнему интерфейсу', 'Return to the previous interface')}
+        </Button>
+        <Button onClick={() => window.location.reload()}>
+          {t('Обновить страницу', 'Reload page')}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+class StudioBoundary extends Component<{ children: ReactNode; onLegacy: () => void }> {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  render() {
+    return this.state.failed ? (
+      <StudioUnavailable onLegacy={this.props.onLegacy} />
+    ) : (
+      this.props.children
+    )
+  }
+}
+
+function Dashboard({ owner, path }: { owner: OwnerDto; path: string }) {
+  const { version, switchTo } = useDashboardVersion(owner.id)
+  if (!owner.firstName || !owner.lastName) {
+    return (
+      <Suspense fallback={<FullScreenSpinner />}>
+        <LocaleProvider ownerId={owner.id}>
+          <ProfileSetupPage me={owner} />
+        </LocaleProvider>
+      </Suspense>
+    )
+  }
+
+  if (version === 'studio') {
+    const onLegacy = () => switchTo('legacy')
+    return (
+      <LocaleProvider ownerId={owner.id}>
+        <StudioBoundary onLegacy={onLegacy}>
+          <Suspense fallback={<FullScreenSpinner />}>
+            <Studio onLegacy={onLegacy} path={path} />
+          </Suspense>
+        </StudioBoundary>
+      </LocaleProvider>
+    )
+  }
+
+  return (
+    <OpenStudioContext.Provider value={() => switchTo('studio')}>
+      <AppStateProvider>
+        <App />
+      </AppStateProvider>
+    </OpenStudioContext.Provider>
+  )
+}
+
+const loginTarget = 's1-login-target'
+
+function pendingTarget() {
+  try {
+    return sessionStorage.getItem(loginTarget)
+  } catch {
+    return null
+  }
+}
+
 export function Root() {
-  const pathname = usePathname()
+  const path = useRoutePath()
+  const pathname = window.location.pathname
   const me = useMe()
+  const pending = useRef<string | null>(null)
+  const isWorkspace = pathname === '/dashboard' || isStudioPath(pathname)
+  const isEntry = pathname === '/login' || path === '/' || path === '/dashboard'
+  const resume =
+    me.data && isEntry
+      ? postLoginPath(pending.current ?? pendingTarget(), readPreference(me.data.id, 'version'))
+      : null
+  useLayoutEffect(() => {
+    if (me.data === null && isWorkspace) {
+      pending.current = loginTargetFor(path)
+      try {
+        if (pending.current) sessionStorage.setItem(loginTarget, pending.current)
+        else sessionStorage.removeItem(loginTarget)
+      } catch {
+        /* In-memory fallback for sign-in by code. */
+      }
+    } else if (me.data) {
+      pending.current = null
+      try {
+        sessionStorage.removeItem(loginTarget)
+      } catch {
+        /* Storage unavailable. */
+      }
+    }
+  }, [path, me.data, isWorkspace])
 
   if (me.isPending) return <FullScreenSpinner />
 
   if (me.isError) {
     return (
-      <div className="flex h-screen w-screen flex-col items-center justify-center gap-3 bg-background text-sm text-secondary">
-        <span>Не удалось проверить вход</span>
-        <Button variant="outline" size="sm" onClick={() => void me.refetch()}>
-          Повторить
-        </Button>
-      </div>
+      <LocaleProvider>
+        <SessionError onRetry={() => void me.refetch()} />
+      </LocaleProvider>
     )
   }
 
-  const loggedIn = me.data !== null
+  if (resume && resume !== path) return <Redirect to={resume} />
 
   if (pathname === '/login') {
-    if (loggedIn) return <Redirect to="/dashboard" />
     return (
       <Suspense fallback={<FullScreenSpinner />}>
-        <LoginPage />
+        <LocaleProvider>
+          <LoginPage />
+        </LocaleProvider>
       </Suspense>
     )
   }
 
-  if (pathname === '/dashboard') {
-    if (me.data === null) return <Redirect to="/login" />
-    if (!me.data.firstName || !me.data.lastName) {
-      return (
-        <Suspense fallback={<FullScreenSpinner />}>
-          <ProfileSetupPage me={me.data} />
-        </Suspense>
-      )
-    }
-    return (
-      <AppStateProvider>
-        <App />
-      </AppStateProvider>
-    )
+  if (me.data === null && (isWorkspace || path === '/')) return <Redirect to="/login" />
+  if (isWorkspace && me.data) {
+    return <Dashboard key={me.data.id} owner={me.data} path={path} />
   }
 
   return <Redirect to={`/dashboard${window.location.hash}`} />

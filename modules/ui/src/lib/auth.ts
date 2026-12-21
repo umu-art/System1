@@ -1,8 +1,8 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { ResponseError, type OwnerDto } from 's1-ui-api'
+import { toast } from 'sonner'
 import { authApi } from '@/lib/api'
 import { queryKeys } from '@/lib/query-keys'
-import { navigate } from '@/lib/router'
 
 // useMe возвращает владельца, который вошёл, или null, если /api/owners/me ответил 401.
 export function useMe() {
@@ -21,15 +21,14 @@ export function useMe() {
   })
 }
 
-export function useLogout() {
-  const queryClient = useQueryClient()
-  return async () => {
-    try {
-      await authApi.logout()
-    } finally {
-      queryClient.clear()
-      queryClient.setQueryData(queryKeys.me(), null)
-      navigate('/login', { replace: true })
-    }
+export async function logout(errorMessage: string, onSignedOut?: () => void) {
+  try {
+    await authApi.logout()
+  } catch {
+    toast.error(errorMessage)
+    return
   }
+  onSignedOut?.()
+  // A new document also drops the previous owner's API log and in-flight requests.
+  window.location.replace('/login')
 }
