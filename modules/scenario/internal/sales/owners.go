@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/url"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v4"
 
 	owners "s1_owners_api/models"
@@ -68,27 +68,24 @@ func responseOwnerID(raw string) (string, error) {
 	return id.String(), nil
 }
 
-func (s *Server) serviceOwner(ctx context.Context, id string, cookie *http.Cookie) (string, error) {
-	serviceID, err := uuid.Parse(id)
-	if err != nil || serviceID == uuid.Nil {
-		return "", echo.NewHTTPError(400, "Некорректный serviceId")
+type ownerReader interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+func serviceOwner(ctx context.Context, db ownerReader, id string) (string, error) {
+	var owner string
+	if err := db.QueryRow(ctx, "SELECT owner_id FROM owners.services WHERE id=$1 AND NOT removed", id).Scan(&owner); err != nil {
+		return "", storeError(err)
 	}
-	var service owners.ServiceDto
-	if err := s.readOwners(ctx, "/api/owners/service?id="+url.QueryEscape(serviceID.String()), cookie, &service); err != nil {
-		return "", err
-	}
-	if service.Id != serviceID.String() {
-		return "", echo.NewHTTPError(503, "Некорректный ответ s1-owners")
-	}
-	return responseOwnerID(service.OwnerId)
+	return owner, nil
 }
 
 func (s *Server) checkServiceOwner(c echo.Context, id, owner string) error {
-	cookie, err := c.Cookie(s.authCookieName())
-	if err != nil {
-		return echo.NewHTTPError(401)
-	}
-	current, err := s.serviceOwner(c.Request().Context(), id, cookie)
+	return checkOwner(c.Request().Context(), s.db, id, owner)
+}
+
+func checkOwner(ctx context.Context, db ownerReader, id, owner string) error {
+	current, err := serviceOwner(ctx, db, id)
 	if err != nil {
 		return err
 	}

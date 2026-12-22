@@ -1,4 +1,5 @@
 alter table sales.payments
+    alter column run_id drop not null,
     add column if not exists amount numeric(12,2) generated always as (
         case when request #>> '{amount,value}' ~ '^(0|[1-9][0-9]{0,9})[.][0-9]{2}$'
             then (request #>> '{amount,value}')::numeric(12,2) end
@@ -18,6 +19,7 @@ alter table sales.payments
     add column if not exists cancellation_party text,
     add column if not exists cancellation_reason text;
 
+comment on column sales.payments.run_id is 'Запуск сценария, отсутствует при отдельной пробной оплате владельца.';
 comment on column sales.payments.amount is 'Сумма счёта из исходного запроса, сверяемая с суммой провайдера.';
 comment on column sales.payments.currency is 'Валюта суммы счёта.';
 comment on column sales.payments.verified_at is 'Время последнего сохранения проверенных реквизитов операции.';

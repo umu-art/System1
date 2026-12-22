@@ -31,7 +31,8 @@ func (r *run) paymentReminder(ctx context.Context, tx pgx.Tx) (storedMessage, er
 	var status, refund, amount, description, link string
 	var current bool
 	err := tx.QueryRow(ctx, `
-		SELECT p.status, coalesce(f.status,''), coalesce(p.amount::text || ' ' || p.currency,''),
+		SELECT p.status, CASE WHEN p.provider_refunded_amount=p.amount AND p.amount>0 THEN 'succeeded' ELSE coalesce(f.status,'') END,
+               coalesce(p.amount::text || ' ' || p.currency,''),
 		       coalesce(p.request->>'description',''), p.payment_url,
 		       p.attempts=0 AND p.next_check IS NOT NULL AND p.next_check>now()
 		          AND (p.expires_at IS NULL OR p.expires_at>now()) AND NOT coalesce(p.paid,false)
@@ -129,7 +130,7 @@ func (r *run) createInvoice(ctx context.Context, id string, p parameters) (strin
 	// A loop may revisit the same block. Replaying the same persisted step must
 	// reuse its attempt, while a later visit gets a distinct one.
 	attempt := uuid.NewSHA1(uuid.NameSpaceOID, []byte(fmt.Sprintf("%s/%s/%s/%s/%d", r.ServiceID, r.WorkflowID, r.ID, id, r.Data.Steps))).String()
-	body, err := json.Marshal(sales.CreateSalesPayment{ServiceId: r.ServiceID, RunId: r.ID, OrderId: attempt, ClientId: r.Recipient.ClientID, Amount: spec.Amount, Description: spec.Description, Receipt: spec.Receipt})
+	body, err := json.Marshal(sales.CreateSalesPayment{ServiceId: r.ServiceID, RunId: r.ID, OrderId: attempt, ClientId: r.Recipient.ClientID, DialogId: r.Recipient.DialogID, Amount: spec.Amount, Description: spec.Description, Receipt: spec.Receipt})
 	if err != nil {
 		return "", err
 	}

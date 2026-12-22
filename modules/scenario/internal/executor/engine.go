@@ -312,6 +312,10 @@ func (r *run) acceptAt(ctx context.Context, key string, event runEvent) error {
 		if event.PaymentStatus == "canceled" {
 			r.BlockID = p.OnCanceled
 		}
+		if event.PaymentStatus == "refunded" {
+			r.addMessage(storedMessage{BlockId: id, Text: paymentNotice("", "succeeded")})
+			r.BlockID = ""
+		}
 	} else {
 		if (event.Text == "" && len(event.FileIDs) == 0) || (current.Type == "command" && commandName(event.Text) != p.Command) {
 			return errors.New("Run is waiting for a different message")

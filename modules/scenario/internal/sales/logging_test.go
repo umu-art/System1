@@ -94,7 +94,7 @@ func checkPaymentLogs(t *testing.T, data []byte, paymentID, runID, finalStatus s
 		"webhook.receive/scheduled": 1,
 	}
 	if finalStatus == "succeeded" {
-		want["webhook.receive/scheduled"] = 3
+		want["webhook.receive/scheduled"] = 2
 		want["engine_503"] = 3
 		want["failed_after_ack"] = 1
 		want["payment.deliver/exhausted"] = 1

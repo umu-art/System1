@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
@@ -19,6 +20,7 @@ import (
 	"s1_workflow_engine_api/handlers"
 	"s1_workflow_engine_api/models"
 
+	"system1/scenario/internal/paymentconfig"
 	"system1/scenario/internal/workflowhttp"
 )
 
@@ -268,7 +270,7 @@ func (h *handler) AcceptSalesEvent(c echo.Context) error {
 	if _, err := workflowhttp.UUID(in.ServiceId, "serviceId"); err != nil {
 		return err
 	}
-	if in.PaymentId == "" || (in.PaymentStatus != "succeeded" && in.PaymentStatus != "canceled") {
+	if in.PaymentId == "" || (in.PaymentStatus != "succeeded" && in.PaymentStatus != "canceled" && in.PaymentStatus != "refunded") {
 		return echo.NewHTTPError(400, "Invalid payment event")
 	}
 	return h.acceptEvent(c, runEvent{EventId: in.Id, PaymentId: in.PaymentId, PaymentStatus: in.PaymentStatus}, in.ServiceId)
@@ -307,6 +309,10 @@ func (h *handler) acceptEvent(c echo.Context, body runEvent, serviceID string) e
 			return echo.NewHTTPError(http.StatusConflict, "Dialog text must come from s1-dialogs")
 		}
 		if previous, exists := current.Data.Events[body.EventId]; exists {
+			// A lost acknowledgement can be followed by a refund of the same payment.
+			if serviceID != "" && previous.PaymentId == body.PaymentId && previous.PaymentStatus == "succeeded" && body.PaymentStatus == "refunded" {
+				return nil
+			}
 			if !reflect.DeepEqual(previous, body) {
 				return echo.NewHTTPError(http.StatusConflict, "eventId is already used with different data")
 			}
@@ -318,6 +324,19 @@ func (h *handler) acceptEvent(c echo.Context, body runEvent, serviceID string) e
 		}
 		if err != nil {
 			return err
+		}
+		// Workflow payment IDs are opaque. Only UUIDs can identify a sales refund.
+		if id, parseErr := uuid.Parse(body.PaymentId); serviceID != "" && body.PaymentStatus == "succeeded" && parseErr == nil {
+			if err := paymentconfig.LockResult(ctx, tx, id.String()); err != nil {
+				return err
+			}
+			var refund bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM sales.refunds WHERE payment_id=$1 AND status<>'canceled')`, id.String()).Scan(&refund); err != nil {
+				return err
+			}
+			if refund {
+				return echo.NewHTTPError(http.StatusConflict, "Payment is being refunded")
+			}
 		}
 		if err := current.loadDialogVariables(ctx, tx); err != nil {
 			return err

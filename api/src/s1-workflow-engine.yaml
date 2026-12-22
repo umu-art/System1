@@ -293,7 +293,8 @@ components:
       enum:
         - succeeded
         - canceled
-      description: Окончательный статус платежа.
+        - refunded
+      description: Итог для ожидающего сценария. При полном возврате до выдачи ожидание закрывается без выполнения оплаченной ветки.
 
     WorkflowRunDto:
       type: object

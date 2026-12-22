@@ -21,6 +21,7 @@ type operationLog struct {
 	eventID, connectionID string
 	status, notification  string
 	attempt               int
+	test                  bool
 
 	upstreamOperation string
 	upstreamStatus    int
@@ -30,6 +31,7 @@ type operationLog struct {
 func (op *operationLog) payment(p payment) {
 	op.serviceID, op.runID, op.paymentID = p.ServiceId, p.RunId, p.Id
 	op.connectionID = p.connection.ID
+	op.test = p.connection.Test
 }
 
 func (op *operationLog) synced(previous, status string, paused bool) {
@@ -76,7 +78,7 @@ func (s *Server) logRequests(next echo.HandlerFunc) echo.HandlerFunc {
 func (s *Server) logOperation(ctx context.Context, op *operationLog, code int, err error) {
 	level, message := slog.LevelInfo, op.event
 	outcome := op.outcome
-	attrs := []slog.Attr{slog.String("event", op.event), slog.Bool("test", s.test), slog.Int64("duration_ms", time.Since(op.started).Milliseconds())}
+	attrs := []slog.Attr{slog.String("event", op.event), slog.Bool("test", s.test || op.test), slog.Int64("duration_ms", time.Since(op.started).Milliseconds())}
 	if code != 0 {
 		attrs = append(attrs, slog.String("source", "http"), slog.Int("http_status", code))
 	} else {

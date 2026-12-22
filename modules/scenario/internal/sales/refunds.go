@@ -11,6 +11,7 @@ import (
 	"github.com/labstack/echo/v4"
 
 	"s1_sales_api/models"
+	"system1/scenario/internal/paymentconfig"
 	"system1/scenario/internal/workflowhttp"
 )
 
@@ -23,6 +24,10 @@ func (s *Server) RefundSalesPayment(c echo.Context) error {
 		return err
 	}
 	op.payment(p)
+	if p.RunId == "" || p.providerRefunded {
+		op.phase = "refund_unavailable"
+		return echo.NewHTTPError(409, "Полный возврат недоступен")
+	}
 	if p.Status != "succeeded" {
 		op.phase = "payment_not_succeeded"
 		return echo.NewHTTPError(409, "Платёж ещё не завершён")
@@ -35,8 +40,13 @@ func (s *Server) RefundSalesPayment(c echo.Context) error {
 	ctx := c.Request().Context()
 	op.phase = "store_refund"
 	var id, existing string
-	err = s.db.QueryRow(ctx, `INSERT INTO sales.refunds(payment_id,request_key) VALUES($1,$2)
+	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if err := paymentconfig.LockResult(ctx, tx, p.Id); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `INSERT INTO sales.refunds(payment_id,request_key) VALUES($1,$2)
         ON CONFLICT(payment_id) DO UPDATE SET payment_id=excluded.payment_id RETURNING id,request_key`, p.Id, idem).Scan(&id, &existing)
+	})
 	if err != nil {
 		return err
 	}
@@ -96,25 +106,27 @@ func (s *Server) syncRefund(ctx context.Context, p payment, op *operationLog) (s
 	if obj.ID == "" || (pid != "" && obj.ID != pid) || obj.PaymentID != p.providerID || obj.Amount.Value != p.Amount.Value || obj.Amount.Currency != string(p.Amount.Currency) || (obj.Status != "pending" && obj.Status != "succeeded" && obj.Status != "canceled") {
 		return "", reconcileReason("refund_verification_failed")
 	}
-	tag, err := s.db.Exec(ctx, `UPDATE sales.refunds SET status=$2, provider_id=$3, attempts=0,
+	// Wake an undelivered order even if its previous delivery budget was exhausted.
+	previous := status
+	var paused bool
+	err = s.db.QueryRow(ctx, `WITH checked AS (
+        UPDATE sales.refunds SET status=$2, provider_id=$3, attempts=0,
         verified_at=now(), provider_created_at=coalesce($4,provider_created_at),
         receipt_registration=coalesce(nullif($5,''),receipt_registration),
         cancellation_party=nullif($6,''), cancellation_reason=nullif($7,''),
-        next_check=CASE WHEN $2='pending' AND created + interval '7 days' > now() THEN now() + interval '1 minute' END
-        WHERE id=$1 AND status IN ('creating','pending') AND (provider_id IS NULL OR provider_id=$3)`,
-		id, obj.Status, obj.ID, obj.CreatedAt, obj.ReceiptRegistration, obj.Cancellation.Party, obj.Cancellation.Reason)
-	if err != nil {
-		return "", err
-	}
-	previous := status
-	var paused bool
-	err = s.db.QueryRow(ctx, "SELECT status, next_check IS NULL FROM sales.refunds WHERE id=$1", id).Scan(&status, &paused)
-	if err == nil {
-		if tag.RowsAffected() == 0 {
-			op.outcome, op.status = "unchanged", status
-		} else {
-			op.synced(previous, status, paused)
-		}
+        next_check=CASE WHEN $2='pending' AND created + interval '7 days' > now() THEN now() + `+pollDelay+` END
+        WHERE id=$1 AND status IN ('creating','pending') AND (provider_id IS NULL OR provider_id=$3)
+        RETURNING payment_id,status,next_check
+    ), wake AS (
+        UPDATE sales.payments p SET attempts=0,next_check=now()
+        FROM checked r WHERE p.id=r.payment_id AND NOT p.delivered AND r.status IN ('succeeded','canceled')
+    ) SELECT status,next_check IS NULL FROM checked`,
+		id, obj.Status, obj.ID, obj.CreatedAt, obj.ReceiptRegistration, obj.Cancellation.Party, obj.Cancellation.Reason).Scan(&status, &paused)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = s.db.QueryRow(ctx, "SELECT status FROM sales.refunds WHERE id=$1", id).Scan(&status)
+		op.outcome, op.status = "unchanged", status
+	} else if err == nil {
+		op.synced(previous, status, paused)
 	}
 	return status, err
 }
@@ -146,6 +158,10 @@ func (s *Server) workRefund(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, failedReconcile("claim_refund", "", 0, false, err)
 	}
+	return true, s.processRefund(ctx, started, id, paymentID, attempt, retryScheduled)
+}
+
+func (s *Server) processRefund(ctx context.Context, started time.Time, id, paymentID string, attempt int, retryScheduled bool) error {
 	op := &operationLog{started: started, event: "refund.sync", paymentID: paymentID, refundID: id, attempt: attempt}
 	p, err := scanPayment(s.db.QueryRow(ctx, s.selectPayment()+"WHERE p.id=$1", paymentID))
 	if err != nil {
@@ -156,5 +172,5 @@ func (s *Server) workRefund(ctx context.Context) (bool, error) {
 		err = failedReconcile("sync_refund", id, attempt, retryScheduled, err)
 	}
 	s.logOperation(ctx, op, 0, err)
-	return true, err
+	return err
 }
