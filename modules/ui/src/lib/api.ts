@@ -37,6 +37,7 @@ function shortPath(input: RequestInfo | URL): string {
 
 interface LoggedFetchOptions {
   silentStatuses?: number[]
+  silent?: boolean
   omitRequestBody?: boolean
   omitResponseBody?: boolean
 }
@@ -92,7 +93,7 @@ async function loggedFetch(
       errorMessage,
     })
 
-    if (!res.ok && !opts?.silentStatuses?.includes(res.status)) {
+    if (!res.ok && !opts?.silent && !opts?.silentStatuses?.includes(res.status)) {
       const title = `${res.status} · ${method} ${path.split('?')[0]}`
       const opts = {
         description: errorMessage || `Запрос завершился с кодом ${res.status} (${latencyMs} ms)`,
@@ -125,13 +126,15 @@ async function loggedFetch(
       errorMessage,
     })
 
-    toast.error(`NET · ${method} ${path.split('?')[0]}`, {
-      description: errorMessage,
-      action: {
-        label: 'Лог',
-        onClick: () => setDebugDrawerOpen(true, id),
-      },
-    })
+    if (!opts?.silent) {
+      toast.error(`NET · ${method} ${path.split('?')[0]}`, {
+        description: errorMessage,
+        action: {
+          label: 'Лог',
+          onClick: () => setDebugDrawerOpen(true, id),
+        },
+      })
+    }
 
     throw err
   }
@@ -145,7 +148,11 @@ const config = new Configuration({
 // Ошибки входа страница показывает сама, а код из письма не попадает в лог запросов.
 const authConfig = new Configuration({
   basePath: '',
-  fetchApi: (input, init) => loggedFetch(input, init, { silentStatuses: [401, 429], omitRequestBody: true }),
+  fetchApi: (input, init) =>
+    loggedFetch(input, init, {
+      silent: true,
+      omitRequestBody: true,
+    }),
 })
 
 export const salesApi = new SalesApi(new Configuration({

@@ -1,0 +1,425 @@
+.root {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  position: relative;
+}
+
+.list {
+  position: relative;
+  height: 100%;
+  padding-inline: var(--gutter, 14px) var(--gutter-end, var(--gutter, 14px));
+  padding-bottom: var(--hang, 13px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  scrollbar-width: none;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 12px,
+    #000 calc(100% - 26px),
+    transparent
+  );
+}
+
+.list::-webkit-scrollbar {
+  display: none;
+}
+
+.inner {
+  display: flow-root;
+  width: calc(100% - 2 * var(--radius, 21px));
+  max-width: calc(var(--field, 790px) - 2 * var(--radius, 21px));
+  margin-inline: auto;
+}
+
+.earlier,
+.empty,
+.day {
+  margin: 18px auto;
+  font-size: 12px;
+  text-align: center;
+  color: #85868a;
+}
+
+.earlier button {
+  position: relative;
+}
+.earlierLoading {
+  position: absolute;
+  inset-inline: 9px;
+}
+.earlier button,
+.fileStatus button {
+  padding: 4px 9px;
+  border-radius: 8px;
+  color: #335a82;
+  font-size: inherit;
+}
+
+.earlier button:hover,
+.fileStatus button:hover {
+  background: #00000008;
+}
+
+.day {
+  display: table;
+  padding: 3px 10px;
+  border-radius: 16px;
+  background: #fffffff2;
+}
+
+.inbound,
+.outbound {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-block: 16px;
+}
+
+.outbound {
+  align-items: flex-end;
+}
+
+.messageBody {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-width: min(85%, 440px);
+  overflow-wrap: anywhere;
+}
+
+.bubble {
+  padding: 10px 14px;
+  color: #202124;
+  background: #f3f3f3;
+  font-size: 14px;
+  line-height: 1.5;
+  border-radius: 17px 17px 17px 5px;
+}
+
+.text {
+  white-space: pre-wrap;
+}
+
+.outbound .bubble {
+  background: #ebf3ff;
+  border-radius: 17px 17px 5px 17px;
+}
+
+.choice {
+  position: relative;
+  padding: 8px 30px;
+  border-radius: 9px;
+  background: #f6f7f8;
+  color: #3c4654;
+  font-size: 13px;
+  font-weight: 540;
+  line-height: 1.45;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.choice svg {
+  position: absolute;
+  top: 6px;
+  right: 7px;
+  color: #687483;
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 4px 0;
+  color: #87898c;
+  font-size: 11.5px;
+}
+
+.meta span {
+  display: inline-flex;
+}
+
+.failed {
+  color: #b84534;
+}
+
+.dateFloat,
+.latest {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 20px;
+  background: #fffe;
+  color: #58595d;
+  box-shadow:
+    0 2px 10px #0001,
+    0 0 0 1px #00000008;
+  backdrop-filter: blur(12px);
+}
+
+.dateFloat {
+  pointer-events: none;
+  padding: 4px 12px;
+  z-index: 3;
+  top: 11px;
+  font-size: 12px;
+  opacity: 0;
+  transform: translate(-50%, -4px);
+  transition:
+    transform 0.16s,
+    opacity 0.17s;
+}
+.dateFloat[data-visible='true'] {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+@media (max-width: 760px) {
+  .dateFloat {
+    top: 8px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dateFloat {
+    transition: none;
+  }
+}
+
+.latest {
+  display: grid;
+  place-items: center;
+  height: 34px;
+  width: 34px;
+  bottom: calc(var(--hang, 13px) + 12px);
+}
+
+.latest svg {
+  transform: rotate(180deg);
+}
+
+.files {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+}
+.files + .text {
+  margin-top: 8px;
+}
+
+/* Let a single photo or video determine the bubble width, including its caption. */
+.bubble:has(.photo, .video) {
+  padding: 4px;
+  align-self: flex-start;
+  max-width: min(100%, 338px);
+}
+.outbound .bubble:has(.photo, .video) {
+  align-self: flex-end;
+}
+.bubble:has(.photo, .video) .text {
+  margin-top: 0;
+  padding: 6px 10px;
+}
+.files:has(> :is(.photo, .video):only-child) + .text {
+  contain: inline-size;
+  min-inline-size: min(100%, 185px);
+}
+.bubble:has(.photo, .video) :is(.file, .fileStatus, .videoPending) {
+  padding: 4px 8px;
+}
+
+.photo,
+.video {
+  position: relative;
+  --ratio: 1;
+  --height-limit: min(360px, 45dvh);
+  width: min(330px, var(--source-width, 330px), calc(var(--ratio) * var(--height-limit)));
+  max-width: 100%;
+  min-width: 0;
+}
+.openPhoto {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  cursor: zoom-in;
+  border-radius: 13px;
+}
+.openPhoto img,
+.video video {
+  display: block;
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+  max-width: min(100%, 330px);
+  max-height: min(360px, 45dvh);
+  border-radius: 13px;
+}
+.video video:fullscreen {
+  max-width: none;
+  max-height: none;
+  border-radius: 0;
+}
+
+/* A row of photographs shares its height in proportion to intrinsic widths. */
+.files:has(.photo ~ .photo) {
+  width: 330px;
+}
+.files:has(.photo ~ .photo) .photo {
+  --height-limit: min(220px, 45dvh);
+  --tile-limit: min(100%, calc(var(--ratio) * var(--height-limit)));
+  flex: var(--ratio) 0 calc(var(--ratio) * 85px);
+  min-width: min(74px, var(--tile-limit));
+  max-width: var(--tile-limit);
+}
+.download,
+.viewer button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  color: #335a82;
+  border-radius: 50%;
+}
+.download svg,
+.file a > svg:last-child {
+  transform: rotate(180deg);
+}
+.photo > .download,
+.video > .download {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  background: #14151891;
+  color: white;
+  backdrop-filter: blur(10px);
+}
+@media (hover: hover) and (pointer: fine) {
+  :is(.photo, .video):not(:hover, :focus-within) > .download {
+    opacity: 0;
+  }
+}
+.photo > .download:hover,
+.video > .download:hover {
+  background: #141518c9;
+}
+.viewer {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  max-width: none;
+  max-height: none;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  padding: 56px 14px 14px;
+  border: none;
+}
+.viewer[open] {
+  display: grid;
+  place-items: center;
+}
+.viewer::backdrop {
+  background: #121316dc;
+}
+.viewer img {
+  max-width: 100%;
+  max-height: calc(100dvh - 70px);
+  width: auto;
+  height: auto;
+}
+.viewer > div {
+  position: absolute;
+  display: flex;
+  gap: 8px;
+  top: 12px;
+  right: 14px;
+}
+.viewer :is(.download, button) {
+  width: 36px;
+  height: 36px;
+  color: #fff;
+  background: #fff2;
+}
+.viewer :is(.download, button):hover {
+  background: #fff4;
+}
+
+.file,
+.fileStatus,
+.videoPending {
+  font-size: 13px;
+  width: 100%;
+  min-width: 0;
+}
+.file a,
+.fileStatus,
+.videoPending,
+.videoPending button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-weight: 540;
+  color: #335a82;
+}
+.fileStatus {
+  flex-wrap: wrap;
+}
+.file a {
+  text-decoration: none;
+}
+.file a > span {
+  flex: 1;
+  min-width: 0;
+}
+.file a > span > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file a:hover > span > span {
+  text-decoration: underline;
+}
+.file small,
+.videoPending small {
+  display: block;
+  font-size: 12px;
+  color: #666c75;
+  font-weight: 400;
+}
+.file audio {
+  display: block;
+  max-width: 100%;
+  margin-bottom: 5px;
+}
+.videoPending button {
+  flex: 1;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+.videoPending .download:hover {
+  background: #00000008;
+}
+.missing {
+  color: #666c75;
+  font-size: 13px;
+}
+
+@container desk (max-width: 735px) {
+  .messageBody {
+    max-width: 95%;
+  }
+}
+
+@media (max-width: 480px) {
+  .bubble {
+    font-size: 13.5px;
+  }
+}

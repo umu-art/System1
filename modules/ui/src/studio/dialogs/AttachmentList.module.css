@@ -1,0 +1,132 @@
+.list {
+  container: attachments / inline-size;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow: auto hidden;
+  scrollbar-width: thin;
+  scrollbar-color: #dedede transparent;
+  padding: 3px 4px 8px;
+  overscroll-behavior-inline: contain;
+}
+.list li {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 27px 9px 9px;
+  border-radius: 12px;
+  background: #f5f5f5;
+  border: 1px solid #ebebeb;
+  width: min(198px, 95%);
+  height: 66px;
+  font-size: 13px;
+  color: #54565a;
+}
+@container attachments (min-width: 324px) and (max-width: 403px) {
+  .list:has(li + li) li {
+    width: calc((100% - 8px) / 2);
+    gap: 6px;
+    padding-inline: 7px 21px;
+  }
+  .list .thumbnail {
+    width: 36px;
+    height: 36px;
+  }
+  .list .info small {
+    font-size: 11px;
+  }
+}
+.list li[data-state='failed'] {
+  border-color: #e6b8b7;
+  background: #fff7f6;
+}
+.thumbnail {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  background: #eaeaec;
+  overflow: hidden;
+}
+.list :is(img, video) {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+.play {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  background: #1119;
+  color: white;
+  border-radius: 50%;
+}
+.info {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+  min-width: 0;
+  color: #202124;
+}
+.info > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.info small {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  line-height: 17px;
+  color: #65676b;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.list [data-state='uploaded'] small {
+  color: var(--green);
+}
+.list [data-state='failed'] small {
+  color: #af3831;
+}
+.spinner {
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid #d0d1d4;
+  border-top-color: currentColor;
+  border-right-color: currentColor;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+.list button {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #ffffffed;
+  color: #34363a;
+  box-shadow: 0 1px 4px #1112;
+}
+.list button:hover {
+  background: #fff;
+  color: #000;
+}
