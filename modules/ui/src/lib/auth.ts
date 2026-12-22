@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
 import { ResponseError, type OwnerDto } from 's1-ui-api'
-import { toast } from 'sonner'
 import { authApi } from '@/lib/api'
 import { queryKeys } from '@/lib/query-keys'
 
@@ -21,13 +20,8 @@ export function useMe() {
   })
 }
 
-export async function logout(errorMessage: string, onSignedOut?: () => void) {
-  try {
-    await authApi.logout()
-  } catch {
-    toast.error(errorMessage)
-    return
-  }
+export async function logout(onSignedOut?: () => void) {
+  await authApi.logout()
   onSignedOut?.()
   // A new document also drops the previous owner's API log and in-flight requests.
   window.location.replace('/login')

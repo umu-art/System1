@@ -4,7 +4,6 @@ import { salesApi } from '@/studio/api'
 import { useLocale } from '@/studio/locale'
 import {
   Actions,
-  Feedback,
   LoadError,
   SecretField,
   SettingsInput,
@@ -111,7 +110,6 @@ export function Payments({ serviceId, busy, setBusy }: PanelProps) {
       <div className={s.heading}>
         <h2 tabIndex={-1}>{t('Оплата', 'Payments')}</h2>
       </div>
-      <Feedback message={write.notice} />
       {connection.isPending && <SettingsRowsLoading section="payments" />}
       {connection.isError && (
         <LoadError onRetry={() => void connection.refetch()}>

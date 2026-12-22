@@ -2,16 +2,17 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ResponseError, type OwnerDto } from 's1-ui-api'
 import { useState, type FormEvent } from 'react'
 import { authApi } from '@/lib/api'
-import { logout } from '@/lib/auth'
 import { queryKeys } from '@/lib/query-keys'
 import { useLocale } from '@/studio/locale'
+import { Notifications } from '@/studio/Notifications'
+import { useSignOut } from './useSignOut'
 import { AuthLayout, SubmitButton } from './AuthLayout'
 import s from './Auth.module.css'
 
 export function ProfileSetupPage({ me }: { me: OwnerDto }) {
   const { t } = useLocale()
   const queryClient = useQueryClient()
-  const logoutError = t('Не удалось выйти. Попробуйте ещё раз.', 'Could not sign out. Try again.')
+  const signOut = useSignOut()
   const [firstName, setFirstName] = useState(me.firstName ?? '')
   const [lastName, setLastName] = useState(me.lastName ?? '')
   const [busy, setBusy] = useState(false)
@@ -29,7 +30,7 @@ export function ProfileSetupPage({ me }: { me: OwnerDto }) {
       queryClient.setQueryData(queryKeys.me(), owner)
     } catch (err) {
       if (err instanceof ResponseError && err.response.status === 401) {
-        await logout(logoutError)
+        await signOut()
         setBusy(false)
         return
       }
@@ -88,13 +89,14 @@ export function ProfileSetupPage({ me }: { me: OwnerDto }) {
             disabled={busy}
             onClick={() => {
               setBusy(true)
-              void logout(logoutError).then(() => setBusy(false))
+              void signOut().then(() => setBusy(false))
             }}
           >
             {t('Выйти', 'Sign out')}
           </button>
         </div>
       </form>
+      <Notifications />
     </AuthLayout>
   )
 }

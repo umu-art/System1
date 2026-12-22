@@ -1,6 +1,7 @@
 import { LogOut, PanelsTopLeft, UserRound } from 'lucide-react'
 import { Popover } from 'radix-ui'
 import { useContext, useState } from 'react'
+import { toast } from 'sonner'
 import { ConfirmDialog } from '@/components/ui'
 import { logout, useMe } from '@/lib/auth'
 import { OpenStudioContext } from '@/studio/version'
@@ -63,8 +64,12 @@ export function ProfileMenu() {
               disabled={busy}
               onClick={async () => {
                 setBusy(true)
-                await logout('Не удалось выйти. Попробуйте ещё раз.')
-                setBusy(false)
+                try {
+                  await logout()
+                } catch {
+                  setBusy(false)
+                  toast.error('Не удалось выйти. Попробуйте ещё раз.')
+                }
               }}
               className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-secondary transition-colors hover:bg-subtle hover:text-foreground disabled:opacity-50 cursor-pointer"
             >

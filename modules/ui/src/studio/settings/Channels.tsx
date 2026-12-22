@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react'
 import type { ChannelDto } from 's1-ui-api'
 import { channelsApi, nextPage } from '@/studio/api'
 import { useLocale } from '@/studio/locale'
-import { Actions, Feedback, LoadError, SecretField, useWrite, type PanelProps } from './controls'
+import { Actions, LoadError, SecretField, useWrite, type PanelProps } from './controls'
 import { SettingsRowsLoading } from './SettingsLoading'
 import telegram from './telegram.svg'
 import max from './max.svg'
@@ -238,7 +238,6 @@ export function Channels({ serviceId, busy, setBusy }: PanelProps) {
           </button>
         )}
       </div>
-      <Feedback message={write.notice} />
       {editor?.type === 'create' && form()}
       {channels.isPending && <SettingsRowsLoading section="channels" />}
       {channels.isError && !channels.isFetchNextPageError && (

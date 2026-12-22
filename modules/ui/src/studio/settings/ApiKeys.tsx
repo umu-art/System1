@@ -5,7 +5,6 @@ import { workflowsApi } from '@/studio/api'
 import { useLocale } from '@/studio/locale'
 import {
   Actions,
-  Feedback,
   LoadError,
   SettingsInput,
   statusCode,
@@ -292,7 +291,6 @@ export function ApiKeys({ serviceId, busy, setBusy }: PanelProps) {
           </button>
         )}
       </div>
-      <Feedback message={write.notice} />
       {keys.isPending && <SettingsRowsLoading section="keys" />}
       {keys.isError && (
         <LoadError onRetry={() => void keys.refetch()}>

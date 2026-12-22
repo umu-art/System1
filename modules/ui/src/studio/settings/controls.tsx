@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useId,
   useRef,
   useState,
@@ -8,7 +9,7 @@ import {
 } from 'react'
 import { ResponseError } from 's1-ui-api'
 import { useLocale } from '@/studio/locale'
-import { Icon } from '../Icon'
+import { notify } from '../Notifications'
 import s from './Settings.module.css'
 
 export interface PanelProps {
@@ -26,6 +27,11 @@ export function useWrite(setBusy: PanelProps['setBusy']) {
   const locked = useRef(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+
+  // A save may finish after the user has switched to another service.
+  useEffect(() => {
+    if (notice) return notify.success(notice)
+  }, [notice])
 
   function clear() {
     setError('')
@@ -59,20 +65,7 @@ export function useWrite(setBusy: PanelProps['setBusy']) {
     }
   }
 
-  return { error, setError, notice, clear, submit }
-}
-
-export function Feedback({ message }: { message: string }) {
-  return (
-    <div className={s.feedback} role="status">
-      {message && (
-        <>
-          <Icon name="check" size={15} />
-          {message}
-        </>
-      )}
-    </div>
-  )
+  return { error, setError, clear, submit }
 }
 
 export function LoadError({ children, onRetry }: { children: ReactNode; onRetry: () => void }) {

@@ -12,7 +12,6 @@
 .heading,
 .row,
 .actions,
-.feedback,
 .failure {
   display: flex;
   align-items: center;
@@ -141,7 +140,6 @@
 .page > .empty {
   padding-inline: 20px;
 }
-.feedback + .list,
 .heading + .list {
   margin-top: 19px;
 }
@@ -419,16 +417,8 @@
   flex-wrap: wrap;
   gap: 8px;
 }
-.feedback {
-  gap: 5px;
-  font-size: 13px;
-  color: var(--green);
-}
-.feedback:not(:empty),
 .failure {
   margin-top: 16px;
-}
-.failure {
   justify-content: space-between;
   gap: 12px;
 }

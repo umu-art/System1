@@ -7,11 +7,13 @@ import {
   useRef,
   type ReactNode,
 } from 'react'
+import { Toaster } from 'sonner'
 import type { OwnerDto } from 's1-ui-api'
 import App from '@/App'
 import { Button } from '@/components/ui'
 import { AppStateProvider } from '@/lib/app-state'
 import { useMe } from '@/lib/auth'
+import { useTheme } from '@/lib/theme'
 import { navigate, useRoutePath } from '@/lib/router'
 import { isStudioPath, loginTargetFor, postLoginPath } from '@/studio/routes'
 import { LocaleProvider, useLocale } from '@/studio/locale'
@@ -98,6 +100,19 @@ class StudioBoundary extends Component<{ children: ReactNode; onLegacy: () => vo
   }
 }
 
+function LegacyToaster() {
+  const { theme } = useTheme()
+  return (
+    <Toaster
+      theme={theme}
+      position="bottom-right"
+      toastOptions={{
+        className: 'border border-border bg-surface text-foreground font-sans text-xs',
+      }}
+    />
+  )
+}
+
 function Dashboard({ owner, path }: { owner: OwnerDto; path: string }) {
   const { version, switchTo } = useDashboardVersion(owner.id)
   if (!owner.firstName || !owner.lastName) {
@@ -127,6 +142,7 @@ function Dashboard({ owner, path }: { owner: OwnerDto; path: string }) {
     <OpenStudioContext.Provider value={() => switchTo('studio')}>
       <AppStateProvider>
         <App />
+        <LegacyToaster />
       </AppStateProvider>
     </OpenStudioContext.Provider>
   )

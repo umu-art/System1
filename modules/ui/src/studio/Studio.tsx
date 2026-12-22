@@ -6,7 +6,9 @@ import { navigate } from '@/lib/router'
 import { PickerLoading, SectionLoading } from './StudioLoading'
 import { StudioLink } from './StudioLink'
 import { readRoute, sections, studioPath, type Destination } from './routes'
-import { useMe, logout } from '@/lib/auth'
+import { useSignOut } from '@/features/auth/useSignOut'
+import { useMe } from '@/lib/auth'
+import { Notifications } from './Notifications'
 import { nextPage, servicesApi, workflowsApi } from './api'
 import { initials } from './Avatar'
 import { ServicePicker } from './ServicePicker'
@@ -55,6 +57,7 @@ function Profile({ owner, onLegacy }: { owner: OwnerDto; onLegacy: () => void })
   const { locale, setLocale, t } = useLocale()
   const [busy, setBusy] = useState(false)
   const { confirmLeave, drafts, allowUnload } = useDrafts()
+  const signOut = useSignOut()
   const sending = Object.values(drafts).some((draft) => draft.sending)
   const canLeave = () =>
     confirmLeave(
@@ -108,10 +111,7 @@ function Profile({ owner, onLegacy }: { owner: OwnerDto; onLegacy: () => void })
           onClick={async () => {
             if (!canLeave()) return
             setBusy(true)
-            await logout(
-              t('Не удалось выйти. Попробуйте ещё раз.', 'Could not sign out. Try again.'),
-              allowUnload,
-            )
+            await signOut(allowUnload)
             setBusy(false)
           }}
         >
@@ -355,6 +355,7 @@ function Workspace({ owner, onLegacy, path }: StudioProps & { owner: OwnerDto })
           </Suspense>
         )}
       </main>
+      <Notifications />
     </div>
   )
 }

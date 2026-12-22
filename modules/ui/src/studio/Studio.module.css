@@ -244,6 +244,11 @@
 .popup.profile {
   width: min(275px, calc(100vw - 20px));
 }
+@media (max-width: 959px) {
+  .popup.profile {
+    anchor-name: --studio-profile;
+  }
+}
 .popup button {
   display: flex;
   width: 100%;
