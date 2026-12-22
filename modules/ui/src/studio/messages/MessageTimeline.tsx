@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import type { MessageDto } from 's1-ui-api'
 import { useLocale } from '@/studio/locale'
+import { Skeleton } from '../Skeleton'
 import { Icon } from '../Icon'
 import { labels } from './copy'
 import { MessageFile } from './MessageFile'
@@ -64,11 +65,18 @@ export function MessageTimeline({
                   loadEarlier()
                 }}
               >
-                {loadingEarlier
-                  ? t(...labels.loading)
-                  : earlierError
-                    ? t(...labels.retry)
-                    : t(...labels.earlier)}
+                <span style={{ visibility: loadingEarlier ? 'hidden' : undefined }}>
+                  {earlierError ? t(...labels.retry) : t(...labels.earlier)}
+                </span>
+                {loadingEarlier && (
+                  <span
+                    className={styles.earlierLoading}
+                    role="status"
+                    aria-label={t(...labels.loading)}
+                  >
+                    <Skeleton height={12} />
+                  </span>
+                )}
               </button>
             </div>
           )}

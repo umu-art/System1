@@ -95,8 +95,9 @@ export function useInbox(
       if (row.clientIds.length === 1 && !people.has(row.clientIds[0])) ids.add(row.clientIds[0])
     }
   }
+  const accountIds = Array.from(ids)
   const missing = useQueries({
-    queries: Array.from(ids, (id) => ({
+    queries: accountIds.map((id) => ({
       queryKey: ['studio', 'account', serviceId, id],
       queryFn: async ({ signal }: { signal: AbortSignal }) => {
         const client = await clientsApi.getClient({ serviceId, id }, { signal })
@@ -131,6 +132,9 @@ export function useInbox(
     rows,
     people,
     latest,
+    loadingPreviews: !clientId && previews.isPending,
+    loadingClients: !clientId && clients.isPending,
+    pendingAccounts: new Set(accountIds.filter((_, i) => missing[i].isPending)),
     accountErrors: missing.filter((q) => q.isError),
   }
 }

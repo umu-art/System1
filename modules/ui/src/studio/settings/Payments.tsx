@@ -7,12 +7,14 @@ import {
   Feedback,
   LoadError,
   SecretField,
+  SettingsInput,
   statusCode,
   useWrite,
   type PanelProps,
 } from './controls'
 import yookassa from './yookassa.svg'
 import { Icon } from '../Icon'
+import { SettingsRowsLoading } from './SettingsLoading'
 import s from './Settings.module.css'
 
 function validReturnUrl(value: string) {
@@ -110,11 +112,7 @@ export function Payments({ serviceId, busy, setBusy }: PanelProps) {
         <h2 tabIndex={-1}>{t('Оплата', 'Payments')}</h2>
       </div>
       <Feedback message={write.notice} />
-      {connection.isPending && (
-        <p role="status" className={s.empty}>
-          {t('Загрузка подключения…', 'Loading connection…')}
-        </p>
-      )}
+      {connection.isPending && <SettingsRowsLoading section="payments" />}
       {connection.isError && (
         <LoadError onRetry={() => void connection.refetch()}>
           {t('Не удалось загрузить настройки оплаты.', 'Could not load payment settings.')}
@@ -175,7 +173,7 @@ export function Payments({ serviceId, busy, setBusy }: PanelProps) {
                 <fieldset disabled={busy}>
                   <label className={s.field}>
                     {t('Номер магазина (shopId)', 'Shop ID (shopId)')}
-                    <input
+                    <SettingsInput
                       required
                       inputMode="numeric"
                       autoFocus
@@ -199,14 +197,12 @@ export function Payments({ serviceId, busy, setBusy }: PanelProps) {
                   />
                   <label className={s.field}>
                     {t('Куда вернуть покупателя после оплаты', 'Payment return URL')}
-                    <input
+                    <SettingsInput
                       required
                       type="url"
                       name="returnUrl"
                       placeholder="https://"
                       defaultValue={shop?.returnUrl}
-                      spellCheck={false}
-                      autoCapitalize="none"
                     />
                     <span className={s.note}>
                       {t(

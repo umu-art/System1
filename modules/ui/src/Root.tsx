@@ -23,7 +23,16 @@ const LoginPage = lazy(() =>
 const ProfileSetupPage = lazy(() =>
   import('@/features/auth/ProfileSetupPage').then((m) => ({ default: m.ProfileSetupPage })),
 )
+const StudioLoading = lazy(() => import('@/studio/StudioLoading'))
 const Studio = lazy(() => import('@/studio/Studio'))
+
+function StudioPlaceholder({ path }: { path: string }) {
+  return (
+    <Suspense fallback={<div className="h-dvh bg-white" />}>
+      <StudioLoading path={path} />
+    </Suspense>
+  )
+}
 
 function FullScreenSpinner() {
   return (
@@ -106,7 +115,7 @@ function Dashboard({ owner, path }: { owner: OwnerDto; path: string }) {
     return (
       <LocaleProvider ownerId={owner.id}>
         <StudioBoundary onLegacy={onLegacy}>
-          <Suspense fallback={<FullScreenSpinner />}>
+          <Suspense fallback={<StudioPlaceholder path={path} />}>
             <Studio onLegacy={onLegacy} path={path} />
           </Suspense>
         </StudioBoundary>
@@ -163,7 +172,14 @@ export function Root() {
     }
   }, [path, me.data, isWorkspace])
 
-  if (me.isPending) return <FullScreenSpinner />
+  if (me.isPending) {
+    if (!isStudioPath(pathname)) return <FullScreenSpinner />
+    return (
+      <LocaleProvider>
+        <StudioPlaceholder path={path} />
+      </LocaleProvider>
+    )
+  }
 
   if (me.isError) {
     return (

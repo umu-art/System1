@@ -11,6 +11,16 @@ import { useLocale } from '../locale'
 import { MessageTimeline } from '../messages/MessageTimeline'
 import { replyRestriction, selectedDialog } from './model'
 import { draftKey } from './compose'
+import { Skeleton } from '../Skeleton'
+import {
+  ComposerLoading,
+  ConversationLoading,
+  DetailLoading,
+  PreviewLoading,
+  QueueLoading,
+  SubjectLoading,
+  TimelineLoading,
+} from './DialogsLoading'
 import { Composer } from './Composer'
 import { useHistory, useInbox } from './data'
 import { useDrafts } from './drafts'
@@ -85,12 +95,17 @@ function Inbox({ serviceId, route, onMenu }: Props) {
   const searchInput = useSearchShortcut()
   const { inbox, wide, split } = useInboxWidth()
   const [cardPreference, setCardPreference] = useState<boolean>()
-  const { dialogs, rows, people, latest, accountErrors, lookup } = useInbox(
-    serviceId,
-    clientId,
-    status,
-    selectedId,
-  )
+  const {
+    dialogs,
+    rows,
+    people,
+    latest,
+    accountErrors,
+    lookup,
+    loadingClients,
+    pendingAccounts,
+    loadingPreviews,
+  } = useInbox(serviceId, clientId, status, selectedId)
   const total = dialogs.data?.pages[0]?.total ?? 0
   const limited = total > rows.length
   const labels = {
@@ -98,7 +113,7 @@ function Inbox({ serviceId, route, onMenu }: Props) {
     group: t('Групповой диалог', 'Group conversation'),
     unnamed: t('Без имени', 'Unnamed customer'),
     blocked: t('Клиент заблокировал бота', 'Customer blocked the bot'),
-    loading: t('Загрузка…', 'Loading…'),
+    loading: t('Загрузка диалогов', 'Loading conversations'),
     filter: t('Фильтр диалогов', 'Filter conversations'),
     retry: t('Повторить', 'Retry'),
     account: t('Клиент', 'Customer'),
@@ -108,6 +123,11 @@ function Inbox({ serviceId, route, onMenu }: Props) {
   const time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' })
   const accountFor = (row: DialogDto) =>
     row.type === 'private' && row.clientIds.length === 1 ? people.get(row.clientIds[0]) : undefined
+  const loadingAccount = (row: DialogDto) =>
+    row.type === 'private' &&
+    row.clientIds.length === 1 &&
+    !accountFor(row) &&
+    (loadingClients || pendingAccounts.has(row.clientIds[0]))
   const nameFor = (row: DialogDto) =>
     row.type === 'group'
       ? labels.group
@@ -141,7 +161,14 @@ function Inbox({ serviceId, route, onMenu }: Props) {
   const active = selectedDialog(visible, selectedId)
   const back = () =>
     navigate(studioPath(serviceId, { section: 'dialogs', blocked }), { replace: true })
-  const showChat = !!active || (!!selectedId && !q)
+  const searching = !!q && !visible.length && rows.some(loadingAccount)
+  const showChat = !!active || (!q && !!(selectedId || (clientId && dialogs.isPending)))
+  const opening =
+    dialogs.isPending ||
+    lookup?.isPending ||
+    searching ||
+    (!selectedId && firstId && !q && !blocked && (split || clientId))
+  const clientLabel = clientId && (people.get(clientId)?.displayName || labels.account)
   function filter(blocked: boolean) {
     navigate(studioPath(serviceId, { section: 'dialogs', clientId, blocked }))
   }
@@ -218,15 +245,23 @@ function Inbox({ serviceId, route, onMenu }: Props) {
             {clientId && (
               <button
                 onClick={() => navigate(studioPath(serviceId, { ...route, clientId: undefined }))}
+                aria-label={t('Снять фильтр', 'Remove filter') + ' · ' + clientLabel}
               >
-                {people.get(clientId)?.displayName || labels.account}
-                <Icon name="x" size={12} />
+                {pendingAccounts.has(clientId) && !people.has(clientId) ? (
+                  <Skeleton width={96} height={12} />
+                ) : (
+                  <span title={clientLabel}>{clientLabel}</span>
+                )}
+                <Icon name="x" size={13} />
               </button>
             )}
             {status && (
-              <button onClick={() => filter(false)}>
-                {labels.blocked}
-                <Icon name="x" size={12} />
+              <button
+                onClick={() => filter(false)}
+                aria-label={t('Снять фильтр', 'Remove filter') + ' · ' + labels.blocked}
+              >
+                <span>{labels.blocked}</span>
+                <Icon name="x" size={13} />
               </button>
             )}
             {q && limited && (
@@ -237,7 +272,7 @@ function Inbox({ serviceId, route, onMenu }: Props) {
             )}
           </div>
         )}
-        <div className={s.list}>
+        <div className={s.list} aria-busy={dialogs.isPending || searching}>
           {!!accountErrors.length && (
             <button
               className={s.retry}
@@ -246,8 +281,8 @@ function Inbox({ serviceId, route, onMenu }: Props) {
               {t('Не все имена загрузились. Повторить', 'Some names are missing. Retry')}
             </button>
           )}
-          {dialogs.isPending ? (
-            <p>{labels.loading}</p>
+          {dialogs.isPending || searching ? (
+            <QueueLoading />
           ) : (
             !visible.length &&
             !dialogs.isError && (
@@ -259,6 +294,7 @@ function Inbox({ serviceId, route, onMenu }: Props) {
             )
           )}
           {visible.map((row) => {
+            const pending = loadingAccount(row)
             const name = nameFor(row)
             const when = row.lastMessageAt ?? row.created
             const recent = latest.get(row.id)
@@ -281,10 +317,14 @@ function Inbox({ serviceId, route, onMenu }: Props) {
                 aria-current={row.id === active?.id ? 'true' : undefined}
                 onFollow={() => openConversation(row.id)}
               >
-                <Avatar name={name} id={row.clientIds[0] || row.id} />
+                {pending ? (
+                  <Skeleton width={40} height={40} radius="50%" />
+                ) : (
+                  <Avatar name={name} id={row.clientIds[0] || row.id} />
+                )}
                 <span className={s.summary}>
                   <span className={s.nameLine}>
-                    <b>{name}</b>
+                    {pending ? <Skeleton width="58%" height={13} /> : <b>{name}</b>}
                     {Number.isFinite(when?.getTime()) && (
                       <time>
                         {when.toDateString() === today.toDateString()
@@ -302,6 +342,9 @@ function Inbox({ serviceId, route, onMenu }: Props) {
                           : t('От лица клиента', 'As customer')}{' '}
                       · {draft.text || draft.attachments?.[0]?.file.name}
                     </span>
+                  ) : row.status !== 'client_blocked_bot' &&
+                    (loadingPreviews || (!recent && pending)) ? (
+                    <PreviewLoading />
                   ) : (
                     preview && <span className={s.preview}>{preview}</span>
                   )}
@@ -321,7 +364,13 @@ function Inbox({ serviceId, route, onMenu }: Props) {
               disabled={dialogs.isFetching}
               onClick={() => void dialogs.fetchNextPage()}
             >
-              {dialogs.isFetchingNextPage ? labels.loading : t('Загрузить ещё', 'Load more')}
+              {dialogs.isFetchingNextPage ? (
+                <span role="status" aria-label={labels.loading}>
+                  <Skeleton width={82} height={17} />
+                </span>
+              ) : (
+                t('Загрузить ещё', 'Load more')
+              )}
             </button>
           )}
         </div>
@@ -332,15 +381,16 @@ function Inbox({ serviceId, route, onMenu }: Props) {
           name={nameFor(active)}
           dialog={active}
           account={accountFor(active)}
+          accountPending={loadingAccount(active)}
           back={back}
           showCard={cardPreference ?? wide}
           setShowCard={setCardPreference}
         />
+      ) : opening ? (
+        <ConversationLoading showCard={cardPreference ?? wide} />
       ) : (
         <div className={s.blank}>
-          {dialogs.isPending || lookup?.isPending ? (
-            labels.loading
-          ) : lookup && !q ? (
+          {lookup && !q ? (
             <div role="alert">
               <p>
                 {lookup.isError
@@ -371,6 +421,7 @@ function Inbox({ serviceId, route, onMenu }: Props) {
 function Conversation({
   dialog,
   account,
+  accountPending,
   name,
   back,
   showCard,
@@ -378,6 +429,7 @@ function Conversation({
 }: {
   dialog: DialogDto
   account?: ServiceClientDto
+  accountPending: boolean
   name: string
   back: () => void
   showCard: boolean
@@ -422,25 +474,29 @@ function Conversation({
           >
             <Icon name="back" />
           </button>
-          <div className={s.subject}>
-            <Avatar name={name} id={account?.clientId || dialog.id} size={35} />
-            <div>
-              {account ? (
-                <button
-                  className={s.chatName}
-                  aria-expanded={card}
-                  onClick={() => setShowCard(!showCard)}
-                >
+          {accountPending ? (
+            <SubjectLoading />
+          ) : (
+            <div className={s.subject}>
+              <Avatar name={name} id={account?.clientId || dialog.id} size={35} />
+              <div>
+                {account ? (
+                  <button
+                    className={s.chatName}
+                    aria-expanded={card}
+                    onClick={() => setShowCard(!showCard)}
+                  >
+                    <b>{name}</b>
+                  </button>
+                ) : (
                   <b>{name}</b>
-                </button>
-              ) : (
-                <b>{name}</b>
-              )}
-              {(account?.phone || account?.email) && (
-                <small>{account.phone || account.email}</small>
-              )}
+                )}
+                {(account?.phone || account?.email) && (
+                  <small>{account.phone || account.email}</small>
+                )}
+              </div>
             </div>
-          </div>
+          )}
           {account && <ClientActions account={account} name={name} />}
           {account && (
             <button
@@ -471,10 +527,14 @@ function Conversation({
             loadEarlier={() => earlier.mutate(history.data)}
             earlierError={earlier.isError}
           />
+        ) : history.isPending ? (
+          <TimelineLoading />
         ) : (
-          <p className={s.center}>{history.isPending && t('Загрузка…', 'Loading…')}</p>
+          <div className={s.center} />
         )}
-        {unavailable ? (
+        {accountPending || (history.isPending && !unavailable) ? (
+          <ComposerLoading />
+        ) : unavailable ? (
           <p className={s.offline}>{unavailable}</p>
         ) : (
           history.data &&
@@ -489,6 +549,7 @@ function Conversation({
           )
         )}
       </section>
+      {showCard && accountPending && <DetailLoading />}
       {card && (
         <>
           <button

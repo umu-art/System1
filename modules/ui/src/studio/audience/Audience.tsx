@@ -7,6 +7,14 @@ import { clientsApi, nextPage } from '@/studio/api'
 import { useLocale } from '@/studio/locale'
 import { StudioLink } from '../StudioLink'
 import { Icon } from '../Icon'
+import { Skeleton } from '../Skeleton'
+import {
+  AudienceColumns,
+  AudienceFilterLoading,
+  AudienceHeader,
+  AudienceRowsLoading,
+  AudienceSearch,
+} from './AudienceLoading'
 import styles from './Audience.module.css'
 
 interface AudienceProps {
@@ -17,18 +25,12 @@ interface AudienceProps {
 function useLabels() {
   const { t } = useLocale()
   return {
-    title: t('Аудитория', 'Audience'),
-    menu: t('Открыть меню', 'Open menu'),
-    client: t('Клиент', 'Customer'),
     unnamed: t('Без имени', 'Unnamed customer'),
     blockedOnly: t('Заблокированные', 'Blocked only'),
     reset: t('Сбросить поиск и фильтры', 'Clear search and filters'),
     blocked: t('Заблокирован в сервисе', 'Blocked in this service'),
-    created: t('Дата добавления', 'Date added'),
-    search: t('Поиск по имени, телефону или почте', 'Search by name, phone or email'),
     loaded: t('Поиск среди загруженных', 'Searching loaded customers'),
     of: t('из', 'of'),
-    clear: t('Очистить поиск', 'Clear search'),
     dialogs: t('Открыть диалоги', 'Open conversations'),
     next: t('Загрузить ещё', 'Load more'),
     loading: t('Загружаем клиентов…', 'Loading customers…'),
@@ -99,28 +101,24 @@ function ClientList({ serviceId, onMenu }: AudienceProps) {
   const rows = query ? clients.filter((client) => matches(client, query)) : clients
   const total = list.data?.pages.at(-1)?.total
   const showFilter = blockedOnly || list.hasNextPage || clients.some((client) => client.blocked)
+  const loading = Boolean(serviceId) && list.isPending
   const noClients = list.isSuccess && total === 0 && !blockedOnly && !query
 
   return (
     <section className={styles.page}>
-      <header className={styles.header}>
-        <button type="button" className={styles.menu} onClick={onMenu} aria-label={labels.menu}>
-          <Icon name="menu" />
-        </button>
-        <h1>{labels.title}</h1>
-        <span aria-live="polite">
-          {total !== undefined && (
-            <>
-              {query && rows.length !== total && (
-                <>
-                  {rows.length.toLocaleString(locale)} {labels.of}{' '}
-                </>
-              )}
-              {total.toLocaleString(locale)}
-            </>
-          )}
-        </span>
-      </header>
+      <AudienceHeader onMenu={onMenu}>
+        {loading && <Skeleton width={30} height={12} />}
+        {total !== undefined && (
+          <>
+            {query && rows.length !== total && (
+              <>
+                {rows.length.toLocaleString(locale)} {labels.of}{' '}
+              </>
+            )}
+            {total.toLocaleString(locale)}
+          </>
+        )}
+      </AudienceHeader>
       {noClients ? (
         <div className={styles.blank} role="status">
           <span className={styles.itemIcon}>
@@ -129,37 +127,12 @@ function ClientList({ serviceId, onMenu }: AudienceProps) {
           <h2>{labels.empty}</h2>
         </div>
       ) : (
-        <div className={styles.scroll}>
+        <div className={styles.scroll} data-loading={loading || undefined}>
           <div className={styles.content}>
             {serviceId && (
               <div className={styles.controls}>
-                <div className={styles.search}>
-                  <label>
-                    <Icon name="search" size={16} />
-                    <input
-                      ref={searchField}
-                      type="search"
-                      autoComplete="off"
-                      value={search}
-                      placeholder={labels.search}
-                      aria-label={labels.search}
-                      onChange={(event) => setSearch(event.target.value)}
-                    />
-                  </label>
-                  {search && (
-                    <button
-                      type="button"
-                      className={styles.clear}
-                      aria-label={labels.clear}
-                      onClick={() => {
-                        setSearch('')
-                        searchField.current?.focus()
-                      }}
-                    >
-                      <Icon name="x" size={16} />
-                    </button>
-                  )}
-                </div>
+                <AudienceSearch search={search} onSearch={setSearch} searchField={searchField} />
+                {loading && !showFilter && <AudienceFilterLoading />}
                 {showFilter && (
                   <button
                     type="button"
@@ -173,9 +146,9 @@ function ClientList({ serviceId, onMenu }: AudienceProps) {
                 )}
               </div>
             )}
-            {list.isPending && (
+            {!serviceId && (
               <div role="status" className={styles.blank}>
-                {serviceId ? labels.loading : labels.noService}
+                {labels.noService}
               </div>
             )}
             {list.isError && !list.isFetchNextPageError && (
@@ -197,12 +170,8 @@ function ClientList({ serviceId, onMenu }: AudienceProps) {
                 {total?.toLocaleString(locale)}
               </p>
             )}
-            {(list.isSuccess || rows.length > 0) && (
-              <div className={styles.head}>
-                <span>{labels.client}</span>
-                <span>{labels.created}</span>
-              </div>
-            )}
+            {(loading || list.isSuccess || rows.length > 0) && <AudienceColumns />}
+            {loading && <AudienceRowsLoading />}
             {!list.isError && !list.isPending && rows.length === 0 && (
               <div className={styles.blank} role="status">
                 <h2>
@@ -266,13 +235,12 @@ function ClientList({ serviceId, onMenu }: AudienceProps) {
                   type="button"
                   className={styles.button}
                   disabled={list.isFetching}
+                  aria-label={list.isFetchingNextPage ? labels.loading : undefined}
+                  aria-busy={list.isFetchingNextPage}
                   onClick={() => void list.fetchNextPage()}
                 >
-                  {list.isFetchingNextPage
-                    ? labels.loading
-                    : list.isFetchNextPageError
-                      ? labels.retry
-                      : labels.next}
+                  <span>{list.isFetchNextPageError ? labels.retry : labels.next}</span>
+                  {list.isFetchingNextPage && <Skeleton width="68%" height={12} />}
                 </button>
               </div>
             )}

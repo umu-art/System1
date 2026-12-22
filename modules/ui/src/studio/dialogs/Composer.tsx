@@ -38,6 +38,16 @@ export function Composer({ name, ...recipient }: Recipient & { name: string }) {
   const lock = useRef(false)
   const inbound = direction === 'inbound'
   const ready = !sending && !!(text.trim() || attachments.length)
+  const uploadingIndex = sending ? attachments.findIndex((item) => !item.id) : -1
+  const sendingLabel =
+    uploadingIndex !== -1
+      ? attachments.length === 1
+        ? t('Загружаем файл…', 'Uploading file…')
+        : t(
+            `Загружаем ${uploadingIndex + 1} из ${attachments.length}…`,
+            `Uploading ${uploadingIndex + 1} of ${attachments.length}…`,
+          )
+      : t('Отправляем…', 'Sending…')
   const placeholder = inbound
     ? t('Написать от лица клиента…', 'Write as the customer…')
     : t('Написать сообщение…', 'Write a message…')
@@ -47,8 +57,8 @@ export function Composer({ name, ...recipient }: Recipient & { name: string }) {
   const filename = attachments.find((item) => item.key === failed)?.file.name
   const errors = {
     upload: t(
-      'Не удалось загрузить файл. Проверьте подключение или выберите другой файл.',
-      'Upload failed. Check your connection or choose another file.',
+      'Не удалось загрузить файл. Повторите отправку или выберите другой файл.',
+      'Upload failed. Try sending again or choose another file.',
     ),
     size: t(
       'Файл слишком большой. Выберите файл поменьше.',
@@ -71,7 +81,13 @@ export function Composer({ name, ...recipient }: Recipient & { name: string }) {
 
   function edit(text: string, attachments: Attachment[]) {
     if (sending || confirmation) return
-    update(key, { text, attachments, error: error === 'unknown' ? error : undefined })
+    const keepFailure = failed && attachments.some((item) => item.key === failed)
+    update(key, {
+      text,
+      attachments,
+      failed: keepFailure ? failed : undefined,
+      error: keepFailure || error === 'unknown' ? error : undefined,
+    })
   }
   function add(files: FileList, media: boolean) {
     edit(text, [...attachments, ...Array.from(files, (file) => attachmentFor(file, media))])
@@ -91,15 +107,19 @@ export function Composer({ name, ...recipient }: Recipient & { name: string }) {
     const queryKey = historyKey(serviceId, dialogId)
     let files = attachments
     try {
-      const prepared = await prepareFiles(recipient, attachments, ({ file, kind }) =>
-        filesApi.uploadFile({
-          serviceId,
-          dialogId,
-          kind,
-          name: file.name,
-          body: file,
-          mimeType: file.type || 'application/octet-stream',
-        }),
+      const prepared = await prepareFiles(
+        recipient,
+        attachments,
+        ({ file, kind }) =>
+          filesApi.uploadFile({
+            serviceId,
+            dialogId,
+            kind,
+            name: file.name,
+            body: file,
+            mimeType: file.type || 'application/octet-stream',
+          }),
+        (files) => update(key, { text, attachments: files, sending: true }),
       )
       files = prepared.files
       if (!prepared.ok) {
@@ -141,6 +161,7 @@ export function Composer({ name, ...recipient }: Recipient & { name: string }) {
 
   return (
     <form
+      autoComplete="off"
       className={s.composerWrap}
       onSubmit={(event) => {
         event.preventDefault()
@@ -162,6 +183,7 @@ export function Composer({ name, ...recipient }: Recipient & { name: string }) {
           <AttachmentList
             files={attachments}
             disabled={!!sending}
+            uploading={attachments[uploadingIndex]?.key}
             failed={failed}
             remove={(key) =>
               edit(
@@ -206,7 +228,7 @@ export function Composer({ name, ...recipient }: Recipient & { name: string }) {
           />
           {sending && (
             <span className={s.sending} role="status">
-              {t('Отправляем…', 'Sending…')}
+              {sendingLabel}
             </span>
           )}
           <button

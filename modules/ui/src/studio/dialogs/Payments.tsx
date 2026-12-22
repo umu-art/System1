@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { ResponseError, type SalesOperationStatus, type SalesPayment } from 's1-ui-api'
 import { salesApi } from '@/studio/api'
 import { useLocale } from '@/studio/locale'
+import { Skeleton } from '../Skeleton'
 import { Avatar } from '../Avatar'
 import { Icon } from '../Icon'
 import confirm from '../Confirmation.module.css'
@@ -111,7 +112,17 @@ function History({ serviceId, clientId, clientName }: Scope) {
   return (
     <section ref={section} className={s.section} aria-label={title}>
       <h3>{title}</h3>
-      {list.isPending && <p role="status">{t('Загрузка…', 'Loading…')}</p>}
+      {list.isPending && (
+        <div
+          role="status"
+          aria-label={t('Загрузка счетов', 'Loading invoices')}
+          className={s.placeholder}
+        >
+          <Skeleton width="36%" height={12} />
+          <Skeleton width="24%" height={12} />
+          <Skeleton width="27%" height={12} />
+        </div>
+      )}
       {list.isSuccess && !payments.length && (
         <p role="status">{t('Счетов пока нет', 'No invoices yet')}</p>
       )}
@@ -158,7 +169,13 @@ function History({ serviceId, clientId, clientName }: Scope) {
             disabled={list.isFetching}
             onClick={() => void showMore()}
           >
-            {list.isFetchingNextPage ? t('Загрузка…', 'Loading…') : t('Показать ещё', 'Show more')}
+            {list.isFetchingNextPage ? (
+              <span role="status" aria-label={t('Загрузка счетов', 'Loading invoices')}>
+                <Skeleton width={82} height={19} />
+              </span>
+            ) : (
+              t('Показать ещё', 'Show more')
+            )}
           </button>
         )
       )}

@@ -3,6 +3,7 @@ import { Popover } from 'radix-ui'
 import { lazy, Suspense, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import { type OwnerDto, ResponseError, type ServiceDto } from 's1-ui-api'
 import { navigate } from '@/lib/router'
+import { PickerLoading, SectionLoading } from './StudioLoading'
 import { StudioLink } from './StudioLink'
 import { readRoute, sections, studioPath, type Destination } from './routes'
 import { useMe, logout } from '@/lib/auth'
@@ -214,11 +215,8 @@ function Workspace({ owner, onLegacy, path }: StudioProps & { owner: OwnerDto })
     ? t('Развернуть меню', 'Expand sidebar')
     : t('Свернуть меню', 'Collapse sidebar')
   const close = t('Закрыть меню', 'Close menu')
-  const loading = (
-    <div role="status" className={s.center}>
-      {t('Загрузка…', 'Loading…')}
-    </div>
-  )
+  const resolvingService = services.isPending || (directId && lookup.isPending)
+  const loading = <SectionLoading route={route} onMenu={onMenu} />
   return (
     <div className={s.studio} data-studio="" data-compact={compact} data-menu={open}>
       {open && <button className={s.scrim} aria-label={close} onClick={() => setOpen(false)} />}
@@ -239,17 +237,21 @@ function Workspace({ owner, onLegacy, path }: StudioProps & { owner: OwnerDto })
             <Icon name="x" size={18} />
           </button>
         </div>
-        <ServicePicker
-          active={active}
-          services={services.data ?? []}
-          ownerId={owner.id}
-          select={(service) => {
-            if (service.id !== active?.id || unavailable) {
-              go(service.id, { section })
-            }
-            setOpen(false)
-          }}
-        />
+        {resolvingService ? (
+          <PickerLoading />
+        ) : (
+          <ServicePicker
+            active={active}
+            services={services.data ?? []}
+            ownerId={owner.id}
+            select={(service) => {
+              if (service.id !== active?.id || unavailable) {
+                go(service.id, { section })
+              }
+              setOpen(false)
+            }}
+          />
+        )}
         {sections.map((page) => {
           const icon = icons[page]
           return (
@@ -275,7 +277,7 @@ function Workspace({ owner, onLegacy, path }: StudioProps & { owner: OwnerDto })
         <Profile owner={owner} onLegacy={onLegacy} />
       </nav>
       <main className={s.main} key={active?.id}>
-        {services.isPending || (directId && lookup.isPending) ? (
+        {resolvingService ? (
           loading
         ) : failure || !active || !route ? (
           <div className={s.center}>

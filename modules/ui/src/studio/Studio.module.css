@@ -151,6 +151,17 @@
   gap: 8px;
   flex: none;
 }
+.rail div:is(.picker, .item, .account) {
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+}
+.rail div.item {
+  min-height: 42px;
+}
+.rail div.account {
+  min-height: 55px;
+}
 .picker:hover {
   border-color: #c9c9c9;
 }

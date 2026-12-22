@@ -86,6 +86,7 @@ export function ServicePicker({ active, services, select, ownerId, createOnly }:
               <label className={s.find}>
                 <Icon name="search" size={16} />
                 <input
+                  autoComplete="off"
                   placeholder={t('Найти сервис', 'Find a service')}
                   value={search}
                   onChange={(event) => setSearch(event.currentTarget.value)}
@@ -151,6 +152,7 @@ export function ServicePicker({ active, services, select, ownerId, createOnly }:
             <label>
               {t('Название сервиса', 'Service name')}
               <input
+                autoComplete="off"
                 ref={nameField}
                 value={name}
                 maxLength={1024}

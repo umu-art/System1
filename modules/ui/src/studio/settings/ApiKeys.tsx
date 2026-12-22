@@ -3,8 +3,17 @@ import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { ResponseError, type HttpCredentialReference } from 's1-ui-api'
 import { workflowsApi } from '@/studio/api'
 import { useLocale } from '@/studio/locale'
-import { Actions, Feedback, LoadError, statusCode, useWrite, type PanelProps } from './controls'
+import {
+  Actions,
+  Feedback,
+  LoadError,
+  SettingsInput,
+  statusCode,
+  useWrite,
+  type PanelProps,
+} from './controls'
 import { Icon } from '../Icon'
+import { SettingsRowsLoading } from './SettingsLoading'
 import {
   issueText,
   rejectedFields,
@@ -47,12 +56,9 @@ function KeyInput({
     <>
       <label className={s.field}>
         {label}
-        <input
+        <SettingsInput
           name={name}
-          type={name === 'secret' ? 'password' : name === 'origin' ? 'url' : 'text'}
-          autoComplete={name === 'secret' ? 'new-password' : 'off'}
-          autoCapitalize="none"
-          spellCheck={false}
+          type={name === 'origin' ? 'url' : 'text'}
           autoFocus={focus}
           placeholder={placeholder}
           aria-describedby={description}
@@ -274,11 +280,11 @@ export function ApiKeys({ serviceId, busy, setBusy }: PanelProps) {
     <>
       <div className={s.heading}>
         <h2 tabIndex={-1}>{t('Ключи API', 'API keys')}</h2>
-        {editor !== 'create' && keys.isSuccess && (
+        {editor !== 'create' && !keys.isError && (
           <button
             type="button"
             className={s.primary}
-            disabled={busy}
+            disabled={busy || keys.isPending}
             onClick={() => edit('create')}
           >
             <Icon name="plus" size={16} />
@@ -287,11 +293,7 @@ export function ApiKeys({ serviceId, busy, setBusy }: PanelProps) {
         )}
       </div>
       <Feedback message={write.notice} />
-      {keys.isPending && (
-        <p className={s.empty} role="status">
-          {t('Загрузка ключей…', 'Loading keys…')}
-        </p>
-      )}
+      {keys.isPending && <SettingsRowsLoading section="keys" />}
       {keys.isError && (
         <LoadError onRetry={() => void keys.refetch()}>
           {unavailable(statusCode(keys.error)) ||

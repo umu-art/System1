@@ -5,8 +5,17 @@ import type { WorkflowBlockDto } from 's1-ui-api'
 import { workflowsApi, workflowBlocksApi } from '@/studio/api'
 import { useLocale, type Locale } from '@/studio/locale'
 import { Icon } from '../Icon'
+import { Skeleton } from '../Skeleton'
 import { StudioLink } from '../StudioLink'
 import { Graph } from './Graph'
+import {
+  GraphLoading,
+  LibraryControls,
+  RowLoading,
+  ScenarioHeading,
+  ScenariosLoading,
+  TabLoading,
+} from './ScenariosLoading'
 import { readGraph } from './workflow'
 import css from './Scenarios.module.css'
 
@@ -17,7 +26,7 @@ type Props = {
   onSelect: (id?: string, replace?: boolean) => void
   onMenu: () => void
 }
-type Tab = { id: string; title: string; subtitle: string; trigger: string }
+type Tab = { id: string; title: string; subtitle: string; trigger: string; pending: boolean }
 
 const russianPlural = new Intl.PluralRules('ru')
 
@@ -103,7 +112,9 @@ function ScenarioTabs({
       >
         {tabs.map((tab) => {
           const active = tab.id === current
-          const label = t('Закрыть вкладку «' + tab.title + '»', 'Close tab “' + tab.title + '”')
+          const label = tab.pending
+            ? t('Закрыть вкладку', 'Close tab')
+            : t('Закрыть вкладку «' + tab.title + '»', 'Close tab “' + tab.title + '”')
           return (
             <div
               key={tab.id}
@@ -115,13 +126,24 @@ function ScenarioTabs({
                 serviceId={serviceId}
                 route={{ section: 'scenarios', workflowId: tab.id }}
                 className={css.choose}
-                title={[tab.title, tab.trigger, tab.subtitle].filter(Boolean).join(' · ')}
+                title={
+                  tab.pending
+                    ? undefined
+                    : [tab.title, tab.trigger, tab.subtitle].filter(Boolean).join(' · ')
+                }
+                aria-label={tab.pending ? t('Загрузка сценария', 'Loading workflow') : undefined}
                 aria-current={active ? 'page' : 'false'}
                 onFollow={() => open(tab.id)}
               >
-                <Icon name="workflow" size={17} />
-                <span className={css.cut}>{tab.title}</span>
-                <small className={css.cut}>{tab.subtitle}</small>
+                {tab.pending ? (
+                  <TabLoading />
+                ) : (
+                  <>
+                    <Icon name="workflow" size={17} />
+                    <span className={css.cut}>{tab.title}</span>
+                    <small className={css.cut}>{tab.subtitle}</small>
+                  </>
+                )}
               </StudioLink>
               <button
                 className={css.icon}
@@ -159,19 +181,28 @@ function ScenarioTabs({
           }}
         >
           <DropdownMenu.Label className={css.popTitle}>{heading}</DropdownMenu.Label>
-          {rows.map((row) => (
-            <DropdownMenu.Item
-              key={row.id}
-              className={css.menuRow}
-              aria-current={current === row.id ? 'page' : undefined}
-              textValue={row.title}
-              onSelect={() => open(row.id)}
-            >
-              <Icon name="workflow" size={17} />
-              <span>{row.title}</span>
-              {row.id === current ? <Icon name="check" size={15} /> : <i />}
-            </DropdownMenu.Item>
-          ))}
+          {rows.map((row) =>
+            row.pending ? (
+              <div key={row.id} className={css.menuRow} aria-hidden="true">
+                <Icon name="workflow" size={17} />
+                <span>
+                  <Skeleton width={86} height={12} />
+                </span>
+              </div>
+            ) : (
+              <DropdownMenu.Item
+                key={row.id}
+                className={css.menuRow}
+                aria-current={current === row.id ? 'page' : undefined}
+                textValue={row.title}
+                onSelect={() => open(row.id)}
+              >
+                <Icon name="workflow" size={17} />
+                <span>{row.title}</span>
+                {row.id === current ? <Icon name="check" size={15} /> : <i />}
+              </DropdownMenu.Item>
+            ),
+          )}
         </DropdownMenu.Content>
       </DropdownMenu.Root>
     </div>
@@ -227,8 +258,6 @@ function Workspace({ serviceId, ownerId: userId, workflowId: current, onSelect, 
   const retry = t('Повторить', 'Retry')
   const error = t('Не удалось загрузить этапы', 'Couldn’t load steps')
   const corrupt = t('Не удалось прочитать граф', 'Couldn’t read graph')
-  const loading = t('Загрузка…', 'Loading…')
-  const placeholder = t('Поиск сценариев', 'Search workflows')
   const rows = items.map(({ workflowId: id }, index) => {
     const query = graphs[index]
     const steps = query.data
@@ -248,16 +277,14 @@ function Workspace({ serviceId, ownerId: userId, workflowId: current, onSelect, 
             : steps
               ? t('Нет точки входа', 'No entry point')
               : ''
-    const subtitle = query.isPending
-      ? loading
-      : query.isError
-        ? error
-        : !steps
-          ? corrupt
-          : blocks.some((step) => step.invalid)
-            ? t('Ошибка в графе', 'Graph error')
-            : blockCount(steps.size, locale)
-    return { id, title, subtitle, trigger, steps, query }
+    const subtitle = query.isError
+      ? error
+      : !steps
+        ? corrupt
+        : blocks.some((step) => step.invalid)
+          ? t('Ошибка в графе', 'Graph error')
+          : blockCount(steps.size, locale)
+    return { id, title, subtitle, trigger, steps, query, pending: query.isPending }
   })
   const byId = new Map(rows.map((row) => [row.id, row]))
   const tabIds = useMemo(() => {
@@ -269,8 +296,10 @@ function Workspace({ serviceId, ownerId: userId, workflowId: current, onSelect, 
   }, [list.data, opened, current])
   const tabs = tabIds.flatMap((id) => byId.get(id) ?? [])
   const active = current && byId.get(current)
-  const filtered = rows.filter((row) =>
-    [row.title, row.trigger].join(' ').toLowerCase().includes(search.trim().toLowerCase()),
+  const filtered = rows.filter(
+    (row) =>
+      row.pending ||
+      [row.title, row.trigger].join(' ').toLowerCase().includes(search.trim().toLowerCase()),
   )
 
   useLayoutEffect(() => {
@@ -290,6 +319,10 @@ function Workspace({ serviceId, ownerId: userId, workflowId: current, onSelect, 
       tabIds.filter((value) => value !== id),
     )
     if (id === current) onSelect(tabIds[index + 1] ?? tabIds[index - 1], true)
+  }
+
+  if (list.isPending || (current && !active && list.isFetching && !list.isError)) {
+    return <ScenariosLoading editor={Boolean(current)} onMenu={onMenu} onBack={() => onSelect()} />
   }
 
   return (
@@ -318,17 +351,7 @@ function Workspace({ serviceId, ownerId: userId, workflowId: current, onSelect, 
           />
         </header>
       ) : (
-        <header className={css.top}>
-          <button
-            className={css.mobile}
-            onClick={onMenu}
-            title={t('Меню', 'Menu')}
-            aria-label={t('Меню', 'Menu')}
-          >
-            <Icon name="menu" />
-          </button>
-          <h1>{t('Сценарии', 'Workflows')}</h1>
-        </header>
+        <ScenarioHeading onMenu={onMenu} />
       )}
       {list.isError && (
         <div className={css.notice} role="alert">
@@ -337,14 +360,10 @@ function Workspace({ serviceId, ownerId: userId, workflowId: current, onSelect, 
       )}
       {current && !active && (
         <div className={css.blank}>
-          {list.isPending || list.isFetching ? (
-            <p role="status">{loading}</p>
-          ) : (
-            !list.isError && (
-              <h2 role="alert">
-                {t('Сценарий недоступен в этом сервисе', 'Workflow unavailable in this service')}
-              </h2>
-            )
+          {!list.isError && (
+            <h2 role="alert">
+              {t('Сценарий недоступен в этом сервисе', 'Workflow unavailable in this service')}
+            </h2>
           )}
           <button className={css.returnLink} onClick={() => onSelect(undefined, true)}>
             <Icon name="back" size={16} />
@@ -354,11 +373,6 @@ function Workspace({ serviceId, ownerId: userId, workflowId: current, onSelect, 
       )}
       {!current && (
         <div className={css.scroll}>
-          {list.isPending && (
-            <p role="status" className={css.empty}>
-              {loading}
-            </p>
-          )}
           {list.isSuccess && !rows.length && (
             <div className={css.blank}>
               <span className={css.itemIcon}>
@@ -369,44 +383,38 @@ function Workspace({ serviceId, ownerId: userId, workflowId: current, onSelect, 
           )}
           {!!rows.length && (
             <div className={css.library}>
-              <label className={css.search}>
-                <Icon name="search" size={16} />
-                <input
-                  type="search"
-                  value={search}
-                  placeholder={placeholder}
-                  aria-label={placeholder}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-              </label>
-              <div className={css.heading}>
-                <span>{t('Название', 'Name')}</span>
-                <span>{t('Когда начинается', 'When it starts')}</span>
-              </div>
+              <LibraryControls search={search} onSearch={setSearch} />
               <div>
-                {filtered.map(({ id, subtitle, title, trigger }) => (
-                  <StudioLink
-                    key={id}
-                    serviceId={serviceId}
-                    route={{ section: 'scenarios', workflowId: id }}
-                    className={css.line}
-                    onFollow={() => open(id)}
-                  >
-                    <span className={css.flowTitle}>
-                      <span className={css.itemIcon}>
-                        <Icon name="workflow" size={18} />
+                {filtered.some((row) => row.pending) && (
+                  <span role="status" aria-label={t('Загрузка сценариев', 'Loading workflows')} />
+                )}
+                {filtered.map(({ id, subtitle, title, trigger, pending }, index) =>
+                  pending ? (
+                    <RowLoading key={id} index={index} />
+                  ) : (
+                    <StudioLink
+                      key={id}
+                      serviceId={serviceId}
+                      route={{ section: 'scenarios', workflowId: id }}
+                      className={css.line}
+                      onFollow={() => open(id)}
+                    >
+                      <span className={css.flowTitle}>
+                        <span className={css.itemIcon}>
+                          <Icon name="workflow" size={18} />
+                        </span>
+                        <span className={css.description}>
+                          <b title={title} className={css.cut}>
+                            {title}
+                          </b>
+                          {trigger && <span>{subtitle}</span>}
+                        </span>
                       </span>
-                      <span className={css.description}>
-                        <b title={title} className={css.cut}>
-                          {title}
-                        </b>
-                        {trigger && <span>{subtitle}</span>}
-                      </span>
-                    </span>
-                    <span className={css.trigger}>{trigger || subtitle}</span>
-                    <Icon name="r" size={15} />
-                  </StudioLink>
-                ))}
+                      <span className={css.trigger}>{trigger || subtitle}</span>
+                      <Icon name="r" size={15} />
+                    </StudioLink>
+                  ),
+                )}
                 {!filtered.length && (
                   <p className={css.empty}>
                     {t('Сценариев по этому запросу нет', 'No matching workflows')}
@@ -419,20 +427,21 @@ function Workspace({ serviceId, ownerId: userId, workflowId: current, onSelect, 
       )}
       {tabs.map(({ id, steps, query }) => (
         <div key={id} className={css.panel} hidden={id !== current}>
-          {query.isPending ? (
-            <p className={css.empty}>{loading}</p>
-          ) : query.isError || !steps ? (
+          {(query.isError || (!query.isPending && !steps)) && (
             <div className={css.notice} role="alert">
               {query.isError ? error : corrupt}{' '}
               <button onClick={() => void query.refetch()}>{retry}</button>
             </div>
-          ) : !steps.size ? (
-            <p className={css.empty}>
-              {t('В этом сценарии ещё нет этапов', 'This workflow has no steps yet')}
-            </p>
-          ) : (
-            <Graph steps={steps} />
           )}
+          {query.isPending && <GraphLoading />}
+          {steps &&
+            (steps.size ? (
+              <Graph steps={steps} />
+            ) : (
+              <p className={css.empty}>
+                {t('В этом сценарии ещё нет этапов', 'This workflow has no steps yet')}
+              </p>
+            ))}
         </div>
       ))}
     </section>

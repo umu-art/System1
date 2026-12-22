@@ -4,6 +4,7 @@ import type { ChannelDto } from 's1-ui-api'
 import { channelsApi, nextPage } from '@/studio/api'
 import { useLocale } from '@/studio/locale'
 import { Actions, Feedback, LoadError, SecretField, useWrite, type PanelProps } from './controls'
+import { SettingsRowsLoading } from './SettingsLoading'
 import telegram from './telegram.svg'
 import max from './max.svg'
 import { Icon } from '../Icon'
@@ -239,11 +240,7 @@ export function Channels({ serviceId, busy, setBusy }: PanelProps) {
       </div>
       <Feedback message={write.notice} />
       {editor?.type === 'create' && form()}
-      {channels.isPending && (
-        <p role="status" className={s.empty}>
-          {t('Загрузка каналов…', 'Loading channels…')}
-        </p>
-      )}
+      {channels.isPending && <SettingsRowsLoading section="channels" />}
       {channels.isError && !channels.isFetchNextPageError && (
         <LoadError onRetry={() => void channels.refetch()}>
           {t('Не удалось загрузить каналы.', 'Could not load channels.')}
@@ -311,12 +308,12 @@ export function Channels({ serviceId, busy, setBusy }: PanelProps) {
         <button
           type="button"
           disabled={busy || channels.isFetching}
+          aria-busy={channels.isFetchingNextPage}
           className={s.more}
           onClick={() => void channels.fetchNextPage()}
         >
-          {channels.isFetchingNextPage
-            ? t('Загрузка…', 'Loading…')
-            : t('Показать ещё', 'Show more')}
+          <span>{t('Показать ещё', 'Show more')}</span>
+          {channels.isFetchingNextPage && <span aria-hidden="true" className={s.spinner} />}
         </button>
       )}
     </>

@@ -1,4 +1,11 @@
-import { useId, useRef, useState, type ReactNode } from 'react'
+import {
+  useId,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+  type SyntheticEvent,
+} from 'react'
 import { ResponseError } from 's1-ui-api'
 import { useLocale } from '@/studio/locale'
 import { Icon } from '../Icon'
@@ -80,6 +87,38 @@ export function LoadError({ children, onRetry }: { children: ReactNode; onRetry:
   )
 }
 
+// Browser password managers treat type="password" as a sign-in field even with
+// autocomplete disabled. Keep the native mask where text-security is unavailable.
+const canMaskText = typeof CSS !== 'undefined' && CSS.supports?.('-webkit-text-security', 'disc')
+const secretStyle = { WebkitTextSecurity: 'disc', letterSpacing: '0.03em' }
+
+function preventTransfer(event: SyntheticEvent) {
+  event.preventDefault()
+}
+
+export function SettingsInput({ name, type, ...props }: ComponentProps<'input'>) {
+  const secret = name === 'secret'
+  const blockTransfer = secret ? preventTransfer : undefined
+  return (
+    <input
+      {...props}
+      name={name}
+      type={secret ? (canMaskText ? 'text' : 'password') : type}
+      style={secret ? secretStyle : props.style}
+      autoComplete="off"
+      autoCapitalize="none"
+      autoCorrect="off"
+      spellCheck={false}
+      data-1p-ignore="true"
+      data-lpignore="true"
+      data-bwignore="true"
+      onCopy={blockTransfer}
+      onCut={blockTransfer}
+      onDragStart={blockTransfer}
+    />
+  )
+}
+
 export function SecretField({
   label,
   hint,
@@ -96,14 +135,10 @@ export function SecretField({
     <>
       <label className={s.field}>
         {label}
-        <input
-          type="password"
+        <SettingsInput
           aria-describedby={hintId}
           name="secret"
           placeholder={placeholder}
-          autoComplete="new-password"
-          spellCheck={false}
-          autoCapitalize="none"
           autoFocus={focus}
           required
         />

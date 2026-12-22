@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type ReactNode, type CSSProperties } from 'react'
 import { useLocale } from '@/studio/locale'
+import { Skeleton } from '../Skeleton'
 import { Icon } from '../Icon'
 import { labels } from './copy'
 import { fileContentUrl, filesApi } from './files'
@@ -90,9 +91,14 @@ export function MessageFile({ id, serviceId, dialogId }: MessageFileProps) {
 
   if (!file.data) {
     return (
-      <div ref={container} className={styles.fileStatus}>
-        <Icon name="pin" size={15} />
-        {t(...labels.loadingFile)}
+      <div
+        ref={container}
+        className={styles.fileStatus}
+        role="status"
+        aria-label={t(...labels.loadingFile)}
+      >
+        <Skeleton width={32} height={32} radius={8} />
+        <Skeleton width={112} height={13} />
       </div>
     )
   }

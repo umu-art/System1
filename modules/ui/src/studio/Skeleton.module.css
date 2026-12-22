@@ -1,0 +1,25 @@
+.shape {
+  display: block;
+  width: 100%;
+  height: 14px;
+  max-width: 100%;
+  border-radius: 6px;
+  background: #ededee;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .shape {
+    animation: breathe 1.65s ease-in-out infinite;
+  }
+}
+
+@keyframes breathe {
+  0%,
+  100% {
+    opacity: 0.94;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}

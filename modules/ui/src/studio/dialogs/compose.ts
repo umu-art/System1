@@ -9,6 +9,13 @@ export type Attachment = {
 
 export type Recipient = { serviceId: string; dialogId: string; clientId: string }
 
+export function attachmentStatus(item: Attachment, uploading?: string, failed?: string) {
+  if (item.id) return 'uploaded'
+  if (item.key === failed) return 'failed'
+  if (!uploading) return 'attached'
+  return item.key === uploading ? 'uploading' : 'queued'
+}
+
 export function draftKey(
   { serviceId, dialogId, clientId }: Recipient,
   direction: MessageDirection,
@@ -47,6 +54,7 @@ export async function prepareFiles(
     attachment: Attachment,
     index: number,
   ) => Promise<Pick<FileDto, 'id' | 'serviceId' | 'dialogId'>>,
+  onUploaded?: (files: Attachment[]) => void,
 ) {
   const prepared = files.slice()
   const ids: string[] = []
@@ -64,6 +72,7 @@ export async function prepareFiles(
     } catch (cause) {
       return { ok: false as const, files: prepared, failed: item, cause }
     }
+    onUploaded?.(prepared.slice())
   }
   return { ok: true as const, files: prepared, ids }
 }

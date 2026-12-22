@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState 
 import { Icon } from '../Icon'
 import { useLocale } from '../locale'
 import { layout, width, height } from './layout'
+import { GraphLoading } from './ScenariosLoading'
 import type { Step } from './workflow'
 import css from './Graph.module.css'
 
@@ -531,33 +532,29 @@ function View({ diagram, steps }: { diagram: Diagram; steps: Map<string, Step> }
 
 export function Graph({ steps }: { steps: Map<string, Step> }) {
   const { t } = useLocale()
-  const [diagram, setDiagram] = useState<Diagram | null>()
+  // Keep the graph and its inspector on the same snapshot while arranging updated steps.
+  const [scene, setScene] = useState<{ diagram: Diagram; steps: Map<string, Step> } | null>()
   useEffect(() => {
     let disposed = false
-    setDiagram(undefined)
+    setScene((current) => current ?? undefined)
     layout(steps).then(
       (result) => {
-        if (!disposed) setDiagram(result)
+        if (!disposed) setScene({ diagram: result, steps })
       },
       () => {
-        if (!disposed) setDiagram(null)
+        if (!disposed) setScene(null)
       },
     )
     return () => {
       disposed = true
     }
   }, [steps])
-  if (diagram === undefined)
-    return (
-      <p role="status" className={css.empty}>
-        {t('Строим граф…', 'Arranging steps…')}
-      </p>
-    )
-  if (!diagram?.cards.length)
+  if (scene === undefined) return <GraphLoading />
+  if (!scene?.diagram.cards.length)
     return (
       <p role="alert" className={css.empty}>
         {t('Граф не удалось построить', 'Couldn’t arrange the graph')}
       </p>
     )
-  return <View diagram={diagram} steps={steps} />
+  return <View {...scene} />
 }

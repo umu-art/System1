@@ -355,3 +355,29 @@
     height: 28px;
   }
 }
+
+.canvas.pending {
+  background-image: radial-gradient(circle, #dce1e7 1px, transparent 1px);
+  background-size: 18px 18px;
+  background-position: -9px -9px;
+  pointer-events: none;
+}
+/* Match the entry point of graphs that open at reading scale. */
+.pending .plane {
+  top: 68px;
+  right: 0;
+  margin-inline: auto;
+  width: max-content;
+  display: grid;
+  gap: 66px;
+  transform-origin: top center;
+  transform: scale(clamp(0.75, (100cqw - 32px) / 964px, 1));
+}
+.pending .node {
+  position: relative;
+}
+@container (height < 370px) {
+  .pending .plane {
+    top: 54px;
+  }
+}

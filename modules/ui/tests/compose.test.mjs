@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   attachmentFor,
+  attachmentStatus,
   draftKey,
   messageRequest,
   prepareFiles,
@@ -64,11 +65,43 @@ test('retry skips earlier uploads and preserves the order of all files', async (
 
 test('uploads returned for another service or conversation cannot be sent', async () => {
   for (const patch of [{ serviceId: 'other' }, { dialogId: 'other' }, { id: '' }]) {
-    const result = await prepareFiles(recipient, [photo()], async () => ({
-      ...upload('a'),
-      ...patch,
-    }))
+    const progress = []
+    const result = await prepareFiles(
+      recipient,
+      [photo()],
+      async () => ({ ...upload('a'), ...patch }),
+      (items) => progress.push(items),
+    )
+    assert.equal(progress.length, 0)
     assert.equal(result.ok, false)
     assert.equal(result.files[0].id, undefined)
   }
+})
+
+test('attachments report progress only after a confirmed upload, including retries', async () => {
+  const files = [photo(), photo(), photo()]
+  const statuses = (items, active, failed) =>
+    items.map((item) => attachmentStatus(item, active?.key, failed?.key))
+  assert.deepEqual(statuses(files), ['attached', 'attached', 'attached'])
+  assert.deepEqual(statuses(files, files[0]), ['uploading', 'queued', 'queued'])
+  const progress = []
+  const track = (items) => progress.push(items)
+  const first = await prepareFiles(
+    recipient,
+    files,
+    async (_, index) => {
+      if (index === 1) throw new Error('Interrupted')
+      return upload(String(index))
+    },
+    track,
+  )
+  assert.equal(progress.length, 1)
+  assert.deepEqual(statuses(progress[0], files[1]), ['uploaded', 'uploading', 'queued'])
+  assert.deepEqual(statuses(first.files, null, first.failed), ['uploaded', 'failed', 'attached'])
+
+  const retry = await prepareFiles(recipient, first.files, async (_, i) => upload(String(i)), track)
+  assert.deepEqual(retry.ids, ['0', '1', '2'])
+  assert.equal(progress.length, 3)
+  assert.deepEqual(statuses(progress[1], files[2]), ['uploaded', 'uploaded', 'uploading'])
+  assert.deepEqual(statuses(progress[2]), ['uploaded', 'uploaded', 'uploaded'])
 })

@@ -45,6 +45,13 @@
   color: #85868a;
 }
 
+.earlier button {
+  position: relative;
+}
+.earlierLoading {
+  position: absolute;
+  inset-inline: 9px;
+}
 .earlier button,
 .fileStatus button {
   padding: 4px 9px;

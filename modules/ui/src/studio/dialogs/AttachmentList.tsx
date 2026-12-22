@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../Icon'
 import { useLocale } from '../locale'
-import type { Attachment } from './compose'
+import { attachmentStatus, type Attachment } from './compose'
 import s from './AttachmentList.module.css'
 
 function Thumbnail({ item }: { item: Attachment }) {
@@ -31,56 +31,75 @@ export function AttachmentList({
   files,
   remove,
   disabled,
+  uploading,
   failed,
 }: {
   files: Attachment[]
   remove: (key: string) => void
   disabled: boolean
+  uploading?: string
   failed?: string
 }) {
   const { t, locale } = useLocale()
   const row = useRef<HTMLUListElement>(null)
   const last = files[files.length - 1]?.key
+  const labels = {
+    attached: t('Прикреплён', 'Attached'),
+    queued: t('В очереди', 'Queued'),
+    uploading: t('Загрузка…', 'Uploading…'),
+    uploaded: t('Загружен', 'Uploaded'),
+    failed: t('Ошибка загрузки', 'Upload failed'),
+  }
   useEffect(() => {
     const target = row.current
     if (!target) return
-    if (failed) {
+    if (failed || uploading) {
       target
-        .querySelector('[data-failed=true]')
+        .querySelector('[data-state="failed"], [data-state="uploading"]')
         ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-    } else {
+    } else if (!disabled) {
       target.scrollLeft = target.scrollWidth
     }
-  }, [last, failed])
+  }, [last, failed, uploading, disabled])
   return (
     <ul className={s.list} aria-label={t('Вложения', 'Attachments')} ref={row}>
       {files.map((item) => {
-        const { key, file, kind } = item
-        const media = kind === 'photo' || kind === 'video'
+        const { key, file } = item
+        const status = attachmentStatus(item, uploading, failed)
         const kb = file.size / 1000
         const size = new Intl.NumberFormat(locale, {
           style: 'unit',
           unit: kb >= 1000 ? 'megabyte' : 'kilobyte',
           maximumFractionDigits: 1,
         }).format(kb >= 1000 ? kb / 1000 : kb)
+        const description =
+          status === 'attached'
+            ? t('Загрузится при отправке', 'Upload starts when you send')
+            : labels[status]
         return (
-          <li key={key} title={file.name} data-media={media} data-failed={key === failed}>
-            <Thumbnail item={item} />
-            {!media && (
-              <span className={s.info}>
-                <span dir="auto">{file.name}</span>
-                <small>{size}</small>
-              </span>
+          <li key={key} title={`${file.name} · ${size} · ${description}`} data-state={status}>
+            <span className={s.thumbnail} aria-hidden="true">
+              <Thumbnail item={item} />
+            </span>
+            <span className={s.info}>
+              <span dir="auto">{file.name}</span>
+              <small>
+                {status === 'queued' && <Icon name="clock" size={13} />}
+                {status === 'uploading' && <span className={s.spinner} aria-hidden="true" />}
+                {status === 'uploaded' && <Icon name="check" size={14} />}
+                {labels[status]}
+              </small>
+            </span>
+            {!disabled && (
+              <button
+                type="button"
+                title={t('Убрать файл', 'Remove file')}
+                aria-label={t('Убрать файл', 'Remove file') + ' · ' + file.name}
+                onClick={() => remove(key)}
+              >
+                <Icon name="x" size={14} />
+              </button>
             )}
-            <button
-              type="button"
-              disabled={disabled}
-              title={t('Убрать файл', 'Remove file')}
-              aria-label={t('Убрать файл', 'Remove file') + ' · ' + file.name}
-              onClick={() => remove(key)}
-            >
-              <Icon name="x" size={14} />
-            </button>
           </li>
         )
       })}
