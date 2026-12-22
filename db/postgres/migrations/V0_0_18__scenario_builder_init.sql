@@ -10,8 +10,7 @@ create table if not exists scenario_builder.sessions
     guest_token_hash varchar(64),
     constraint pk_sessions primary key (id),
     constraint fk_sessions_on_service_id foreign key (service_id) references owners.services on delete restrict,
-    constraint fk_sessions_on_owner_id foreign key (owner_id) references owners.owners on delete restrict,
-    constraint sessions_access_check check (num_nonnulls(service_id, owner_id, guest_token_hash) = 1)
+    constraint fk_sessions_on_owner_id foreign key (owner_id) references owners.owners on delete restrict
 );
 
 create table if not exists scenario_builder.operations
@@ -26,17 +25,7 @@ create table if not exists scenario_builder.operations
     error_code   varchar(50),
     constraint pk_operations primary key (id),
     constraint fk_operations_on_session_id foreign key (session_id) references scenario_builder.sessions on delete cascade,
-    constraint operations_started_at_check check (started_at is null or started_at >= created),
-    constraint operations_completed_at_check check (
-        completed_at is null or (
-            completed_at >= coalesce(started_at, created)
-            and (started_at is not null or error_code is not null)
-        )
-    ),
-    constraint operations_locked_until_check check (
-        (completed_at is null and locked_until is not null and locked_until > coalesce(started_at, created) and error_code is null)
-        or (completed_at is not null and locked_until is null)
-    )
+    constraint operations_started_at_check check (started_at is null or started_at >= created)
 );
 
 create table if not exists scenario_builder.messages
@@ -47,8 +36,7 @@ create table if not exists scenario_builder.messages
     role         varchar(50)                                            not null,
     text         text                                                   not null,
     constraint pk_messages primary key (id),
-    constraint fk_messages_on_operation_id foreign key (operation_id) references scenario_builder.operations on delete cascade,
-    constraint messages_text_check check (length(btrim(text)) > 0)
+    constraint fk_messages_on_operation_id foreign key (operation_id) references scenario_builder.operations on delete cascade
 );
 
 create table if not exists scenario_builder.events
@@ -77,10 +65,7 @@ create table if not exists scenario_builder.snapshots
     constraint fk_snapshots_on_operation_id foreign key (operation_id) references scenario_builder.operations on delete cascade,
     constraint uk_snapshots_operation_id unique (operation_id),
     constraint snapshots_format_version_check check (format_version > 0),
-    constraint snapshots_revision_check check (revision >= 0),
-    constraint snapshots_workflows_check check (
-        jsonb_typeof(workflow_builds) = 'object' and jsonb_typeof(workflow_candidates) = 'object'
-    )
+    constraint snapshots_revision_check check (revision >= 0)
 );
 
 create index if not exists idx_sessions_service_id_created on scenario_builder.sessions (service_id, created desc, id desc) where service_id is not null;
