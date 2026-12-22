@@ -1,7 +1,9 @@
 import json
 import time
+from http.cookiejar import CookieJar
+from threading import local
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import HTTPCookieProcessor, Request, build_opener
 
 
 DEFAULT_BASE_URL = "https://stage.system1.pro/api/scenario-builder"
@@ -17,13 +19,16 @@ class CopilotClient:
     def __init__(self, base_url=DEFAULT_BASE_URL, timeout=600):
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+        self._thread = local()
 
     def request(self, method, path, body=None, timeout=None):
         data = json.dumps(body, ensure_ascii=False).encode("utf-8") if method == "POST" else None
         request = Request(self.base_url + path, data=data, method=method,
                           headers={"Content-Type": "application/json", "Accept": "application/json"})
         try:
-            with urlopen(request, timeout=timeout or self.timeout) as response:
+            if not hasattr(self._thread, "opener"):
+                self._thread.opener = build_opener(HTTPCookieProcessor(CookieJar()))
+            with self._thread.opener.open(request, timeout=timeout or self.timeout) as response:
                 result = json.load(response)
         except HTTPError as error:
             detail = error.read(1000).decode("utf-8", errors="replace")
