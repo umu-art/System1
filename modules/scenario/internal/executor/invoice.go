@@ -31,7 +31,8 @@ func (r *run) paymentReminder(ctx context.Context, tx pgx.Tx) (storedMessage, er
 	var status, refund, amount, description, link string
 	var current bool
 	err := tx.QueryRow(ctx, `
-		SELECT p.status, CASE WHEN p.provider_refunded_amount=p.amount AND p.amount>0 THEN 'succeeded' ELSE coalesce(f.status,'') END,
+		SELECT p.status, CASE WHEN p.provider_refunded_amount=p.amount AND p.amount>0 THEN 'succeeded'
+               WHEN p.refund_check_at IS NOT NULL THEN 'pending' ELSE coalesce(f.status,'') END,
                coalesce(p.amount::text || ' ' || p.currency,''),
 		       coalesce(p.request->>'description',''), p.payment_url,
 		       p.attempts=0 AND p.next_check IS NOT NULL AND p.next_check>now()
@@ -138,11 +139,16 @@ func (r *run) createInvoice(ctx context.Context, id string, p parameters) (strin
 	if err != nil {
 		return "", err
 	}
-	out, err := requestInvoice(ctx, endpoint, token, attempt, body, policy)
+	// Use a distinct endpoint so an older sales service cannot issue a live invoice for a test run.
+	path := "/api/sales/payments"
+	if r.Data.TestPayments {
+		path = "/api/sales/internal/test-payments"
+	}
+	out, err := requestInvoice(ctx, endpoint+path, token, attempt, body, policy)
 	if err != nil {
 		return "", err
 	}
-	if out.Id == "" || out.ServiceId != r.ServiceID || out.RunId != r.ID || out.ClientId != r.Recipient.ClientID || out.OrderId != attempt || out.Amount != spec.Amount {
+	if out.Id == "" || out.ServiceId != r.ServiceID || out.RunId != r.ID || out.ClientId != r.Recipient.ClientID || out.OrderId != attempt || out.Amount != spec.Amount || (r.Data.TestPayments && !out.Test) {
 		return "", errors.New("invalid invoice from s1-sales")
 	}
 	r.Data.Results[id] = map[string]any{
@@ -166,7 +172,7 @@ func requestInvoice(ctx context.Context, endpoint, token, key string, body []byt
 				return out, err
 			}
 		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+"/api/sales/payments", bytes.NewReader(body))
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 		if err != nil {
 			return out, err
 		}

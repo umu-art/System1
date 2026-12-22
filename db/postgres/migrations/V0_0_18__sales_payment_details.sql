@@ -5,6 +5,7 @@ alter table sales.payments
             then (request #>> '{amount,value}')::numeric(12,2) end
     ) stored,
     add column if not exists currency text generated always as (request #>> '{amount,currency}') stored,
+    add column if not exists refund_check_at timestamptz,
     add column if not exists verified_at timestamptz,
     add column if not exists provider_created_at timestamptz,
     add column if not exists captured_at timestamptz,
@@ -19,9 +20,20 @@ alter table sales.payments
     add column if not exists cancellation_party text,
     add column if not exists cancellation_reason text;
 
+do $check_amounts$
+declare invalid_payments bigint;
+begin
+    select count(*) into invalid_payments from sales.payments
+    where amount is null or amount <= 0 or currency is distinct from 'RUB';
+    if invalid_payments > 0 then
+        raise warning 'Платежи с некорректной суммой или валютой исключены из обработки, требуется ручная сверка. Количество %', invalid_payments;
+    end if;
+end $check_amounts$;
+
 comment on column sales.payments.run_id is 'Запуск сценария, отсутствует при отдельной пробной оплате владельца.';
 comment on column sales.payments.amount is 'Сумма счёта из исходного запроса, сверяемая с суммой провайдера.';
 comment on column sales.payments.currency is 'Валюта суммы счёта.';
+comment on column sales.payments.refund_check_at is 'Поступило уведомление о внешнем возврате. До повторного чтения платежа у провайдера выдача приостановлена.';
 comment on column sales.payments.verified_at is 'Время последнего сохранения проверенных реквизитов операции.';
 comment on column sales.payments.provider_created_at is 'Время создания платежа у провайдера.';
 comment on column sales.payments.captured_at is 'Время подтверждения списания у провайдера.';
@@ -55,7 +67,10 @@ select p.id as payment_id, p.provider_id, p.service_id, p.run_id, p.client_id, p
        p.status, p.amount, p.currency, p.paid, p.payment_method_type, p.income_amount, p.income_currency,
        p.receipt_registration, p.cancellation_party, p.cancellation_reason, p.refundable,
        p.delivered as event_delivered, p.attempts, p.next_check,
-       f.id as refund_id, f.provider_id as provider_refund_id, f.status as refund_status,
+       f.id as refund_id, f.provider_id as provider_refund_id,
+       case when p.provider_refunded_amount=p.amount and p.amount>0 then 'succeeded'
+            when p.refund_check_at is not null then 'pending'
+            else f.status end as refund_status,
        f.created as refund_created, f.provider_created_at as provider_refund_created_at, f.verified_at as refund_verified_at,
        f.receipt_registration as refund_receipt_registration, f.cancellation_party as refund_cancellation_party,
        f.cancellation_reason as refund_cancellation_reason,

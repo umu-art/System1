@@ -99,7 +99,7 @@ func checkPaymentLogs(t *testing.T, data []byte, paymentID, runID, finalStatus s
 		want["failed_after_ack"] = 1
 		want["payment.deliver/exhausted"] = 1
 		want["payment.sync/polling_paused"] = 2
-		want["payment.retry/scheduled"] = 2
+		want["payment.retry/scheduled"] = 3
 		want["refund.sync/polling_paused"] = 1
 		want["refund.request/failed"] = 1
 		want["refunded"] = 1

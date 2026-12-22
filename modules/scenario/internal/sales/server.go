@@ -1,14 +1,12 @@
 package sales
 
 import (
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/subtle"
 	"encoding/base64"
-
 	"errors"
-
-	"context"
 	"net/http"
 	"net/url"
 	"os"
@@ -18,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
+	"golang.org/x/sync/singleflight"
 
 	"s1_sales_api/handlers"
 	"s1_sales_api/models"
@@ -26,6 +25,7 @@ import (
 )
 
 type Server struct {
+	notifications                                             *singleflight.Group
 	maxWorkerAttempts                                         int
 	db                                                        *pgxpool.Pool
 	box                                                       cipher.AEAD
@@ -58,7 +58,8 @@ func New(db *pgxpool.Pool) (*Server, error) {
 	}
 	client := newHTTPClient(8 * time.Second)
 	s := &Server{
-		db: db, box: box, http: client,
+		notifications: new(singleflight.Group),
+		db:            db, box: box, http: client,
 		maxWorkerAttempts: limit,
 		provider:          provider{base: workflowhttp.Env("YOOKASSA_API_URL", "https://api.yookassa.ru/v3"), http: client, invoiceHTTP: newHTTPClient(invoiceTimeout)},
 		ownersURL:         workflowhttp.Env("OWNERS_URL", "http://s1-owners"),
@@ -94,6 +95,16 @@ func storeError(err error) error {
 	return err
 }
 
+func (s *Server) readMode(c echo.Context) (bool, error) {
+	mode := c.QueryParam("test")
+	if mode != "" && mode != "true" && mode != "false" {
+		return false, echo.NewHTTPError(400, "Некорректный режим")
+	}
+	op := requestLog(c, "sales.read")
+	op.test, op.outcome = s.test || mode == "true", "read"
+	return op.test, nil
+}
+
 func (s *Server) GetSalesConnection(c echo.Context) error {
 	owner, err := s.owner(c)
 	if err != nil {
@@ -106,14 +117,12 @@ func (s *Server) GetSalesConnection(c echo.Context) error {
 	if err = s.checkServiceOwner(c, id, owner); err != nil {
 		return err
 	}
-	mode := c.QueryParam("test")
-	op := requestLog(c, "sales.read")
-	op.test, op.outcome = mode == "true", "read"
-	if mode != "" && mode != "true" && mode != "false" {
-		return echo.NewHTTPError(400, "Некорректный режим")
+	test, err := s.readMode(c)
+	if err != nil {
+		return err
 	}
 	var out models.SalesConnection
-	err = s.db.QueryRow(c.Request().Context(), `SELECT c.id,c.shop_id,c.return_url,c.test FROM sales.connections c WHERE c.service_id=$1 AND c.owner_id=$2 AND c.test=$3 AND c.active`, id, owner, s.test || mode == "true").Scan(&out.Id, &out.ShopId, &out.ReturnUrl, &out.Test)
+	err = s.db.QueryRow(c.Request().Context(), `SELECT c.id,c.shop_id,c.return_url,c.test FROM sales.connections c WHERE c.service_id=$1 AND c.owner_id=$2 AND c.test=$3 AND c.active`, id, owner, test).Scan(&out.Id, &out.ShopId, &out.ReturnUrl, &out.Test)
 	if err != nil {
 		return storeError(err)
 	}

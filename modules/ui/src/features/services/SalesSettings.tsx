@@ -86,11 +86,11 @@ export function SalesSettings({
       {!testOnly && !shop?.test && (
         <details className="space-y-3">
           <summary className="cursor-pointer text-sm font-medium">Тестовая касса</summary>
-          <p className="text-xs text-muted">Только для проверки владельцем. Рабочее подключение сохранится.</p>
+          <p className="text-xs text-muted">Выберите эту кассу при запуске из «Сценариев» или «Диалогов». Обычные заказы продолжат поступать в рабочую кассу.</p>
           <SalesSettings serviceId={serviceId} disabled={disabled} testOnly />
         </details>
       )}
-      {!testOnly && shop && <PendingDeliveries serviceId={serviceId} disabled={disabled} />}
+      {shop && <PendingDeliveries serviceId={serviceId} disabled={disabled} test={!!shop.test} />}
     </div>
   )
   if (!shop) return form
@@ -141,12 +141,12 @@ function TrialPayment({ serviceId, disabled }: { serviceId: string, disabled: bo
   )
 }
 
-function PendingDeliveries({ serviceId, disabled }: { serviceId: string, disabled: boolean }) {
+function PendingDeliveries({ serviceId, disabled, test }: { serviceId: string, disabled: boolean, test: boolean }) {
   const [offset, setOffset] = useState(0)
   const [retrying, setRetrying] = useState<string | null>(null)
   const queue = useQuery({
-    queryKey: ['sales-deliveries', serviceId, offset],
-    queryFn: () => salesApi.listSalesPayments({ serviceId, deliveryPending: true, offset }),
+    queryKey: ['sales-deliveries', serviceId, test, offset],
+    queryFn: () => salesApi.listSalesPayments({ serviceId, test: test || undefined, deliveryPending: true, offset }),
     retry: false,
   })
 
@@ -169,10 +169,10 @@ function PendingDeliveries({ serviceId, disabled }: { serviceId: string, disable
   return (
     <section className="space-y-3 border-t border-border pt-4 text-sm">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="font-medium">Оплаты без подтверждения сценария</h3>
+        <h3 className="font-medium">{test ? 'Тестовые платежи' : 'Платежи'} без подтверждения сценария</h3>
         <Button size="sm" variant="secondary" disabled={queue.isFetching || !!retrying} onClick={() => queue.refetch()}>Обновить</Button>
       </div>
-      <p className="text-xs text-muted">ЮKassa подтвердила оплату, но движок ещё не подтвердил приём события. Повтор доступен после остановки автоматических попыток.</p>
+      <p className="text-xs text-muted">Движок ещё не подтвердил получение статуса оплаты или возврата. Повтор доступен после остановки автоматических попыток.</p>
       {queue.isPending && <p>Проверяем платежи…</p>}
       {queue.isError && <p role="alert">Не удалось загрузить платежи.</p>}
       {queue.isSuccess && !queue.data.length && <p>{offset ? 'На этой странице больше нет платежей.' : 'Все события оплаты переданы.'}</p>}
@@ -187,7 +187,9 @@ function PendingDeliveries({ serviceId, disabled }: { serviceId: string, disable
           </div>
           {payment.retryAvailable
             ? <Button size="sm" disabled={disabled || !!retrying} onClick={() => retry(payment.id)}>
-              {retrying === payment.id ? 'Отправляем…' : 'Возобновить доставку'}
+              {retrying === payment.id ? 'Отправляем…'
+                : payment.refundStatus === 'succeeded' ? 'Передать статус возврата'
+                : payment.refundStatus === 'pending' ? 'Повторить сверку возврата' : 'Возобновить доставку'}
             </Button>
             : <p className="text-xs text-muted">{payment.refundStatus === 'succeeded' ? 'Деньги возвращены' :
               payment.refundStatus && payment.refundStatus !== 'canceled' ? 'Оформляется возврат' : 'Ожидает обработки'}</p>}

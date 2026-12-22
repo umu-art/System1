@@ -27,7 +27,7 @@ import {
   type BadgeProps,
   type MermaidDirection,
 } from '@/components/ui'
-import { extractApiError, workflowBlocksApi, workflowRunsApi } from '@/lib/api'
+import { extractApiError, salesApi, workflowBlocksApi, workflowRunsApi } from '@/lib/api'
 import { useAppState } from '@/lib/app-state'
 import { queryKeys } from '@/lib/query-keys'
 import { upsertSessionRun, useSessionRuns } from '@/lib/session-runs'
@@ -128,7 +128,10 @@ export function RunInspectorDrawer({
     queryKey: queryKeys.workflowRun(runId ?? '', userId),
     enabled: open && Boolean(runId),
     initialData: initialRun,
-    refetchInterval: (query) => (query.state.data?.status === 'waiting_http' ? 2000 : false),
+    refetchInterval: ({ state: { data } }) => {
+      if (data?.status === 'waiting_http') return 2000
+      return data?.testPayments && data.status === 'waiting_payment' ? 5000 : false
+    },
     queryFn: async () => {
       const fetched = await workflowRunsApi.getWorkflowRun({
         runId: runId!,
@@ -140,6 +143,16 @@ export function RunInspectorDrawer({
   })
 
   const run = runQuery.data ?? initialRun
+  const testPaymentId = run?.testPayments && run.status === 'waiting_payment' ? run.testPaymentId : undefined
+  const testPaymentQuery = useQuery({
+    queryKey: ['sales-test-payment', testPaymentId],
+    enabled: open && Boolean(testPaymentId),
+    queryFn: () => salesApi.getSalesPayment({ paymentId: testPaymentId! }),
+    retry: false,
+  })
+  const payment = testPaymentQuery.data
+  const testInvoice = payment?.test && payment.runId === run?.runId && payment.id === testPaymentId
+    && payment.status === 'pending' && payment.paymentUrl ? payment : undefined
 
   const sessionEntry = useMemo(
     () => (runId ? sessionRuns.find((entry) => entry.run.runId === runId) : undefined),
@@ -236,7 +249,7 @@ export function RunInspectorDrawer({
     <SlideOverDrawer
       open={open}
       onOpenChange={onOpenChange}
-      title={run ? `Запуск ${shortUuid(run.runId)}` : 'Инспектор запуска'}
+      title={run ? `Запуск ${shortUuid(run.runId)}${run.testPayments ? ' · Тестовая касса' : ''}` : 'Инспектор запуска'}
       subtitle={entryBlockId ? `entry: ${entryBlockId}` : runId ?? undefined}
       badge={run ? <RunStatusBadge status={run.status} /> : undefined}
       headerExtra={
@@ -495,7 +508,16 @@ export function RunInspectorDrawer({
               )}
 
               {run.status === 'waiting_payment' && (
-                <p className="text-sm text-secondary">Ожидаем подтверждения платежа от ЮKassa.</p>
+                <div className="space-y-2 text-sm text-secondary">
+                  {testInvoice && (
+                    <a className="font-medium underline" target="_blank" rel="noopener noreferrer" href={testInvoice.paymentUrl}>
+                      Открыть тестовую оплату · {testInvoice.amount.value} {testInvoice.amount.currency}
+                    </a>
+                  )}
+                  {testPaymentId && testPaymentQuery.isError
+                    ? <Button size="sm" variant="secondary" onClick={() => void testPaymentQuery.refetch()}>Загрузить тестовый счёт ещё раз</Button>
+                    : <p>Ожидаем подтверждения платежа от ЮKassa.</p>}
+                </div>
               )}
 
               {eventError && (

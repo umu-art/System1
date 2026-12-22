@@ -24,7 +24,7 @@ func (s *Server) RefundSalesPayment(c echo.Context) error {
 		return err
 	}
 	op.payment(p)
-	if p.RunId == "" || p.providerRefunded {
+	if p.RunId == "" || p.providerRefunded || p.refundCheckAt != nil {
 		op.phase = "refund_unavailable"
 		return echo.NewHTTPError(409, "Полный возврат недоступен")
 	}
@@ -44,8 +44,15 @@ func (s *Server) RefundSalesPayment(c echo.Context) error {
 		if err := paymentconfig.LockResult(ctx, tx, p.Id); err != nil {
 			return err
 		}
-		return tx.QueryRow(ctx, `INSERT INTO sales.refunds(payment_id,request_key) VALUES($1,$2)
-        ON CONFLICT(payment_id) DO UPDATE SET payment_id=excluded.payment_id RETURNING id,request_key`, p.Id, idem).Scan(&id, &existing)
+		// A dashboard notification may have arrived after the owner opened the payment.
+		err := tx.QueryRow(ctx, `INSERT INTO sales.refunds(payment_id,request_key)
+            SELECT id,$2 FROM sales.payments
+            WHERE id=$1 AND refund_check_at IS NULL AND coalesce(provider_refunded_amount,0)=0
+            ON CONFLICT(payment_id) DO UPDATE SET payment_id=excluded.payment_id RETURNING id,request_key`, p.Id, idem).Scan(&id, &existing)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return echo.NewHTTPError(409, "Полный возврат недоступен")
+		}
+		return err
 	})
 	if err != nil {
 		return err
@@ -144,8 +151,8 @@ func (s *Server) workRefund(ctx context.Context) (bool, error) {
             SELECT r.id FROM sales.refunds r
             JOIN sales.payments p ON p.id = r.payment_id
             JOIN sales.connections c ON c.id = p.connection_id
-            WHERE c.test = $1 AND r.status IN ('creating', 'pending') AND r.attempts < $2
-              AND r.next_check <= now()
+            WHERE (NOT $1 OR c.test) AND r.status IN ('creating', 'pending') AND r.attempts < $2
+              AND p.amount>0 AND p.currency='RUB' AND r.next_check <= now()
               AND (r.provider_id IS NOT NULL OR r.created > now() - interval '23 hours')
             ORDER BY r.next_check, r.id
             LIMIT 1 FOR UPDATE OF r SKIP LOCKED

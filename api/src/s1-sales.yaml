@@ -59,6 +59,36 @@ paths:
         '409':
           description: Тестовый магазин не подключён или ключ уже занят.
 
+  /api/sales/internal/test-payments:
+    post:
+      tags:
+        - sales
+      operationId: createSalesWorkflowTestPayment
+      summary: Выставить счёт сценария через тестовый магазин
+      description: >-
+        Внутренний вызов движка для запуска, начатого владельцем с тестовой кассой.
+        Сумму и заказ задаёт сценарий. Счёт всегда тестовый. При отсутствии тестового
+        подключения рабочий магазин не используется.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSalesPayment'
+      responses:
+        '200':
+          description: Тестовый платёж, связанный с запуском.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SalesPayment'
+        '401':
+          description: Требуется токен движка.
+        '409':
+          description: Нет тестового подключения или ключ использован для другой операции.
+
   /api/sales/payments:
     post:
       tags:
@@ -87,10 +117,15 @@ paths:
         - sales
       operationId: listSalesPayments
       summary: История платежей сервиса
-      description: Возвращает до 100 платежей владельца в порядке от новых к старым.
+      description: Возвращает до 100 платежей сценариев владельца в порядке от новых к старым. Пробы без сценария исключены.
       parameters:
         - $ref: './common.yaml#/components/parameters/ServiceIdQuery'
         - $ref: './common.yaml#/components/parameters/ClientIdQuery'
+        - name: test
+          in: query
+          description: Запросить историю платежей сценариев через тестовую кассу. По умолчанию используется режим сервиса.
+          schema:
+            type: boolean
         - name: deliveryPending
           in: query
           description: Отобрать подтверждённые оплаты, для которых движок ещё не принял событие. Значение false исключает такие записи.
@@ -158,7 +193,7 @@ paths:
       description: >-
         Владелец сервиса может запланировать сверку известного ЮKassa платежа после остановки опроса
         или повторную доставку исходного события после исчерпания попыток и истечения интервала повтора.
-        Не создаёт новый платёж. Активный возврат или состоявшийся возврат исключают повторную доставку.
+        Не создаёт новый платёж. До завершения возврата доставка приостановлена. После полного возврата повтор передаёт только подтверждение возврата.
       responses:
         '204':
           description: Остановленная операция поставлена в очередь.
@@ -229,7 +264,9 @@ paths:
               $ref: '#/components/schemas/YookassaSalesNotification'
       responses:
         '200':
-          description: Успешная операция.
+          description: Операция проверена, поставлена в очередь либо уже обработана.
+        '503':
+          description: Временный сбой при проверке уведомления. Возможна повторная доставка.
 
 components:
   schemas:
@@ -421,6 +458,9 @@ components:
             id:
               type: string
               description: Идентификатор объекта в ЮKassa.
+            payment_id:
+              type: string
+              description: Идентификатор исходного платежа в уведомлении о возврате. Поле передаёт ЮKassa.
           description: Объект ЮKassa, состояние которого изменилось.
 
     SalesCurrency:

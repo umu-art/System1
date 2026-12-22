@@ -151,6 +151,7 @@ func remindActiveRun(ctx context.Context, tx pgx.Tx, workflowID, entryID, servic
 		FROM workflow.runs r
 		WHERE r.workflow_id = $1 AND r.entry_block_id = $2 AND r.service_id = $3
 		  AND r.dialog_id = $4 AND r.client_id = $5 AND r.status IN ('waiting_message', 'waiting_payment', 'waiting_http')
+          AND NOT (r.state @> '{"testPayments":true}'::jsonb)
 		ORDER BY r.created DESC, r.id LIMIT 1 FOR UPDATE OF r`,
 		workflowID, entryID, serviceID, recipient.DialogID, recipient.ClientID))
 	if err == nil {

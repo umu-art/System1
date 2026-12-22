@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -29,6 +30,22 @@ import (
 func TestPaymentFlow(t *testing.T) {
 	for _, status := range []string{"succeeded", "canceled"} {
 		t.Run(status, func(t *testing.T) { testPaymentFlow(t, status, "") })
+	}
+}
+
+func TestLiveWorkflowPayments(t *testing.T) {
+	for _, status := range []string{"succeeded", "canceled"} {
+		t.Run(status, func(t *testing.T) { testPaymentFlow(t, status, "live_scenario") })
+	}
+}
+
+func TestSalesRecoveryReview(t *testing.T) {
+	for _, mode := range []string{
+		"review_backoff", "review_payment_retry", "review_refund_retry", "review_parallel",
+		"review_external_refund", "review_external_recovery", "review_partial_refund",
+		"review_refund_delivery", "review_history",
+	} {
+		t.Run(mode, func(t *testing.T) { testPaymentFlow(t, "succeeded", mode) })
 	}
 }
 
@@ -93,11 +110,15 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 	}))
 	defer owners.Close()
 	t.Setenv("SALES_WORKER_MAX_ATTEMPTS", "3")
+	if strings.HasPrefix(mode, "review_") {
+		t.Setenv("SALES_WORKER_MAX_ATTEMPTS", "8")
+	}
 	t.Setenv("SALES_INVOICE_MAX_ATTEMPTS", "3")
 	t.Setenv("SALES_INVOICE_RETRY_DELAY", "1ms")
 	t.Setenv("SALES_MODE", "test")
 	t.Setenv("S1_ENV", "prod")
-	if mode == "trial" {
+	liveScenario := mode == "live_scenario"
+	if mode == "trial" || liveScenario {
 		t.Setenv("SALES_MODE", "live")
 	}
 	t.Setenv("SALES_ENCRYPTION_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)))
@@ -118,8 +139,10 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 		t.Fatal(err)
 	}
 	var confirmed, refuseRefund, refundPending, cancelRefund, wrongAmount atomic.Bool
+	var providerOffline, merchantRefund atomic.Bool
+	var paymentChecks, refundChecks atomic.Int32
 	var providerKey atomic.Value
-	var creates, refunds atomic.Int32
+	var creates, refunds, liveCreates atomic.Int32
 	const shop = "123456"
 	const key = "test-shop-secret"
 	const checkout = "https://example.invalid/checkout"
@@ -138,6 +161,20 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 	providerID := uuid.NewString()
 	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user, pass, ok := r.BasicAuth()
+		if liveScenario && ok && user == "7890" && pass == "live-shop-secret" {
+			switch r.Method + " " + r.URL.Path {
+			case "GET /me":
+				json.NewEncoder(w).Encode(map[string]any{"account_id": user, "test": false})
+			case "POST /payments":
+				liveCreates.Add(1)
+				json.NewEncoder(w).Encode(map[string]any{"id": uuid.NewString(), "test": false, "paid": false, "amount": amount, "status": "pending",
+					"recipient": map[string]string{"account_id": user}, "confirmation": map[string]string{"confirmation_url": "https://example.invalid/live"}})
+			default:
+				t.Error("test callback reached the live shop")
+				w.WriteHeader(404)
+			}
+			return
+		}
 		if !ok || user != shop || pass != key {
 			w.WriteHeader(401)
 			return
@@ -177,6 +214,11 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 				return
 			}
 		case "GET /payments/" + providerID:
+			paymentChecks.Add(1)
+			if providerOffline.Load() {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
 		case "POST /refunds":
 			if refuseRefund.Load() {
 				w.WriteHeader(http.StatusServiceUnavailable)
@@ -194,6 +236,13 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 			refunds.Add(1)
 			fallthrough
 		case "GET /refunds/refund-1":
+			if r.Method == "GET" {
+				refundChecks.Add(1)
+				if providerOffline.Load() {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+			}
 			status := "succeeded"
 			if refundPending.Load() {
 				status = "pending"
@@ -223,8 +272,11 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 			response["captured_at"] = "2026-12-21T10:01:00Z"
 			response["income_amount"] = money{"121.08", "RUB"}
 			response["refunded_amount"] = money{"0.00", "RUB"}
-			if mode == "provider_refund" {
+			if mode == "provider_refund" || merchantRefund.Load() {
 				response["refunded_amount"] = amount
+				if mode == "review_partial_refund" {
+					response["refunded_amount"] = money{"20.00", "RUB"}
+				}
 			}
 			response["payment_method"] = map[string]any{"type": "bank_card", "id": "private-method-token", "card": map[string]string{"last4": "5555"}}
 		case "canceled":
@@ -285,7 +337,10 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 		settings.ReturnUrl = ""
 	}
 	call("PUT", path, settings, nil, 401)
-	if mode == "trial" {
+	if liveScenario {
+		call("PUT", path, models.SalesConnectionSettings{ShopId: "7890", SecretKey: "live-shop-secret", ReturnUrl: returnURL}, nil, 200, "Cookie", cookie)
+	}
+	if mode == "trial" || liveScenario {
 		call("PUT", path, settings, nil, 422, "Cookie", cookie)
 		settings.Test = true
 	}
@@ -376,10 +431,108 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 		{Id: "internalReply", Type: "wait_message", Metadata: `{"next":"paid"}`},
 		{Id: "cancel", Type: "send_message", Metadata: `{"text":"Отмена"}`},
 	}
+	if liveScenario {
+		blocks[0].Metadata = `{"command":"/buy","scope":"entry","next":"internalReply"}`
+		blocks[5].Metadata = `{"next":"invoice"}`
+	}
 	call("POST", def.URL+"/api/workflow-validator/workflow/"+wf.WorkflowId+"/bulk/block"+user, graph.UpsertWorkflowBlocksRequest{Blocks: blocks}, nil, 204)
 	start := engine.StartWorkflowRunRequest{RunId: runID, WorkflowId: wf.WorkflowId, EntryBlockId: "start"}
 	call("POST", runner.URL+"/api/workflow-engine/run"+user, engine.StartWorkflowRunRequest{RunId: uuid.NewString(), WorkflowId: wf.WorkflowId, EntryBlockId: "internalReply"}, nil, 422)
 	var state engine.WorkflowRunDto
+	if liveScenario {
+		runs := runner.URL + "/api/workflow-engine/run"
+		testRun := runs + "/test-payments" + user
+		call("POST", testRun, start, nil, 401)
+		call("POST", api.URL+"/api/sales/internal/test-payments", nil, nil, 401)
+		exec("UPDATE sales.connections SET active=false WHERE id=$1", conn.Id)
+		call("POST", testRun, start, nil, 409, "Cookie", cookie)
+		missing := models.CreateSalesPayment{ServiceId: service, RunId: runID, OrderId: "no-test", Amount: models.SalesAmount{Value: "125.00", Currency: "RUB"}}
+		call("POST", api.URL+"/api/sales/internal/test-payments", missing, nil, 409, "Authorization", "Bearer "+os.Getenv("SALES_API_TOKEN"), "Idempotency-Key", uuid.NewString())
+		if liveCreates.Load() != 0 || creates.Load() != 0 {
+			t.Fatal("a missing test shop must never fall back to a live invoice")
+		}
+		exec("UPDATE sales.connections SET active=true WHERE id=$1", conn.Id)
+		for range 2 {
+			call("POST", testRun, start, &state, 200, "Cookie", cookie)
+		}
+		if !state.TestPayments || state.Status != "waiting_message" || state.TestPaymentId != "" {
+			t.Fatal("test mode was lost at the first wait", state)
+		}
+		call("POST", runs+user, start, nil, 409, "Cookie", cookie)
+		call("GET", runs+"/"+runID+user, nil, nil, 401)
+		resume := func(run string, test bool) engine.WorkflowRunDto {
+			t.Helper()
+			events := runs + "/" + run + "/events" + user
+			event := map[string]string{"eventId": uuid.NewString(), "text": "продолжить"}
+			if test {
+				call("POST", events, event, nil, 401)
+			}
+			var result engine.WorkflowRunDto
+			call("POST", events, event, &result, 200, "Cookie", cookie)
+			if result.Status != "waiting_payment" || result.TestPayments != test || (result.TestPaymentId != "") != test {
+				t.Fatalf("unexpected invoice after wait: %+v", result)
+			}
+			return result
+		}
+		testState := resume(runID, true)
+		if creates.Load() != 3 || liveCreates.Load() != 0 {
+			t.Fatal("wrong shop used during test run")
+		}
+		other := start
+		other.RunId = uuid.NewString()
+		call("POST", runs+user, other, nil, 200)
+		resume(other.RunId, false)
+		if creates.Load() != 3 || liveCreates.Load() != 1 {
+			t.Fatal("regular invoice did not use the live shop")
+		}
+		history := api.URL + "/api/sales/payments?serviceId=" + service
+		var results []models.SalesPayment
+		call("GET", history, nil, &results, 200, "Cookie", cookie)
+		if len(results) != 1 || results[0].Test || results[0].RunId != other.RunId {
+			t.Fatal("live history mixed", results)
+		}
+		call("GET", history+"&test=true", nil, &results, 200, "Cookie", cookie)
+		if len(results) != 1 || !results[0].Test || results[0].RunId != runID || results[0].Id != testState.TestPaymentId || results[0].Amount.Value != "125.00" {
+			t.Fatal("test history mixed", results)
+		}
+		var payment models.SalesPayment
+		url := api.URL + "/api/sales/payments/" + testState.TestPaymentId
+		call("GET", url, nil, &payment, 200, "Cookie", cookie)
+		if payment.PaymentUrl != checkout || !payment.Test {
+			t.Fatal("test checkout missing")
+		}
+		confirmed.Store(true)
+		want := "Оплачено"
+		if finalStatus == "succeeded" {
+			notification := map[string]any{"type": "notification", "event": "payment.succeeded", "object": map[string]string{"id": providerID}}
+			for range 2 {
+				call("POST", api.URL+"/api/sales/webhooks/yookassa/"+conn.Id, notification, nil, 200)
+			}
+		} else {
+			want = "Отмена"
+			exec("UPDATE sales.payments SET next_check=now() WHERE id=$1", testState.TestPaymentId)
+			if err = s.Reconcile(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var final engine.WorkflowRunDto
+		call("GET", runs+"/"+runID+user, nil, &final, 200, "Cookie", cookie)
+		var message string
+		if err = db.QueryRow(ctx, `SELECT state->'messages'->-1->>'text' FROM workflow.runs WHERE id=$1`, runID).Scan(&message); err != nil || message != want || final.Status != "completed" || !final.TestPayments || final.TestPaymentId != "" {
+			t.Fatalf("test payment did not advance workflow: %+v %q %v", final, message, err)
+		}
+		var paidLive int
+		if err = db.QueryRow(ctx, "SELECT count(*) FROM sales.payment_analytics WHERE service_id=$1 AND NOT test AND paid", service).Scan(&paidLive); err != nil || paidLive != 0 {
+			t.Fatal("test sale counted as live revenue", err)
+		}
+		if finalStatus == "succeeded" {
+			call("POST", url+"/refunds", nil, nil, 200, "Cookie", cookie, "Idempotency-Key", uuid.NewString())
+			if refunds.Load() != 1 {
+				t.Fatal("test payment refund failed")
+			}
+		}
+		return
+	}
 	for range 2 {
 		call("POST", runner.URL+"/api/workflow-engine/run"+user, start, &state, 200)
 	}
@@ -461,6 +614,194 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 		if found, err := s.workPayment(ctx); !found || err != nil {
 			t.Fatal("reconciliation", found, err)
 		}
+	}
+	if strings.HasPrefix(mode, "review_") {
+		// Use the normal retry budget. Move due times instead of sleeping between attempts.
+		duePayment := func() { exec("UPDATE sales.payments SET next_check=now() WHERE id=$1", id) }
+		dueRefund := func() { exec("UPDATE sales.refunds SET next_check=now() WHERE payment_id=$1", id) }
+		reconcile := func() {
+			t.Helper()
+			if err := s.Reconcile(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		receiveRefund := map[string]any{"type": "notification", "event": "refund.succeeded", "object": map[string]string{"id": "refund-1", "payment_id": providerID, "status": "succeeded"}}
+		startRefund := func() {
+			t.Helper()
+			call("POST", api.URL+"/api/sales/payments/"+id+"/refunds", nil, nil, 200, "Cookie", cookie, "Idempotency-Key", uuid.NewString())
+		}
+		checkOutcome := func(want string) {
+			t.Helper()
+			var status, refund, phase, message string
+			var delivered bool
+			var attempts int
+			if err := db.QueryRow(ctx, `SELECT p.status,p.attempts,p.delivered,
+                coalesce(f.status,'-')||'/'||coalesce(f.attempts::text,'-'),r.status,
+                coalesce(r.state->'messages'->-1->>'text','')
+                FROM sales.payments p JOIN workflow.runs r ON r.id=p.run_id
+                LEFT JOIN sales.refunds f ON f.payment_id=p.id WHERE p.id=$1`, id).Scan(&status, &attempts, &delivered, &refund, &phase, &message); err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("payment=%s attempts=%d delivered=%t refund=%s run=%s payment lookups=%d refund lookups=%d", status, attempts, delivered, refund, phase, paymentChecks.Load(), refundChecks.Load())
+			if phase != "completed" || message != want || !delivered || attempts != 0 || status != "succeeded" {
+				if strings.Contains(message, checkout) {
+					message = "invoice"
+				}
+				t.Errorf("want completed run with %q, got %q", want, message)
+			}
+		}
+		confirmed.Store(true)
+		switch mode {
+		case "review_parallel":
+			payload, err := json.Marshal(notification)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var group sync.WaitGroup
+			for range 8 {
+				group.Go(func() {
+					response, err := http.Post(webhook, "application/json", bytes.NewReader(payload))
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					response.Body.Close()
+					if response.StatusCode != 200 {
+						t.Errorf("duplicate webhook: HTTP %d", response.StatusCode)
+					}
+				})
+			}
+			group.Wait()
+			if paymentChecks.Load() != 1 {
+				t.Fatal("duplicate verification", paymentChecks.Load())
+			}
+			checkOutcome("Оплачено")
+			return
+		case "review_payment_retry", "review_backoff":
+			providerOffline.Store(true)
+			failures := s.maxWorkerAttempts
+			if mode == "review_backoff" {
+				failures--
+			}
+			for range failures {
+				duePayment()
+				if found, err := s.workPayment(ctx); !found || err == nil {
+					t.Fatal("expected failed status lookup")
+				}
+			}
+			if mode == "review_payment_retry" {
+				call("POST", webhook, notification, nil, 503)
+				duePayment()
+			} else {
+				var delay int
+				if err := db.QueryRow(ctx, "SELECT round(extract(epoch from (next_check-now())))::int FROM sales.payments WHERE id=$1", id).Scan(&delay); err != nil {
+					t.Fatal(err)
+				}
+				if delay < 1800 {
+					t.Fatal("expected long polling delay before notification", delay)
+				}
+			}
+			providerOffline.Store(false)
+			call("POST", webhook, notification, nil, 200)
+			assertReport("event_delivered AND paid")
+			checkOutcome("Оплачено")
+			return
+		case "review_history":
+			// Synthetic historical data, outside today's validation limits.
+			exec(`INSERT INTO sales.payments(connection_id,attempt_id,service_id,run_id,order_id,request,provider_request,status,delivered)
+                SELECT connection_id,gen_random_uuid(),service_id,gen_random_uuid(),'old',
+                  '{"amount":{"value":"10000000000.00","currency":"RUB"}}'::jsonb,'{}','succeeded',false
+                FROM sales.payments WHERE id=$1`, id)
+			call("GET", history, nil, &payments, 200, "Cookie", cookie)
+			if len(payments) != 1 || payments[0].Id != id {
+				t.Fatal("invalid historical amount affected valid invoice")
+			}
+			call("GET", pending, nil, &payments, 200, "Cookie", cookie)
+			if len(payments) != 0 {
+				t.Fatal("invalid historical amount in delivery queue")
+			}
+			return
+		}
+		duePayment()
+		work()
+		assertReport("status='succeeded' AND NOT event_delivered")
+		switch mode {
+		case "review_external_refund", "review_external_recovery", "review_partial_refund":
+			// The dashboard refund occurred after the last GET and before delivery.
+			merchantRefund.Store(true)
+			if mode == "review_external_recovery" {
+				providerOffline.Store(true)
+				call("POST", webhook, receiveRefund, nil, 503)
+				assertReport("NOT event_delivered AND refund_status='pending' AND next_check IS NOT NULL")
+				call("POST", api.URL+"/api/sales/payments/"+id+"/refunds", nil, nil, 409, "Cookie", cookie, "Idempotency-Key", uuid.NewString())
+				var eventID string
+				if err := db.QueryRow(ctx, "SELECT event_id FROM sales.payments WHERE id=$1", id).Scan(&eventID); err != nil {
+					t.Fatal(err)
+				}
+				inflight := engine.SalesWorkflowEvent{ServiceId: service, PaymentId: id, Id: eventID, PaymentStatus: "succeeded"}
+				call("POST", runner.URL+"/api/workflow-engine/payments/"+runID, inflight, nil, 409, "Authorization", "Bearer "+os.Getenv("ENGINE_PAYMENT_EVENT_TOKEN"))
+				providerOffline.Store(false)
+				duePayment()
+				reconcile()
+				checkOutcome("Возврат по заказу подтверждён.")
+			}
+		case "review_refund_retry":
+			refundPending.Store(true)
+			startRefund()
+			refundPending.Store(false)
+			providerOffline.Store(true)
+			for range s.maxWorkerAttempts {
+				dueRefund()
+				if found, err := s.workRefund(ctx); !found || err == nil {
+					t.Fatal("expected failed refund lookup")
+				}
+			}
+			call("POST", webhook, receiveRefund, nil, 503)
+			providerOffline.Store(false)
+			dueRefund()
+		case "review_refund_delivery":
+			startRefund()
+			down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(503) }))
+			defer down.Close()
+			worker := *s
+			worker.engineURL = down.URL
+			for range s.maxWorkerAttempts {
+				duePayment()
+				if found, err := worker.workPayment(ctx); !found || err == nil {
+					t.Fatal("expected delivery failure")
+				}
+			}
+			duePayment()
+		}
+		call("POST", webhook, receiveRefund, nil, 200)
+		reconcile()
+		if mode == "review_refund_delivery" {
+			call("GET", pending, nil, &payments, 200, "Cookie", cookie)
+			if len(payments) != 1 || !payments[0].RetryAvailable || payments[0].RefundStatus != "succeeded" {
+				t.Fatal("confirmed refund missing from owner retry queue")
+			}
+			call("PUT", retry, nil, nil, 204, "Cookie", cookie)
+			reconcile()
+			if refunds.Load() != 1 {
+				t.Fatal("retry created another refund")
+			}
+		}
+		if mode == "review_partial_refund" {
+			call("POST", webhook, receiveRefund, nil, 200)
+			assertReport("refunded_amount=20 AND refund_status IS NULL")
+			checkOutcome("Оплачено")
+			call("POST", api.URL+"/api/sales/payments/"+id+"/refunds", nil, nil, 409, "Cookie", cookie, "Idempotency-Key", uuid.NewString())
+			return
+		}
+		if mode == "review_external_refund" || mode == "review_external_recovery" {
+			call("POST", webhook, receiveRefund, nil, 200)
+			assertReport("refunded_amount=amount AND refund_status='succeeded' AND refund_id IS NULL")
+			if refunds.Load() != 0 {
+				t.Fatal("external notification created a refund")
+			}
+		}
+		checkOutcome("Возврат по заказу подтверждён.")
+		return
 	}
 	if finalStatus == "succeeded" {
 		if mode == "polling" {
@@ -733,7 +1074,8 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 	assertReport(`amount=125.00 AND refunded_amount=125.00 AND refund_status='succeeded' AND provider_refund_id='refund-1'
 		AND refund_verified_at IS NOT NULL AND provider_refund_created_at='2026-12-21T11:00:00Z' AND refund_receipt_registration='succeeded'`)
 	exec("UPDATE sales.payments SET delivered=false,attempts=3,next_check=now() WHERE id=$1", id)
-	call("PUT", retry, nil, nil, 409, "Cookie", cookie)
+	call("PUT", retry, nil, nil, 204, "Cookie", cookie)
+	assertReport("attempts=0 AND NOT event_delivered AND refund_status='succeeded'")
 
 	closedDB, err := pgxpool.New(ctx, dsn)
 	if err != nil {

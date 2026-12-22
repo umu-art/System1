@@ -38,6 +38,36 @@ paths:
         '503':
           description: Обмен с сервисом диалогов недоступен.
 
+  /api/workflow-engine/run/test-payments:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/TemporaryUserId'
+    post:
+      tags:
+        - workflow
+      operationId: startWorkflowTestRun
+      summary: Запустить сценарий с тестовой кассой
+      description: >-
+        Только для владельца с подтверждённой сессией. Все счета этого запуска создаются
+        через тестовый магазин, в том числе после ожидания. Сообщения и остальные действия
+        сценария выполняются как обычно. Касса других запусков не меняется.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartWorkflowRunRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/WorkflowRun'
+        '401':
+          description: Требуется сессия владельца.
+        '404':
+          description: Сценарий или участник диалога недоступен.
+        '409':
+          description: У сервиса нет тестовой кассы или runId уже использован для другого запуска.
+        '422':
+          description: Граф или точка входа не подходят для запуска.
+
   /api/workflow-engine/run/by-message/{messageId}:
     parameters:
       - $ref: './common.yaml#/components/parameters/TemporaryUserId'
@@ -318,3 +348,10 @@ components:
         error:
           type: string
           description: Причина остановки при статусе failed.
+        testPayments:
+          type: boolean
+          description: Владелец явно выбрал тестовую кассу для всех счетов запуска.
+        testPaymentId:
+          type: string
+          format: uuid
+          description: Идентификатор ожидаемого тестового платежа. Данные счёта доступны владельцу через s1-sales.

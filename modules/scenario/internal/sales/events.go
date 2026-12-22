@@ -13,6 +13,7 @@ import (
 
 	"s1_sales_api/models"
 	engine "s1_workflow_engine_api/models"
+	"system1/scenario/internal/paymentconfig"
 	"system1/scenario/internal/workflowhttp"
 )
 
@@ -53,50 +54,89 @@ func (s *Server) AcceptSalesNotification(c echo.Context) error {
 	}
 	ctx, cancel := context.WithTimeout(c.Request().Context(), 6*time.Second)
 	defer cancel()
-	var attempt int
-	// Only an authenticated GET can change financial data. Allow one last check after the retry limit.
+	// Share only concurrent copies. A later retry must still run after a failed GET.
+	key, _ := json.Marshal([4]string{connection, envelope.Event, envelope.Object.Id, envelope.Object.PaymentId})
+	result, err, _ := s.notifications.Do(string(key), func() (any, error) {
+		err := s.verifyNotification(ctx, op, envelope)
+		return *op, err
+	})
+	*op = result.(operationLog)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusServiceUnavailable, "Сверка не завершена").SetInternal(err)
+	}
+	return c.NoContent(http.StatusOK)
+}
+
+func (s *Server) verifyNotification(ctx context.Context, op *operationLog, envelope models.YookassaSalesNotification) error {
+	var err error
+	// A notification requests a fresh GET independently of the polling budget.
+	// Leave a due time in PostgreSQL in case the immediate request is interrupted.
 	switch envelope.Event {
 	case "payment.succeeded", "payment.canceled":
 		op.phase = "schedule_payment"
-		err = s.db.QueryRow(ctx, `UPDATE sales.payments p SET attempts=p.attempts+1,next_check=now()+interval '1 minute'
-			FROM sales.connections c WHERE c.id=p.connection_id AND c.id=$1 AND p.provider_id=$2
-			AND (c.test=$3 OR (c.test AND p.run_id IS NULL)) AND p.status='pending'
-			AND (p.attempts=0 OR p.attempts=$4 OR p.next_check<=now()) AND p.attempts<=$4
-			RETURNING p.id,p.service_id,coalesce(p.run_id::text,''),p.attempts,c.test`,
-			connection, envelope.Object.Id, s.test, s.maxWorkerAttempts).Scan(&op.paymentID, &op.serviceID, &op.runID, &attempt, &op.test)
+		err = s.db.QueryRow(ctx, `UPDATE sales.payments p SET attempts=0,next_check=now()+interval '1 minute'
+            FROM sales.connections c WHERE c.id=p.connection_id AND c.id=$1 AND p.provider_id=$2
+            AND (NOT $3 OR c.test) AND p.status='pending' AND p.amount>0 AND p.currency='RUB'
+            RETURNING p.id,p.service_id,coalesce(p.run_id::text,''),c.test`,
+			op.connectionID, envelope.Object.Id, s.test).Scan(&op.paymentID, &op.serviceID, &op.runID, &op.test)
 	case "refund.succeeded":
 		op.phase = "schedule_refund"
-		err = s.db.QueryRow(ctx, `UPDATE sales.refunds r SET attempts=r.attempts+1,next_check=now()+interval '1 minute'
-			FROM sales.payments p JOIN sales.connections c ON c.id=p.connection_id
-			WHERE r.payment_id=p.id AND c.id=$1 AND r.provider_id=$2 AND c.test=$3
-			AND r.status='pending' AND (r.attempts=0 OR r.attempts=$4 OR r.next_check<=now()) AND r.attempts<=$4
-			RETURNING r.id,p.id,p.service_id,p.run_id,r.attempts`,
-			connection, envelope.Object.Id, s.test, s.maxWorkerAttempts).Scan(&op.refundID, &op.paymentID, &op.serviceID, &op.runID, &attempt)
+		err = s.db.QueryRow(ctx, `UPDATE sales.refunds r SET attempts=0,next_check=now()+interval '1 minute'
+            FROM sales.payments p JOIN sales.connections c ON c.id=p.connection_id
+            WHERE r.payment_id=p.id AND c.id=$1 AND r.provider_id=$2 AND (NOT $3 OR c.test)
+            AND r.status='pending' AND p.amount>0 AND p.currency='RUB'
+            RETURNING r.id,p.id,p.service_id,p.run_id,c.test`,
+			op.connectionID, envelope.Object.Id, s.test).Scan(&op.refundID, &op.paymentID, &op.serviceID, &op.runID, &op.test)
+		if errors.Is(err, pgx.ErrNoRows) && envelope.Object.PaymentId != "" {
+			op.phase = "check_external_refund"
+			err = s.scheduleExternalRefund(ctx, op, envelope.Object.PaymentId, envelope.Object.Id)
+		}
 	default:
 		op.outcome = "unsupported"
-		return c.NoContent(http.StatusOK)
+		return nil
 	}
 	op.notification = envelope.Event
 	if errors.Is(err, pgx.ErrNoRows) {
 		op.outcome = "not_scheduled"
-		return c.NoContent(http.StatusOK)
+		return nil
 	}
 	if err != nil {
 		return err
 	}
 	op.outcome = "scheduled"
 	if op.refundID != "" {
-		err = s.processRefund(ctx, time.Now(), op.refundID, op.paymentID, attempt, attempt < s.maxWorkerAttempts)
+		err = s.processRefund(ctx, time.Now(), op.refundID, op.paymentID, 1, true)
 	} else {
-		err = s.runPayment(ctx, time.Now(), op.paymentID, attempt, attempt < s.maxWorkerAttempts)
+		err = s.runPayment(ctx, time.Now(), op.paymentID, 1, true)
 	}
 	if err == nil && op.runID != "" {
 		_, err = s.claimPayment(ctx, op.paymentID)
 	}
-	if err != nil && (ctx.Err() != nil || attempt >= s.maxWorkerAttempts) {
-		return echo.NewHTTPError(http.StatusServiceUnavailable, "Сверка не завершена").SetInternal(err)
-	}
-	return c.NoContent(http.StatusOK)
+	return err
+}
+
+// A refund made in the merchant dashboard has no local reservation. Block
+// delivery until the shop reports the aggregate refunded amount on the payment.
+func (s *Server) scheduleExternalRefund(ctx context.Context, op *operationLog, providerPayment, providerRefund string) error {
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `SELECT id FROM sales.payments
+            WHERE connection_id=$1 AND provider_id=$2 AND run_id IS NOT NULL`,
+			op.connectionID, providerPayment).Scan(&op.paymentID)
+		if err != nil {
+			return err
+		}
+		if err := paymentconfig.LockResult(ctx, tx, op.paymentID); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `UPDATE sales.payments p
+            SET refund_check_at=clock_timestamp(), attempts=0, next_check=now()+interval '1 minute'
+            FROM sales.connections c
+            WHERE p.id=$1 AND c.id=p.connection_id AND (NOT $2 OR c.test)
+              AND p.status IN ('pending','succeeded') AND p.amount>0 AND p.currency='RUB'
+              AND coalesce(p.provider_refunded_amount,0)<p.amount
+              AND NOT EXISTS (SELECT FROM sales.refunds r WHERE r.payment_id=p.id AND (r.provider_id=$3 OR r.status='succeeded'))
+            RETURNING p.service_id,p.run_id,c.test`, op.paymentID, s.test, providerRefund).Scan(&op.serviceID, &op.runID, &op.test)
+	})
 }
 
 func (s *Server) RetrySalesPayment(c echo.Context) error {
@@ -143,7 +183,8 @@ func (s *Server) claimPayment(ctx context.Context, terminalID string) (bool, err
         WHERE id = (
             SELECT p.id FROM sales.payments p
             JOIN sales.connections c ON c.id = p.connection_id
-            WHERE (c.test = $1 OR (c.test AND p.run_id IS NULL)) AND NOT p.delivered AND p.attempts < $2
+            WHERE (NOT $1 OR c.test) AND (NOT p.delivered OR p.refund_check_at IS NOT NULL) AND p.attempts < $2
+              AND p.amount>0 AND p.currency='RUB'
               AND ($3='' OR (p.id=nullif($3,'')::uuid AND p.status IN ('succeeded','canceled')))
               AND (p.run_id IS NOT NULL OR p.status IN ('creating','pending'))
               AND NOT EXISTS (SELECT FROM sales.refunds f WHERE f.payment_id=p.id AND f.status IN ('creating','pending'))
@@ -177,7 +218,7 @@ func (s *Server) processPayment(ctx context.Context, op *operationLog, retrySche
 		return failedReconcile("load_payment", id, attempt, retryScheduled, err)
 	}
 	op.payment(p)
-	if p.Status != "pending" && p.Status != "creating" {
+	if p.Status != "pending" && p.Status != "creating" && p.refundCheckAt == nil {
 		op.event, op.eventID, op.status = "payment.deliver", p.eventID, string(p.Status)
 	}
 	// A reserved invoice or a queued callback may outlive ownership of the service.
@@ -190,7 +231,7 @@ func (s *Server) processPayment(ctx context.Context, op *operationLog, retrySche
 			return failedReconcile("lookup_payment_owner", id, attempt, retryScheduled, reconcileReason("owner_changed"))
 		}
 	}
-	if p.Status == "pending" || p.Status == "creating" {
+	if p.Status == "pending" || p.Status == "creating" || p.refundCheckAt != nil {
 		return failedReconcile("sync_payment", id, attempt, retryScheduled, s.syncPayment(ctx, &p, op))
 	}
 	if p.RunId == "" || p.RefundStatus == "creating" || p.RefundStatus == "pending" {
