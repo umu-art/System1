@@ -2,7 +2,7 @@ import hashlib
 import logging
 import os
 import secrets
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from uuid import UUID, uuid4
 
 import jwt
@@ -10,6 +10,7 @@ import psycopg
 from fastapi import HTTPException
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
+from psycopg_pool import ConnectionPool
 from pydantic import SecretStr
 
 from agent import Specification, TimewebOutput, Validation, sanitize_responses_input
@@ -21,19 +22,16 @@ SNAPSHOT_VERSION = 1
 BUSY = "Предыдущий запрос ещё обрабатывается."
 
 
-@contextmanager
-def transaction():
-    url = os.getenv("DATABASE_URL")
+def session_pool():
+    url = os.getenv("DATABASE_URL", "").strip()
     if not url:
-        raise HTTPException(503, "Не настроено хранилище диалогов.")
-    try:
-        with psycopg.connect(url, connect_timeout=5, row_factory=dict_row) as db:
-            yield db
-    except psycopg.errors.LockNotAvailable:
-        raise HTTPException(409, BUSY) from None
-    except psycopg.Error as exc:
-        logger.error("Session storage failed: %s sqlstate=%s", type(exc).__name__, exc.sqlstate)
-        raise HTTPException(503, "Хранилище диалогов недоступно.") from None
+        return nullcontext(None)
+    return ConnectionPool(
+        url, open=False, name="copilot-sessions",
+        min_size=1, max_size=int(os.getenv("DB_POOL_MAX_SIZE", "8")), timeout=5,
+        kwargs={"connect_timeout": 5, "row_factory": dict_row},
+        check=ConnectionPool.check_connection,
+    )
 
 
 def authenticated_owner(request):
@@ -62,15 +60,9 @@ def authorized_session(db, request, session_id):
         left join owners.services v on v.id = s.service_id and not v.removed
         left join owners.owners a on a.id = coalesce(s.owner_id, v.owner_id) and not a.removed
         where s.id = %s and (a.id = %s or s.guest_token_hash = %s)
-        for update of s nowait
     """, (session_id, owner, guest_hash(request.cookies.get(GUEST_COOKIE)))).fetchone()
     if not row:
         raise HTTPException(404, "Диалог не найден.")
-    db.execute("""
-        update scenario_builder.operations
-        set completed_at = clock_timestamp(), locked_until = null, error_code = 'interrupted'
-        where session_id = %s and completed_at is null and locked_until <= clock_timestamp()
-    """, (session_id,))
     return row
 
 
@@ -147,7 +139,9 @@ def restore_dialog(db, session):
 
     agent = session.agent
     for row in db.execute("""
-        select o.id, o.completed_at, o.error_code, m.role, m.text
+        select o.id, o.completed_at, m.role, m.text,
+               case when o.completed_at is null and o.locked_until <= now()
+                    then 'interrupted' else o.error_code end as error_code
         from scenario_builder.operations o join scenario_builder.messages m on m.operation_id = o.id
         where o.session_id = %s
         order by o.created, o.id, m.created, m.id
@@ -223,9 +217,15 @@ def begin(db, session_id, kind, request, text):
         operation_id = UUID(request.headers["Idempotency-Key"]) if "Idempotency-Key" in request.headers else uuid4()
     except ValueError:
         raise HTTPException(422, "Idempotency-Key должен быть UUID.") from None
+    db.execute("""
+        update scenario_builder.operations
+        set completed_at = clock_timestamp(), locked_until = null, error_code = 'interrupted'
+        where session_id = %s and completed_at is null and locked_until <= clock_timestamp()
+    """, (session_id,))
+    # The unique index on active operations reserves this chat before we read its state.
     inserted = db.execute("""
-        insert into scenario_builder.operations (id, session_id, kind, locked_until)
-        values (%s, %s, %s, now() + interval '5 minutes')
+        insert into scenario_builder.operations (id, session_id, kind, started_at, locked_until)
+        values (%s, %s, %s, clock_timestamp(), clock_timestamp() + interval '5 minutes')
         on conflict do nothing returning id
     """, (operation_id, session_id, kind)).fetchone()
     if not inserted:
@@ -240,16 +240,24 @@ def begin(db, session_id, kind, request, text):
                 raise HTTPException(409, "Этот идентификатор уже использован. Создайте новый запрос.")
             return None
         raise HTTPException(409, BUSY)
-    if text is not None:
-        db.execute("""
-            insert into scenario_builder.messages (operation_id, role, text) values (%s, 'user', %s)
-        """, (operation_id, text))
     return operation_id
 
 
 class SessionStore:
-    def __init__(self, factory):
+    def __init__(self, factory, pool: ConnectionPool | None):
         self.factory = factory
+        self.pool = pool
+
+    @contextmanager
+    def transaction(self):
+        if self.pool is None:
+            raise HTTPException(503, "Не настроено хранилище диалогов.")
+        try:
+            with self.pool.connection() as db:
+                yield db
+        except psycopg.Error as exc:
+            logger.error("Session storage failed: %s sqlstate=%s", type(exc).__name__, exc.sqlstate)
+            raise HTTPException(503, "Хранилище диалогов недоступно.") from None
 
     def create(self, context, request, response):
         owner = authenticated_owner(request)
@@ -260,7 +268,7 @@ class SessionStore:
             guest = request.cookies.get(GUEST_COOKIE) or secrets.token_urlsafe(32)
             response.set_cookie(GUEST_COOKIE, guest, httponly=True, samesite="lax",
                                 secure=request.url.scheme == "https" or os.getenv("S1_ENV", "local") != "local")
-        with transaction() as db:
+        with self.transaction() as db:
             if owner and not db.execute("""
                 select 1 from owners.owners where id = %s and not removed
             """, (owner,)).fetchone():
@@ -277,30 +285,38 @@ class SessionStore:
         return session
 
     def authorize(self, session_id, request):
-        with transaction() as db:
+        with self.transaction() as db:
             authorized_session(db, request, session_id)
 
-    def _load(self, db, session_id, request):
-        row = authorized_session(db, request, session_id)
+    def _load(self, db, row):
         session = self.factory.from_storage(row)
-        restore_project(db, session_id, session.agent)
+        restore_project(db, session.id, session.agent)
         restore_dialog(db, session)
         return session
 
     def get(self, session_id, request):
-        with transaction() as db:
-            session = self._load(db, session_id, request)
+        with self.transaction() as db:
+            # Read the graph, messages and tool results from the same committed turn.
+            db.execute("set transaction isolation level repeatable read, read only")
+            row = authorized_session(db, request, session_id)
+            session = self._load(db, row)
         session.refresh_credentials(request)
         return session
 
     @contextmanager
     def operation(self, session_id, request, kind, text=None):
-        with transaction() as db:
-            session = self._load(db, session_id, request)
+        with self.transaction() as db:
+            row = authorized_session(db, request, session_id)
             op = begin(db, session_id, kind, request, text)
+            if op is not None:
+                session = self._load(db, row)
+                if text is not None:
+                    db.execute("""
+                        insert into scenario_builder.messages (operation_id, role, text) values (%s, 'user', %s)
+                    """, (op, text))
         if op is None:
+            session = self.get(session_id, request)
             session.replayed = True
-            session.refresh_credentials(request)
             yield session
             return
 
@@ -314,7 +330,7 @@ class SessionStore:
         def checkpoint(*args, **kwargs):
             nonlocal history_start, usage
             # Commit progress and release the connection before the next network call.
-            with transaction() as db:
+            with self.transaction() as db:
                 if not db.execute("""
                     update scenario_builder.operations set locked_until = clock_timestamp() + interval '5 minutes'
                     where id = %s and completed_at is null and locked_until > clock_timestamp() returning id
@@ -329,16 +345,10 @@ class SessionStore:
 
         agent.respond = checkpoint
         try:
-            with transaction() as db:
-                if not db.execute("""
-                    update scenario_builder.operations set started_at = clock_timestamp()
-                    where id = %s and completed_at is null and locked_until > clock_timestamp() returning id
-                """, (op,)).fetchone():
-                    raise HTTPException(409, "Запрос уже закрыт.")
             session.refresh_credentials(request)
             yield session
             after = project(agent)
-            with transaction() as db:
+            with self.transaction() as db:
                 finish(db, op)
                 save_events(db, op, agent.history[history_start:], usage)
                 for message in agent.dialog[dialog_start:]:
@@ -352,7 +362,7 @@ class SessionStore:
         except Exception as exc:
             code = f"http_{exc.status_code}" if isinstance(exc, HTTPException) else "processing_failed"
             try:
-                with transaction() as db:
+                with self.transaction() as db:
                     finish(db, op, code)
                     save_events(db, op, agent.history[history_start:], usage)
             except HTTPException:

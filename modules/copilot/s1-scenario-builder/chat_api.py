@@ -1,10 +1,12 @@
 import json
 import logging
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 from uuid import UUID, uuid4
 
 import httpx
+from anyio import CapacityLimiter, to_thread
 from dotenv import load_dotenv
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import FileResponse
@@ -12,17 +14,27 @@ from pydantic import BaseModel, Field, SecretStr
 from starlette.concurrency import run_in_threadpool
 
 from agent import Agent, Record, Text, TimewebModerationError, timeweb_session
-from session_store import SessionStore
+from session_store import SessionStore, session_pool
 from workflow_blocks import (
     SERVICE_SETTINGS, configuration_fields, configuration_form, credential_fields, review_build,
     update_build_settings, validate_settings,
 )
 
 logger = logging.getLogger("scenario_builder.beta")
-router = APIRouter()
 root = Path(__file__).resolve().parent
 load_dotenv(root / ".env")
 
+
+@asynccontextmanager
+async def lifespan(app):
+    # Long provider calls must not consume the workers used for short API requests.
+    app.state.copilot_workers = CapacityLimiter(int(os.getenv("COPILOT_MAX_PARALLEL_TURNS", "40")))
+    with session_pool() as pool:
+        app.state.sessions = SessionStore(Session, pool)
+        yield
+
+
+router = APIRouter(lifespan=lifespan)
 TRACE_TOOLS = {
     "ask_owner", "save_specification", "validate_specification", "build_workflow_blocks", "save_workflow_blocks", "validate_workflow_blocks",
 }
@@ -136,9 +148,6 @@ class Session:
         }
 
 
-store = SessionStore(Session)
-
-
 def owner_cookies(request):
     name = os.getenv("AUTH_COOKIE_NAME", "s1_token")
     value = request.cookies.get(name)
@@ -205,12 +214,12 @@ def mermaid_asset():
 
 @router.post("/beta/sessions")
 def create_session(request: Request, response: Response, context: ServiceContext | None = None):
-    return store.create(context, request, response).snapshot()
+    return request.app.state.sessions.create(context, request, response).snapshot()
 
 
 @router.get("/beta/sessions/{session_id}")
 def get_session(session_id: UUID, request: Request):
-    return store.get(session_id, request).snapshot()
+    return request.app.state.sessions.get(session_id, request).snapshot()
 
 
 @router.post("/beta/sessions/{session_id}/workflows/{workflow_index}/configuration")
@@ -223,7 +232,7 @@ async def save_configuration(session_id: UUID, workflow_index: int, request: Req
 
 
 def configure_workflow(session_id, workflow_index, data, request):
-    with store.operation(session_id, request, "configuration") as session:
+    with request.app.state.sessions.operation(session_id, request, "configuration") as session:
         agent = session.agent
         workflows = agent.specification.workflows if agent.specification else []
         if not 0 <= workflow_index < len(workflows):
@@ -265,7 +274,7 @@ def configure_workflow(session_id, workflow_index, data, request):
 
 @router.post("/beta/sessions/{session_id}/publish")
 def publish_workflows(session_id: UUID, data: PublishRequest, request: Request):
-    with store.operation(session_id, request, "publish") as session:
+    with request.app.state.sessions.operation(session_id, request, "publish") as session:
         context = session.context
         if context is None:
             raise HTTPException(409, "Создайте диалог с выбранным сервисом.")
@@ -321,7 +330,7 @@ def publish_workflows(session_id: UUID, data: PublishRequest, request: Request):
 
 @router.post("/beta/sessions/{session_id}/voice")
 async def transcribe_voice(session_id: UUID, request: Request):
-    await run_in_threadpool(store.authorize, session_id, request)
+    await run_in_threadpool(request.app.state.sessions.authorize, session_id, request)
     content_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
     filename = VOICE_FILE_NAMES.get(content_type)
     if filename is None:
@@ -337,7 +346,9 @@ async def transcribe_voice(session_id: UUID, request: Request):
     if not audio:
         raise HTTPException(422, "Запись пуста. Попробуйте ещё раз.")
     try:
-        transcript = await run_in_threadpool(transcribe, bytes(audio), filename, content_type)
+        transcript = await to_thread.run_sync(
+            transcribe, bytes(audio), filename, content_type, limiter=request.app.state.copilot_workers,
+        )
     except TimewebModerationError:
         raise HTTPException(422, "Timeweb отклонил аудиозапись.") from None
     except RuntimeError as error:
@@ -347,14 +358,20 @@ async def transcribe_voice(session_id: UUID, request: Request):
 
 
 @router.post("/beta/sessions/{session_id}/messages")
-def send_message(session_id: UUID, message: Message, request: Request):
-    with store.operation(session_id, request, "message", message.text) as session:
+async def send_message(session_id: UUID, message: Message, request: Request):
+    return await to_thread.run_sync(
+        process_message, session_id, message.text, request, limiter=request.app.state.copilot_workers,
+    )
+
+
+def process_message(session_id, text, request):
+    with request.app.state.sessions.operation(session_id, request, "message", text) as session:
         if session.replayed:
             return session.snapshot()
         agent = session.agent
         history_size = len(agent.history)
         try:
-            agent.turn(message.text)
+            agent.turn(text)
         except RuntimeError as error:
             tools = [
                 item.get("name") for item in agent.history[history_size:]

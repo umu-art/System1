@@ -57,15 +57,17 @@ class ConfigurationTest(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch("agent.block_expression_issues", return_value=[]))
         self.addCleanup(sessions.clear)
-        fake = self.enterContext(patch("chat_api.store"))
+        self.enterContext(patch.dict(os.environ, {"DATABASE_URL": ""}))
+        fake = self.enterContext(patch("chat_api.SessionStore")).return_value
         fake.create.side_effect = create_session
         fake.get.side_effect = lambda key, request: sessions[key]
         fake.operation.side_effect = lambda key, *args: nullcontext(sessions[key])
-
-    def test_publish_binds_service_and_retries_with_same_workflow_ids(self):
         app = FastAPI()
         app.include_router(router)
-        client = TestClient(app)
+        self.client = self.enterContext(TestClient(app))
+
+    def test_publish_binds_service_and_retries_with_same_workflow_ids(self):
+        client = self.client
         context = {"serviceId": str(uuid4()), "userId": str(uuid4())}
         session_response = client.post("/beta/sessions", json=context)
         self.assertEqual(session_response.json()["context"], context)
@@ -121,9 +123,7 @@ class ConfigurationTest(unittest.TestCase):
                              {"command": workflow.trigger, "scope": "entry", "next": "finish"})
 
     def test_publish_skips_previous_graph_after_requirement_change(self):
-        app = FastAPI()
-        app.include_router(router)
-        client = TestClient(app)
+        client = self.client
         context = {"serviceId": str(uuid4()), "userId": str(uuid4())}
         session_id = UUID(client.post("/beta/sessions", json=context).json()["id"])
         self.addCleanup(sessions.pop, session_id, None)
@@ -184,9 +184,7 @@ class ConfigurationTest(unittest.TestCase):
             tool("validate_workflow_blocks", workflow_index=0), message('{"checks":[]}'),
             message("The draft needs settings."),
         )
-        app = FastAPI()
-        app.include_router(router)
-        client = TestClient(app)
+        client = self.client
         with patch("chat_api.respond", model):
             session_id = client.post("/beta/sessions").json()["id"]
             base = f"/beta/sessions/{session_id}"
@@ -228,9 +226,7 @@ class ConfigurationTest(unittest.TestCase):
         self.assertNotIn(secret, reply.text)
 
     def test_http_credential_is_saved_once_for_creation_and_polling(self):
-        app = FastAPI()
-        app.include_router(router)
-        client = TestClient(app)
+        client = self.client
         context = {"serviceId": str(uuid4()), "userId": str(uuid4())}
         session_id = UUID(client.post("/beta/sessions", json=context).json()["id"])
         self.addCleanup(sessions.pop, session_id, None)

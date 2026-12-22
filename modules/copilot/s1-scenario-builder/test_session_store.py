@@ -2,12 +2,15 @@ import json
 import os
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier, Event
 from unittest.mock import patch
 from uuid import uuid4
 
 import httpx
 import jwt
 import psycopg
+from anyio import to_thread
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -25,16 +28,23 @@ def client():
     return TestClient(app)
 
 
+class StorageConfigurationTest(unittest.TestCase):
+    def test_missing_database_does_not_create_volatile_sessions(self):
+        with patch.dict(os.environ, {"DATABASE_URL": ""}), client() as api:
+            self.assertEqual(api.post("/beta/sessions").status_code, 503)
+
+
 @unittest.skipUnless(TEST_URL, "Set TEST_DATABASE_URL to a migrated disposable PostgreSQL database")
 class SessionStoreTest(unittest.TestCase):
     def setUp(self):
         self.secret = uuid4().hex
         self.enterContext(patch.dict(os.environ, {
             "DATABASE_URL": TEST_URL, "JWT_SECRET": self.secret, "S1_ENV": "local", "AUTH_COOKIE_NAME": "s1_token",
+            "DB_POOL_MAX_SIZE": "1", "COPILOT_MAX_PARALLEL_TURNS": "4",
         }))
         self.enterContext(patch("agent.block_expression_issues", return_value=[]))
         self.db = self.enterContext(psycopg.connect(TEST_URL, autocommit=True))
-        self.client = client()
+        self.client = self.enterContext(client())
 
     def create(self, context=None):
         response = self.client.post("/beta/sessions", json=context)
@@ -48,10 +58,63 @@ class SessionStoreTest(unittest.TestCase):
                                 headers={"Idempotency-Key": str(key)} if key else {})
 
     def reconnect(self):
-        other = client()
+        other = self.enterContext(client())
         other.cookies.update(self.client.cookies)
         self.client = other
         return other.get(self.path)
+
+    def test_parallel_turns_release_the_only_connection_and_leave_api_responsive(self):
+        self.create()
+        first = self.path
+        self.create()
+        second = self.path
+        pool = self.client.app.state.sessions.pool
+        other = self.enterContext(client())
+        other.cookies.update(self.client.cookies)
+        started = Barrier(3, timeout=10)
+        release = Event()
+
+        def respond(messages, *args, **kwargs):
+            started.wait()
+            if not release.wait(10):
+                raise TimeoutError("API did not respond while the model was busy")
+            return message("Ответ " + messages[-1]["content"])
+
+        async def limit_shared_workers():
+            to_thread.current_default_thread_limiter().total_tokens = 1
+
+        self.client.portal.call(limit_shared_workers)
+        with patch("chat_api.respond", respond), ThreadPoolExecutor(max_workers=2) as workers:
+            replies = [workers.submit(self.client.post, path + "/messages", json={"text": text})
+                       for path, text in [(first, "А"), (second, "Б")]]
+            try:
+                started.wait()
+                self.assertEqual(pool.get_stats()["pool_available"], 1)
+                self.assertEqual(self.client.get(first).json()["dialog"][0]["error_code"], "pending")
+                self.assertEqual(other.post(second + "/messages", json={"text": "Конфликт"}).status_code, 409)
+                self.create()
+            finally:
+                release.set()
+            self.assertEqual([r.result().json()["dialog"][-1]["content"] for r in replies], ["Ответ А", "Ответ Б"])
+        self.assertEqual(pool.get_stats()["connections_num"], 1)
+        self.assertEqual(pool.get_stats()["pool_available"], 1)
+
+    def test_pool_exhaustion_recovers_and_shutdown_closes_pool(self):
+        self.create()
+        with client() as api:
+            api.cookies.update(self.client.cookies)
+            pool = api.app.state.sessions.pool
+            with pool.connection():
+                with patch.object(pool, "timeout", 0.05):
+                    self.assertEqual(api.get(self.path).status_code, 503)
+            self.assertEqual(api.get(self.path).status_code, 200)
+        self.assertTrue(pool.closed)
+
+    def test_read_does_not_require_a_session_write_lock(self):
+        self.create()
+        with self.db.transaction():
+            self.db.execute("select id from scenario_builder.sessions where id=%s for update", (self.sid,))
+            self.assertEqual(self.client.get(self.path).json()["dialog"], [])
 
     def test_history_candidates_and_saved_graph_survive_new_clients(self):
         self.create()
@@ -79,7 +142,8 @@ class SessionStoreTest(unittest.TestCase):
             saved = self.send("Сохрани").json()
         self.assertEqual(saved["workflow_builds"][0]["status"], "ready")
         self.assertEqual(self.reconnect().json(), saved)
-        self.assertEqual(client().get(self.path).status_code, 404)
+        with client() as guest:
+            self.assertEqual(guest.get(self.path).status_code, 404)
         with patch("chat_api.respond", side_effect=RuntimeError("provider failed")):
             self.assertEqual(self.send("Сбой").status_code, 502)
         current = self.reconnect().json()
@@ -133,6 +197,11 @@ class SessionStoreTest(unittest.TestCase):
             insert into scenario_builder.operations (session_id, kind, created, locked_until)
             values (%s,'message',now()-interval '1 hour',now()-interval '1 second') returning id
         """, (self.sid,)).fetchone()[0]
+        self.db.execute("""
+            insert into scenario_builder.messages (operation_id, role, text) values (%s, 'user', 'Зависший запрос')
+        """, (old,))
+        self.assertIn({"role": "user", "content": "Зависший запрос", "error_code": "interrupted"},
+                      self.client.get(self.path).json()["dialog"])
         with patch("chat_api.respond", return_value=message("Продолжаю")):
             self.assertEqual(self.send("Продолжай").status_code, 200)
         self.assertEqual(self.db.execute(
@@ -173,11 +242,13 @@ class SessionStoreTest(unittest.TestCase):
 
     def test_service_owner_verified_on_create_and_reopen(self):
         context = self.login()
-        self.assertEqual(client().post("/beta/sessions", json=context).status_code, 401)
+        with client() as guest:
+            self.assertEqual(guest.post("/beta/sessions", json=context).status_code, 401)
         self.assertEqual(self.client.post("/beta/sessions", json={**context, "userId": str(uuid4())}).status_code, 404)
         self.create(context)
         self.assertEqual(self.reconnect().json()["context"], context)
-        self.assertEqual(client().get(self.path).status_code, 404)
+        with client() as guest:
+            self.assertEqual(guest.get(self.path).status_code, 404)
         self.db.execute("update owners.services set removed=true where id=%s", (context["serviceId"],))
         self.assertEqual(self.reconnect().status_code, 404)
 
