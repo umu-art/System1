@@ -1,0 +1,230 @@
+import json
+import os
+import time
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+
+import httpx
+import jwt
+import psycopg
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from agent import TimewebOutput
+from chat_api import router
+from test_agent import Model, message, select_build, specification, tool
+
+
+TEST_URL = os.getenv("TEST_DATABASE_URL")
+
+
+def client():
+    app = FastAPI()
+    app.include_router(router)
+    return TestClient(app)
+
+
+@unittest.skipUnless(TEST_URL, "Set TEST_DATABASE_URL to a migrated disposable PostgreSQL database")
+class SessionStoreTest(unittest.TestCase):
+    def setUp(self):
+        self.secret = uuid4().hex
+        self.enterContext(patch.dict(os.environ, {
+            "DATABASE_URL": TEST_URL, "JWT_SECRET": self.secret, "S1_ENV": "local", "AUTH_COOKIE_NAME": "s1_token",
+        }))
+        self.enterContext(patch("agent.block_expression_issues", return_value=[]))
+        self.db = self.enterContext(psycopg.connect(TEST_URL, autocommit=True))
+        self.client = client()
+
+    def create(self, context=None):
+        response = self.client.post("/beta/sessions", json=context)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.sid = response.json()["id"]
+        self.path = "/beta/sessions/" + self.sid
+        self.addCleanup(self.db.execute, "delete from scenario_builder.sessions where id=%s", (self.sid,))
+
+    def send(self, text, key=None):
+        return self.client.post(self.path + "/messages", json={"text": text},
+                                headers={"Idempotency-Key": str(key)} if key else {})
+
+    def reconnect(self):
+        other = client()
+        other.cookies.update(self.client.cookies)
+        self.client = other
+        return other.get(self.path)
+
+    def test_history_candidates_and_saved_graph_survive_new_clients(self):
+        self.create()
+        graph = {"blocks": [
+            {"id": "entry", "type": "command", "metadata_json": '{"command":"/voice","scope":"entry","next":"reply"}'},
+            {"id": "reply", "type": "send_message", "metadata_json": '{"text":"Привет"}'},
+        ], "findings": []}
+        model = Model(tool("ask_owner", question="Что показать?"),
+                      tool("save_specification", **specification()), tool("validate_specification"),
+                      message('{"specification_issues":[],"blocking_questions":[]}'),
+                      tool("build_workflow_blocks", workflow_index=0), message(json.dumps(graph)),
+                      message("Выбрал вариант графа."))
+        with patch("chat_api.respond", model):
+            first = self.send("Идея для бота").json()
+            self.assertEqual(self.reconnect().json(), first)
+            candidates = self.send("Приветствие").json()
+        self.assertEqual(self.reconnect().json(), candidates)
+        self.assertEqual(len(model.validations[0]["dialog"]), 3)
+        self.assertEqual(candidates["trace"][0]["tool"], "ask_owner")
+        build = candidates["trace"][-1]["result"]["candidates"][0]["build_id"]
+        model = Model(tool("save_workflow_blocks", workflow_index=0, build_id=build),
+                      tool("validate_workflow_blocks", workflow_index=0), message('{"checks":[]}'),
+                      message("Готово"))
+        with patch("chat_api.respond", model):
+            saved = self.send("Сохрани").json()
+        self.assertEqual(saved["workflow_builds"][0]["status"], "ready")
+        self.assertEqual(self.reconnect().json(), saved)
+        self.assertEqual(client().get(self.path).status_code, 404)
+        with patch("chat_api.respond", side_effect=RuntimeError("provider failed")):
+            self.assertEqual(self.send("Сбой").status_code, 502)
+        current = self.reconnect().json()
+        self.assertEqual(current["dialog"][-1]["error_code"], "http_502")
+        self.assertEqual(current["workflow_blocks"], saved["workflow_blocks"])
+        history = []
+
+        def resume(messages, *args, **kwargs):
+            history.extend(messages)
+            return tool("ask_owner", question="Уточнить адрес?")
+
+        with patch("chat_api.respond", side_effect=resume):
+            continued = self.send("Продолжай").json()
+            self.assertEqual(continued["trace"][-1]["turn"], 5)
+            self.assertEqual(continued, self.reconnect().json())
+        self.assertNotIn("Сбой", repr(history))
+        self.assertEqual(sum(m.get("role") == "user" for m in history), 4)
+        self.assertEqual(sum(m.get("name") == "ask_owner" for m in history), 1)
+        count = self.db.execute("""
+            select count(*) from scenario_builder.snapshots s join scenario_builder.operations o
+            on o.id=s.operation_id where o.session_id=%s
+        """, (self.sid,)).fetchone()[0]
+        self.assertEqual(count, 2)
+
+    def test_before_provider_idempotency_and_expired_operations(self):
+        self.create()
+        request_id = uuid4()
+
+        def observe(*args, **kwargs):
+            self.assertEqual(self.db.execute(
+                "select text from scenario_builder.messages where operation_id=%s", (request_id,)
+            ).fetchone(), ("Покажи меню",))
+            self.assertEqual(self.send("Ещё один запрос").status_code, 409)
+            return TimewebOutput(message("Меню"), httpx.Response(200, json={
+                "model": "test", "usage": {"input_tokens": 7, "output_tokens": 2, "total_tokens": 9},
+                "private": "do-not-store",
+            }), "agent_turn")
+
+        with patch("chat_api.respond", side_effect=observe) as provider:
+            result = self.send("Покажи меню", request_id)
+            self.assertEqual(result.status_code, 200, result.text)
+            self.assertEqual(self.send("Покажи меню", request_id).json(), result.json())
+            self.assertEqual(self.send("Другой текст", request_id).status_code, 409)
+            provider.assert_called_once()
+        usage = self.db.execute("""
+            select payload from scenario_builder.events where operation_id=%s and kind='model_usage'
+        """, (request_id,)).fetchone()[0]
+        self.assertEqual(usage, {"operation": "agent_turn", "model": "test", "input_tokens": 7,
+                                 "output_tokens": 2, "total_tokens": 9})
+        old = self.db.execute("""
+            insert into scenario_builder.operations (session_id, kind, created, locked_until)
+            values (%s,'message',now()-interval '1 hour',now()-interval '1 second') returning id
+        """, (self.sid,)).fetchone()[0]
+        with patch("chat_api.respond", return_value=message("Продолжаю")):
+            self.assertEqual(self.send("Продолжай").status_code, 200)
+        self.assertEqual(self.db.execute(
+            "select error_code from scenario_builder.operations where id=%s", (old,)
+        ).fetchone(), ("interrupted",))
+
+    def test_expired_reply_cannot_overwrite_a_new_turn(self):
+        self.create()
+        request_id = uuid4()
+
+        def late(*args, **kwargs):
+            self.db.execute("""
+                update scenario_builder.operations
+                set created=now()-interval '5 minutes', started_at=now()-interval '4 minutes',
+                    locked_until=now()-interval '1 second'
+                where id=%s
+            """, (request_id,))
+            with patch("chat_api.respond", return_value=message("Новый ответ")):
+                self.assertEqual(self.send("Новый вопрос").status_code, 200)
+            return message("Опоздавший ответ")
+
+        with patch("chat_api.respond", side_effect=late):
+            self.assertEqual(self.send("Первый вопрос", request_id).status_code, 409)
+        result = self.reconnect().json()
+        self.assertEqual(result["dialog"][0]["error_code"], "interrupted")
+        self.assertEqual(result["dialog"][-1]["content"], "Новый ответ")
+        self.assertNotIn("Опоздавший ответ", str(result))
+
+    def login(self):
+        owner = self.db.execute("insert into owners.owners(email) values (%s) returning id",
+                                (f"{uuid4()}@example.test",)).fetchone()[0]
+        self.addCleanup(self.db.execute, "delete from owners.owners where id=%s", (owner,))
+        service = self.db.execute("insert into owners.services(owner_id, name) values (%s,'Session test') returning id",
+                                  (owner,)).fetchone()[0]
+        context = {"serviceId": str(service), "userId": str(owner)}
+        self.client.cookies.set("s1_token", jwt.encode({"sub": str(owner), "exp": time.time()+300}, self.secret))
+        return context
+
+    def test_service_owner_verified_on_create_and_reopen(self):
+        context = self.login()
+        self.assertEqual(client().post("/beta/sessions", json=context).status_code, 401)
+        self.assertEqual(self.client.post("/beta/sessions", json={**context, "userId": str(uuid4())}).status_code, 404)
+        self.create(context)
+        self.assertEqual(self.reconnect().json()["context"], context)
+        self.assertEqual(client().get(self.path).status_code, 404)
+        self.db.execute("update owners.services set removed=true where id=%s", (context["serviceId"],))
+        self.assertEqual(self.reconnect().status_code, 404)
+
+    def test_api_key_stays_in_credential_service(self):
+        self.create(self.login())
+        secret = "fixture-only-" + uuid4().hex
+        saved = []
+
+        def vault(request):
+            if request.method == "PUT":
+                saved.append(json.loads(request.content))
+                return httpx.Response(204)
+            return httpx.Response(200, json=[{"origin": "https://example.org", "name": "speech_key"}] if saved else [])
+
+        graph = {"blocks": [
+            {"id": "entry", "type": "command", "metadata_json": '{"command":"/voice","scope":"entry","next":"call"}'},
+            {"id": "call", "type": "http", "metadata_json": json.dumps({
+                "method": "GET", "url": "https://example.org/speech",
+                "headers": {"Authorization": {"$secret": "speech_key", "prefix": "Bearer "}},
+                "response": {"type": "json"},
+            })},
+        ], "findings": []}
+        model = Model(tool("save_specification", **specification()), tool("validate_specification"),
+                      message('{"specification_issues":[],"blocking_questions":[]}'),
+                      tool("build_workflow_blocks", workflow_index=0), message(json.dumps(graph)), select_build,
+                      message("Нужен ключ."))
+        real_client = httpx.Client
+        with patch("chat_api.httpx.Client", side_effect=lambda **kw: real_client(
+                **kw, transport=httpx.MockTransport(vault))):
+            with patch("chat_api.respond", model):
+                state = self.send("Подключи API").json()
+            config = state["workflow_configuration"][0]
+            result = self.client.post(self.path + "/workflows/0/configuration", json={
+                "build_id": config["id"], "block_id": "call", "values": {"credential:speech_key": secret},
+            })
+            self.assertEqual(result.status_code, 200, result.text)
+            self.assertEqual(len(saved), 1)
+            self.assertIn(secret, str(saved))
+            self.assertNotIn(secret, result.text)
+            self.assertEqual(self.reconnect().json(), result.json())
+            with patch("chat_api.respond", return_value=message("Да.")) as provider:
+                self.assertEqual(self.send("Готово?").status_code, 200)
+            self.assertNotIn(secret, repr(provider.call_args))
+        for table in ("snapshots", "events", "messages"):
+            rows = self.db.execute(
+                f"select to_jsonb(t)::text from scenario_builder.{table} t "
+                "join scenario_builder.operations o on o.id=t.operation_id where o.session_id=%s", (self.sid,)
+            ).fetchall()
+            self.assertTrue(rows)
+            self.assertNotIn(secret, repr(rows))

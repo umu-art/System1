@@ -2,17 +2,17 @@ import json
 import logging
 import os
 from pathlib import Path
-from threading import Lock
 from uuid import UUID, uuid4
 
 import httpx
 from dotenv import load_dotenv
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, SecretStr
 from starlette.concurrency import run_in_threadpool
 
 from agent import Agent, Record, Text, TimewebModerationError, timeweb_session
+from session_store import SessionStore
 from workflow_blocks import (
     SERVICE_SETTINGS, configuration_fields, configuration_form, credential_fields, review_build,
     update_build_settings, validate_settings,
@@ -34,13 +34,15 @@ VOICE_FILE_NAMES = {
 }
 
 
-def pipeline_trace(history):
+def pipeline_trace(history, dialog):
     trace = []
     pending = {}
+    user_messages = [m for m in dialog if m["role"] == "user"]
+    turns = iter(i for i, m in enumerate(user_messages, 1) if "error_code" not in m)
     turn = 0
     for item in history:
         if item.get("role") == "user":
-            turn += 1
+            turn = next(turns)
         elif item.get("type") == "function_call" and item["name"] in TRACE_TOOLS:
             try:
                 arguments = json.loads(item["arguments"])
@@ -70,7 +72,15 @@ class Session:
         self.id = uuid4()
         self.context = context
         self.agent = Agent(respond)
-        self.lock = Lock()
+        self.incomplete_messages = []
+        self.replayed = False
+
+    @classmethod
+    def from_storage(cls, row):
+        context = ServiceContext(serviceId=row["service_id"], userId=row["owner_id"]) if row["service_id"] else None
+        session = cls(context)
+        session.id = row["id"]
+        return session
 
     def apply_credential_status(self, configured):
         self.agent.http_credentials = frozenset(configured)
@@ -98,14 +108,17 @@ class Session:
             self.agent.workflow_builds.get(workflow.workflow_id)
             for workflow in self.agent.specification.workflows
         ] if self.agent.specification else []
+        dialog = list(self.agent.dialog)
+        for index, message in reversed(self.incomplete_messages):
+            dialog.insert(index, message)
         return {
             "id": self.id,
             "context": self.context,
-            "dialog": list(self.agent.dialog),
+            "dialog": dialog,
             "specification": self.agent.specification,
             "revision": self.agent.revision,
             "validation": self.agent.validation,
-            "trace": pipeline_trace(self.agent.history),
+            "trace": pipeline_trace(self.agent.history, dialog),
             "workflow_blocks": [build["blocks"] if build else None for build in builds],
             "workflow_builds": [build["summary"] if build else None for build in builds],
             "service_settings": sorted({
@@ -123,7 +136,7 @@ class Session:
         }
 
 
-sessions: dict[UUID, Session] = {}
+store = SessionStore(Session)
 
 
 def owner_cookies(request):
@@ -191,33 +204,26 @@ def mermaid_asset():
 
 
 @router.post("/beta/sessions")
-def create_session(context: ServiceContext | None = None):
-    session = Session(context)
-    sessions[session.id] = session
-    return session.snapshot()
+def create_session(request: Request, response: Response, context: ServiceContext | None = None):
+    return store.create(context, request, response).snapshot()
 
 
 @router.get("/beta/sessions/{session_id}")
-def get_session(session_id: UUID):
-    session = sessions.get(session_id)
-    if session is None:
-        raise HTTPException(404, "Диалог не найден.")
-    with session.lock:
-        return session.snapshot()
+def get_session(session_id: UUID, request: Request):
+    return store.get(session_id, request).snapshot()
 
 
 @router.post("/beta/sessions/{session_id}/workflows/{workflow_index}/configuration")
 async def save_configuration(session_id: UUID, workflow_index: int, request: Request):
-    session = sessions.get(session_id)
-    if session is None:
-        raise HTTPException(404, "Диалог не найден.")
     try:
         data = IntegrationSettings.model_validate(await request.json())
     except ValueError:
         raise HTTPException(422, "Проверьте формат настроек интеграции.") from None
-    if not session.lock.acquire(blocking=False):
-        raise HTTPException(409, "Копилот ещё обрабатывает сообщение. Попробуйте после ответа.")
-    try:
+    return await run_in_threadpool(configure_workflow, session_id, workflow_index, data, request)
+
+
+def configure_workflow(session_id, workflow_index, data, request):
+    with store.operation(session_id, request, "configuration") as session:
         agent = session.agent
         workflows = agent.specification.workflows if agent.specification else []
         if not 0 <= workflow_index < len(workflows):
@@ -246,7 +252,7 @@ async def save_configuration(session_id: UUID, workflow_index: int, request: Req
         if private_values:
             origin = refs[next(iter(private_values))][0]
             credentials = {refs[field][1]: value for field, value in private_values.items()}
-            await run_in_threadpool(save_http_credentials, session, owner_cookies(request), origin, credentials)
+            save_http_credentials(session, owner_cookies(request), origin, credentials)
             configured.update((origin, name) for name in credentials)
         if values:
             agent.workflow_builds = {
@@ -255,24 +261,17 @@ async def save_configuration(session_id: UUID, workflow_index: int, request: Req
         if configured:
             session.apply_credential_status(agent.http_credentials | configured)
         return session.snapshot()
-    finally:
-        session.lock.release()
 
 
 @router.post("/beta/sessions/{session_id}/publish")
 def publish_workflows(session_id: UUID, data: PublishRequest, request: Request):
-    session = sessions.get(session_id)
-    if session is None:
-        raise HTTPException(404, "Диалог не найден.")
-    context = session.context
-    if context is None:
-        raise HTTPException(409, "Создайте диалог с выбранным сервисом.")
-    validator_url = os.getenv("WORKFLOW_VALIDATOR_URL", "").strip().rstrip("/")
-    if not validator_url:
-        raise HTTPException(503, "Адрес валидатора сценариев не настроен.")
-    if not session.lock.acquire(blocking=False):
-        raise HTTPException(409, "Копилот ещё обрабатывает запрос. Попробуйте позже.")
-    try:
+    with store.operation(session_id, request, "publish") as session:
+        context = session.context
+        if context is None:
+            raise HTTPException(409, "Создайте диалог с выбранным сервисом.")
+        validator_url = os.getenv("WORKFLOW_VALIDATOR_URL", "").strip().rstrip("/")
+        if not validator_url:
+            raise HTTPException(503, "Адрес валидатора сценариев не настроен.")
         agent = session.agent
         if data.revision != agent.revision or not agent.ready:
             raise HTTPException(409, "Спецификация обновилась или ещё не проверена.")
@@ -318,15 +317,11 @@ def publish_workflows(session_id: UUID, data: PublishRequest, request: Request):
                     continue
                 results.append({**result, "status": "published"})
         return {"results": results}
-    finally:
-        session.lock.release()
 
 
 @router.post("/beta/sessions/{session_id}/voice")
 async def transcribe_voice(session_id: UUID, request: Request):
-    session = sessions.get(session_id)
-    if session is None:
-        raise HTTPException(404, "Диалог не найден.")
+    await run_in_threadpool(store.authorize, session_id, request)
     content_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
     filename = VOICE_FILE_NAMES.get(content_type)
     if filename is None:
@@ -353,17 +348,11 @@ async def transcribe_voice(session_id: UUID, request: Request):
 
 @router.post("/beta/sessions/{session_id}/messages")
 def send_message(session_id: UUID, message: Message, request: Request):
-    session = sessions.get(session_id)
-    if session is None:
-        raise HTTPException(404, "Диалог не найден.")
-    if not session.lock.acquire(blocking=False):
-        raise HTTPException(409, "Предыдущее сообщение ещё обрабатывается.")
-    try:
+    with store.operation(session_id, request, "message", message.text) as session:
+        if session.replayed:
+            return session.snapshot()
         agent = session.agent
-        history_size, dialog_size = len(agent.history), len(agent.dialog)
-        workflow_builds = agent.workflow_builds
-        workflow_candidates = agent.workflow_candidates
-        specification, validation, revision = agent.specification, agent.validation, agent.revision
+        history_size = len(agent.history)
         try:
             agent.turn(message.text)
         except RuntimeError as error:
@@ -372,15 +361,8 @@ def send_message(session_id: UUID, message: Message, request: Request):
                 if item.get("type") == "function_call"
             ]
             logger.warning("Chat turn failed session=%s tools=%s error=%s", session_id, tools, error)
-            del agent.history[history_size:]
-            del agent.dialog[dialog_size:]
-            agent.specification, agent.validation, agent.revision = specification, validation, revision
-            agent.workflow_builds = workflow_builds
-            agent.workflow_candidates = workflow_candidates
             if isinstance(error, TimewebModerationError):
                 raise HTTPException(422, "Timeweb отклонил реплику при проверке модерацией. Переформулируй сообщение и отправь снова.") from error
             raise HTTPException(502, str(error)) from error
         session.refresh_credentials(request)
         return session.snapshot()
-    finally:
-        session.lock.release()

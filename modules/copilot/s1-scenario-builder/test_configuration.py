@@ -1,6 +1,7 @@
 import json
 import os
 import unittest
+from contextlib import nullcontext
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
@@ -12,7 +13,7 @@ from jsonschema import Draft202012Validator
 import agent as agent_module
 import workflow_blocks
 from agent import Specification, Validation
-from chat_api import router, sessions
+from chat_api import Session, router
 from test_agent import Model, message, select_build, specification, tool
 
 
@@ -43,9 +44,23 @@ def integration_fixture():
         "id": block_id, "type": block_type, "metadata_json": json.dumps(metadata),
     } for block_id, block_type, metadata in blocks]
 
+sessions = {}
+
+
+def create_session(context, request, response):
+    session = Session(context)
+    sessions[session.id] = session
+    return session
+
+
 class ConfigurationTest(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch("agent.block_expression_issues", return_value=[]))
+        self.addCleanup(sessions.clear)
+        fake = self.enterContext(patch("chat_api.store"))
+        fake.create.side_effect = create_session
+        fake.get.side_effect = lambda key, request: sessions[key]
+        fake.operation.side_effect = lambda key, *args: nullcontext(sessions[key])
 
     def test_publish_binds_service_and_retries_with_same_workflow_ids(self):
         app = FastAPI()
