@@ -1,0 +1,119 @@
+{
+  "base_url": "http://127.0.0.1:28712",
+  "tester_model": "gpt-6.2-sol",
+  "tester_reasoning_effort": "xhigh",
+  "dataset_sha256": "9e6577fac10c8950aad9c2ed7c88627234cd862ed86791fd28638e7b6dd43b6e",
+  "case_ids": [
+    29,
+    40,
+    43,
+    44,
+    46,
+    47,
+    2,
+    8,
+    9,
+    11,
+    13,
+    18,
+    20,
+    23,
+    28,
+    30,
+    32,
+    33,
+    34,
+    41,
+    42,
+    45,
+    1,
+    3,
+    4,
+    6,
+    7,
+    10,
+    12,
+    14,
+    15,
+    16,
+    19,
+    21,
+    22,
+    24,
+    25,
+    26,
+    27,
+    31,
+    37,
+    38,
+    5,
+    17,
+    35,
+    36,
+    39
+  ],
+  "max_owner_turns": 9,
+  "dataset_hashes": {
+    "synthetic": "9e6577fac10c8950aad9c2ed7c88627234cd862ed86791fd28638e7b6dd43b6e",
+    "humanlike": "fb1107b8815c9774620f5b92e44094cc32cef82ffe0ed12754fea471d574aef1"
+  },
+  "variant": "both",
+  "selected_count": 94,
+  "start_time": "2026-12-19T03:39:31.793920+03:00",
+  "creation_only": true,
+  "service_info": {
+    "service": "s1-scenario-builder",
+    "env": "local"
+  },
+  "worker_history": [
+    {
+      "workers": 9,
+      "time": "2026-12-19T03:39:31.978158+03:00"
+    },
+    {
+      "workers": 9,
+      "time": "2026-12-19T04:03:29.165855+03:00"
+    },
+    {
+      "workers": 9,
+      "time": "2026-12-19T04:22:57.350003+03:00"
+    },
+    {
+      "workers": 9,
+      "time": "2026-12-19T04:50:06.476587+03:00"
+    },
+    {
+      "workers": 9,
+      "time": "2026-12-19T05:47:25.294793+03:00"
+    },
+    {
+      "workers": 9,
+      "time": "2026-12-19T16:30:28.936680+03:00"
+    },
+    {
+      "workers": 9,
+      "time": "2026-12-19T16:34:26.601650+03:00"
+    },
+    {
+      "workers": 9,
+      "time": "2026-12-19T17:54:29.738099+03:00"
+    }
+  ],
+  "transport_retry": "resume transport failures without changing the product request",
+  "copilot_model": "deepseek/deepseek-v4.1-flash",
+  "copilot_reasoning": "medium",
+  "copilot_provider": "https://polza.ai/api/v1",
+  "git_revision": "173a2e07d020bf4b16e099bc6d4cc18abded46e0",
+  "validator": "http://127.0.0.1:18092",
+  "provider_concurrency_history": [
+    9,
+    3,
+    9
+  ],
+  "source_run": "copilot-deepseek-both-final-20261219",
+  "notes": [
+    "Локальный Copilot работал через Polza с локальным валидатором workflow.",
+    "После сбоев связи затронутые задания прошли повторно. В таблицах учтён итог каждого диалога.",
+    "Идентификаторы сессий заменены метками кейсов. Хеши относятся к версиям датасетов на момент запуска, до добавления поля `language`."
+  ]
+}

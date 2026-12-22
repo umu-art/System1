@@ -1,0 +1,190 @@
+[
+  {
+    "id": 29,
+    "query": "У нас маленькая кофейня, хотим сделать бота, чтобы люди могли посмотреть меню и узнать, где мы находимся. В меню пока только капучино за 250 рублей. Мы на Лесной, 5."
+  },
+  {
+    "id": 40,
+    "query": "У нас кофейня, хотим попробовать сделать своего бота. Можешь собрать?"
+  },
+  {
+    "id": 43,
+    "query": "We run a little barbershop and want to try taking bookings in Telegram. Ask for the client's name and let them choose 10:00 or 15:00 tomorrow. They should get a confirmation with their name and chosen time. If neither works, ask them to get in touch with us later."
+  },
+  {
+    "id": 44,
+    "query": "Хочу бота в телеге, чтобы скинуть большой текст и получить краткое резюме, ровно три пункта. У меня есть ключ OpenAI, давай через него. Ключ прямо тебе в чат отправить?"
+  },
+  {
+    "id": 46,
+    "query": "Хочу следить за долларом через бота. Чтобы он сам каждый час проверял курс к рублю и если за последний час курс изменился больше чем на процент, писал всем подписчикам. Не хочу самому постоянно проверять."
+  },
+  {
+    "id": 47,
+    "query": "Нужен простой бот-переводчик с русского на английский. Скидываю ему русский текст, получаю в ответ перевод. Для перевода хочу OpenAI, ключ добавлю потом. Если не получится перевести, пусть предупредит человека."
+  },
+  {
+    "id": 2,
+    "query": "Could we make a Telegram bot that I can send a research paper to and ask questions about it? I want answers based on what's actually in the paper. Just the answer in the chat is fine."
+  },
+  {
+    "id": 8,
+    "query": "I keep needing to get the contents of Excel sheets into JSON. Can you make me a Telegram bot where I just send the spreadsheet and get the data from the table back?"
+  },
+  {
+    "id": 9,
+    "query": "I often have screenshots of equations from papers that I need to reuse. I'd love a Telegram bot where I send a photo of a formula and get the LaTeX for it that I can copy."
+  },
+  {
+    "id": 11,
+    "query": "We're looking for something to help with reviewing contracts in Telegram. We'd send the contract, say which party we represent, what industry we're in and what we're worried about. It should work out what to look for from those concerns and flag risks for our side, taking the industry into account. We'd like a structured report with the issues and suggestions for improving the terms."
+  },
+  {
+    "id": 13,
+    "query": "I'd like to have a Telegram bot for meeting notes. I paste the transcript and it gives me something I can send around afterwards. Capture what was discussed, the important facts and figures, events and people's views, organized in a way that makes sense for that meeting. Keep the notes fairly short, around 10–20% of the original. I need a Markdown version and a PDF."
+  },
+  {
+    "id": 18,
+    "query": "I want to make a bot for people who are trying to learn something on their own. They can describe what they want to learn, why, how they like studying and how much time they usually have. I'd like it to understand those details from normal conversation and give them a thorough study plan in Markdown in Telegram."
+  },
+  {
+    "id": 20,
+    "query": "I'd like a bot that helps schoolkids keep track of their mistakes. They send a picture of an exam they've got back, and get a notebook of questions they got wrong, the right answers and explanations. Sort the questions by type: multiple choice, fill-in-the-blank, true/false or short answer. We need the notebook in JSON with these fields: question_text, subject, question_type, difficulty, answer, user_answer, explanation."
+  },
+  {
+    "id": 23,
+    "query": "I'm learning English and would like a Telegram bot where I can send a word and get its meanings and examples of how people use it. I'd also like that same explanation on a small HTML page I can save and open later."
+  },
+  {
+    "id": 28,
+    "query": "Нужен ботик, который озвучивает текст. Человек скидывает текст и получает аудиозапись. Давай ограничим текст 500 символами, больше — пусть сократит. Если не получилось озвучить, хочется чтобы можно было попробовать ещё раз."
+  },
+  {
+    "id": 30,
+    "query": "Хочу небольшую викторину в боте, всего три вопроса. Столица Франции — Париж или Рим, 2+2 — четыре или пять, цвет травы — зелёный или красный. За правильный ответ один балл, в конце человек узнаёт, сколько набрал из трёх. Можно будет пройти ещё раз."
+  },
+  {
+    "id": 32,
+    "query": "Мне бы простого бота для гитхаба. Указываю репозиторий, а он говорит, сколько у него звёзд. Если не удалось узнать, пусть так и скажет."
+  },
+  {
+    "id": 33,
+    "query": "Хочу бота про покемонов. Пишешь имя покемона, получаешь его имя, рост, вес и картинку. Данные нужны из PokéAPI. Если такого покемона нет, пусть человеку будет понятно."
+  },
+  {
+    "id": 34,
+    "query": "Можно бота с погодой? Человек пишет свой город, узнаёт температуру сейчас и прогноз на сегодня. Данные хочу брать из Open-Meteo. Ну и если город не нашли или погода недоступна, нужно сообщить."
+  },
+  {
+    "id": 41,
+    "query": "Нужен бот для магазина. Хотим принимать заявки на товары: человек говорит, что и сколько хочет, получает подтверждение. Ещё нужна возможность в любой момент обратиться в поддержку, чтобы вопрос дошёл до нас. Это две отдельные вещи, человеку не обязательно делать заказ, чтобы связаться с поддержкой."
+  },
+  {
+    "id": 42,
+    "query": "Давай сделаем бота, который немного подбадривает. Человек заходит и может получить добрую фразу поддержки. Придумай 40 разных фраз, чтобы можно было раз за разом получать ещё одну."
+  },
+  {
+    "id": 45,
+    "query": "слушай нужен бот ну для тренировок короче чтоб можно было либо по отдельной части тела упражнения получать либо готовый комплекс на всё тело ну если первое то человек говорит что хочет потренировать и бот даёт упражнение и потом чтоб можно было опять выбрать что хочешь"
+  },
+  {
+    "id": 1,
+    "query": "I read a lot of research papers and want a Telegram bot to help with that. I’d send it a paper and say what language I'd like the summary in. I need the background, what the authors were trying to do, how they did it, what they found and why it matters. Something I can skim between meetings, in readable XML, no more than 800 words."
+  },
+  {
+    "id": 3,
+    "query": "I want a bot for explaining science to people who aren't scientists. Someone asks about a topic, and it explains the unfamiliar terms, where the idea came from, what it means and how it has developed. It needs to be interesting to read. I'd like a Markdown explanation and a nice illustration with it, all in Telegram."
+  },
+  {
+    "id": 4,
+    "query": "I'm thinking of a 'read a book in three minutes' Telegram bot. You give it the book and author and it gives you the gist, something you can actually read in about three minutes."
+  },
+  {
+    "id": 6,
+    "query": "We have quite a few documents to get through at work. Can I send a bunch of them to a Telegram bot at once and get one summary of the lot? It should read each document closely enough to understand how it's organized, what the parts say and why they're there. I'd like the combined notes as Markdown and a Word document."
+  },
+  {
+    "id": 7,
+    "query": "We receive ordinary VAT invoices as photos all the time. I'd like to be able to drop one in Telegram and get the info out as JSON. These are the exact fields we need for our records: Machine No., Invoice Code, Invoice No., Invoicing Date, Check Code, Purchaser Name, Goods or Taxable Services, Specification/Model, Unit, Quantity, Unit Price, Amount, Tax Rate, Tax Amount, Total Amount (Words), Total Amount (Figures), Seller Name, Seller Taxpayer ID, Seller Address & Phone, Seller Bank & Account, Payee, Reviewer, Issuer."
+  },
+  {
+    "id": 10,
+    "query": "Need a bot for translating documents. I send the file and tell it the language I need. Quality matters: I want it to review its own first translation and improve it before sending me the final text in Telegram."
+  },
+  {
+    "id": 12,
+    "query": "We're going through lots of CVs and want a bot for the first round of sorting. We upload a group of resumes in Telegram and get the files sorted into four groups: ACCOUNTANT, ARTS, SALES and TEACHER. I need to see which actual files ended up in each group."
+  },
+  {
+    "id": 14,
+    "query": "We have sales exports in Excel and I want an easy way to see how we're doing by region. I'll send the spreadsheet to a Telegram bot. The columns are Region and Sales Amount. I want a bar chart showing total sales for each region, using ECharts, back in the chat."
+  },
+  {
+    "id": 15,
+    "query": "I want something that lets me paste a GitHub repo link in Telegram and see every file and folder in the project. I need the full tree including the nested folders."
+  },
+  {
+    "id": 16,
+    "query": "We need a quick way to get architecture diagrams from project documentation. I'd like to send the code docs in Telegram, whether they're about Python or something else, and get back a diagram of the system along with its Mermaid source so I can reuse it."
+  },
+  {
+    "id": 19,
+    "query": "We make exams from our teaching plans. Could I send the plan to a Telegram bot, tell it how many multiple-choice, true/false and gap-fill questions to include, and get the complete exam paper? It should cover the material in the plan, have all three kinds of questions grouped appropriately and a short title, 20 words at most."
+  },
+  {
+    "id": 21,
+    "query": "I need some help grading English essays from photos. Want a Telegram bot that gives 100 points in total, half for handwriting and half for the writing itself. Handwriting: letter size consistency 15, spacing 10, stroke connections 10, roundness 10, overall appearance 5. Writing: theme, structure, fluency, vocabulary and variety of sentence structures, 10 each. I need the individual scores, the total and written feedback as JSON."
+  },
+  {
+    "id": 22,
+    "query": "I want a little story bot for kids. The child or parent gives it a title and it makes up a fun, imaginative story they can actually read. Use simple language, about 200–300 words and two or three short chapters. The story should come back in the Telegram chat."
+  },
+  {
+    "id": 24,
+    "query": "I'd like a bot that helps make logos. I tell it roughly what I have in mind, then it turns that into a good prompt for making the image and generates the logo. I want both the resulting logo and the prompt back in Telegram."
+  },
+  {
+    "id": 25,
+    "query": "I'd love to be able to turn a short podcast brief into something I can listen to. I'll send the summary in Telegram, and I want a script that takes less than two minutes to read aloud and an audio recording of it."
+  },
+  {
+    "id": 26,
+    "query": "I want a Telegram writing assistant for articles. I'd send a description of what I'm trying to write, and it should understand the topic, desired length, style and audience. I want it to plan the article first, develop the chapters and give me a complete piece that reads as one text. Give me the four details it understood from my brief as well as the article itself."
+  },
+  {
+    "id": 27,
+    "query": "I'm looking for help writing Xiaohongshu posts. I'd send the topic, some background and the tone I want in Telegram. I need a catchy title, the actual post in a style that fits Xiaohongshu, and a short intro drawing on the post, max 40 Chinese characters. Send the three together so I can use them."
+  },
+  {
+    "id": 31,
+    "query": "Хочу узнать, который час в разных городах, через бота. Например, пишу Токио — получаю местное время, допустим 14:35. Нужно именно в таком формате. Если с городом что-то не так или время узнать не удалось, пусть объяснит."
+  },
+  {
+    "id": 37,
+    "query": "Продаём мини-курс за тысячу рублей, хотим сделать покупку в боте. Можно купить по полной цене или воспользоваться промиком SALE20 на скидку 20%. На ввод промика всего три попытки, потом обычная цена. Перед оплатой показываем итоговую сумму и даём человеку решить, готов ли он покупать. Оплата через ЮKassa. После оплаты хочу подтверждение, при отказе от покупки или неудачной оплате тоже нужно сказать об этом."
+  },
+  {
+    "id": 38,
+    "query": "Хочу бота для озвучки. У каждого человека первые две озвучки бесплатные, дальше при следующем запросе предлагаем оплату. Если озвучка не получилась, бесплатная попытка должна остаться."
+  },
+  {
+    "id": 5,
+    "query": "I want a research assistant in Telegram. I give it a topic and get a proper little research report back. I'd like it to come up with three different searches on the topic, explore each angle and bring the findings together in one clear report with headings. Markdown, informative but no more than 600 words."
+  },
+  {
+    "id": 17,
+    "query": "I'm migrating some code to another programming language. The files are too large to do everything in one go, so for now I want a Telegram bot that takes the source code and the two languages and gives me the translated skeleton. I need class and function signatures, with the bodies left for the second pass. It should account for dependencies, both built-in and our own, across the related files."
+  },
+  {
+    "id": 35,
+    "query": "Хочу бота, который рисует картинки по описанию. Пока картинка делается, человек должен понимать, что его запрос уже в работе. Как только готова — прислать в чат. Если не вышло или человек ждёт больше двух минут, сообщить ему."
+  },
+  {
+    "id": 36,
+    "query": "Хочу к Новому году бота с персональными видеопоздравлениями от Деда Мороза. Человек пишет, что Дед Мороз должен сказать, платит 500 рублей через ЮKassa и получает пакет из трёх роликов. Первое видео пусть начинает делаться сразу после оплаты. Дед Мороз говорит с озвучкой и чтобы движения губ совпадали со словами. Потом клиент может сделать ещё видео с другим текстом. Пока одно делается, второе запускать нельзя, а если с генерацией что-то пошло не так, попытку не тратим."
+  },
+  {
+    "id": 39,
+    "query": "Есть идея бота с личным гороскопом. Человек вводит дату рождения, платит 149 рублей через ЮKassa, после этого получает свой гороскоп голосом. Если что-то не удалось, пусть понятно сообщит."
+  }
+]

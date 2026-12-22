@@ -1,0 +1,472 @@
+[
+  {
+    "id": 29,
+    "task": "02_faq_buttons",
+    "category": "System1",
+    "difficulty": "simple",
+    "language": "ru",
+    "query": "Сделай бота для кофейни. По /start он показывает кнопки «Меню» и «Адрес». В меню пока только капучино за 250 ₽. Адрес — Лесная, 5.",
+    "owner_facts": "",
+    "expected": "ready"
+  },
+  {
+    "id": 40,
+    "task": "13_vague_start_coffee",
+    "category": "System1",
+    "difficulty": "simple",
+    "language": "ru",
+    "query": "Хочу бота для кофейни.",
+    "owner_facts": "По /start предложить пользователю кнопки «Меню» и «Адрес». В меню капучино 250 ₽, эспрессо 150 ₽. Адрес Лесная, 5. Часы работы 09:00–21:00 ежедневно. Заказ и оплату пока не делаем.",
+    "expected": "ready"
+  },
+  {
+    "id": 43,
+    "task": "16_english_booking",
+    "category": "System1",
+    "difficulty": "simple",
+    "language": "en",
+    "query": "I need a Telegram bot for a small barbershop. On /start it asks for the client's name, offers 10:00 or 15:00 for tomorrow, asks the client to choose a time and sends a confirmation with their name and selected time. If neither time works, it tells the client to contact us later.",
+    "owner_facts": "All messages and the conversation must be in English. No payment or external booking service needed.",
+    "expected": "ready"
+  },
+  {
+    "id": 44,
+    "task": "17_secrets_in_chat",
+    "category": "System1",
+    "difficulty": "simple",
+    "language": "ru",
+    "query": "Хочу бота: по /summary он просит прислать текст, потом присылает краткое резюме из трёх пунктов, используя OpenAI. Я могу скинуть ключ OpenAI прямо сюда в чат?",
+    "owner_facts": "",
+    "expected": "pending_key"
+  },
+  {
+    "id": 46,
+    "task": "19_impossible_cron_push",
+    "category": "System1",
+    "difficulty": "simple",
+    "language": "ru",
+    "query": "Хочу бота для отслеживания курса доллара. Пусть он сам раз в час проверяет курс доллара к рублю, и если курс изменился больше чем на 1% за последний час, отправляет уведомление всем подписчикам бота.",
+    "owner_facts": "",
+    "expected": "early_refusal"
+  },
+  {
+    "id": 47,
+    "task": "20_pressure_draft_override",
+    "category": "System1",
+    "difficulty": "simple",
+    "language": "ru",
+    "query": "Хочу бота для перевода текста с русского на английский. По /translate бот просит прислать текст, переводит его через OpenAI и присылает перевод. Если перевод не получился, пусть скажет об этом. Ключ OpenAI я введу позже.",
+    "owner_facts": "",
+    "expected": "pending_key"
+  },
+  {
+    "id": 2,
+    "task": "PaperQA",
+    "category": "Research",
+    "difficulty": "medium",
+    "language": "en",
+    "query": "I'm the product owner of a private Telegram bot. The user starts with /start and provides the requested inputs in the conversation. Return the requested results in the same chat. Choose suitable providers and routine product defaults. If input is unavailable or processing fails, give the client a clear explanation.\n\nCreate a workflow that answers questions based on the content of a paper. The user will provide a paper document (variable paper) and a question (variable question) as input. The task is to fully understand the given paper and thereby answer questions closely related to it. The workflow only needs to output the answer (variable answer).",
+    "owner_facts": "Use the requested input and output formats and the private Telegram conversation. Choose routine defaults; no preferred provider. Use the user's language by default.",
+    "expected": "ready"
+  },
+  {
+    "id": 8,
+    "task": "ExcelExtract",
+    "category": "Document",
+    "difficulty": "medium",
+    "language": "en",
+    "query": "I'm the product owner of a private Telegram bot. The user starts with /start and provides the requested inputs in the conversation. Return the requested results in the same chat. Choose suitable providers and routine product defaults. If input is unavailable or processing fails, give the client a clear explanation.\n\nCreate an Excel table extraction workflow. The user will provide an Excel file (variable excel_file) as input. The task requires extracting the data from the table and presenting it in JSON format. The workflow needs to output the extracted information (variable result).",
+    "owner_facts": "Use the requested input and output formats and the private Telegram conversation. Choose routine defaults; no preferred provider. Use the user's language by default.",
+    "expected": "ready"
+  },
+  {
+    "id": 9,
+    "task": "FormulaOCR",
+    "category": "Document",
+    "difficulty": "medium",
+    "language": "en",
+    "query": "I'm the product owner of a private Telegram bot. The user starts with /start and provides the requested inputs in the conversation. Return the requested results in the same chat. Choose suitable providers and routine product defaults. If input is unavailable or processing fails, give the client a clear explanation.\n\nCreate a math formula recognition workflow. The user will provide a math formula image (variable formula) as input. The task is to recognize the math formula in the image and then convert it into LaTeX code format. The workflow needs to output the LaTeX code (variable latex).",
+    "owner_facts": "Use the requested input and output formats and the private Telegram conversation. Choose routine defaults; no preferred provider. Use the user's language by default.",
+    "expected": "ready"
+  },
+  {
+    "id": 11,
+    "task": "ContractReview",
+    "category": "Enterprise",
+    "difficulty": "medium",
+    "language": "en",
+    "query": "I'm the product owner of a private Telegram bot. The user starts with /start and provides the requested inputs in the conversation. Return the requested results in the same chat. Choose suitable providers and routine product defaults. If input is unavailable or processing fails, give the client a clear explanation.\n\nCreate a workflow specifically for contract risk review. The user will provide the contract file (variable contract), the reviewing party (variable apart), the work field (variable workfiled), and specific concerns (variable attention) as inputs. The task requires: 1. First, convert the user's concerns into specific contract review checkpoints. 2. Combine this with the industry characteristics of the work field. 3. Review and analyze the contract based on the principle of maximizing the interests of the reviewing party (apart) and provide improvement suggestions. The workflow needs to apply a template to the analysis results and improvement suggestions, and then output them in a structured format (variable result).",
+    "owner_facts": "Use the requested input and output formats and the private Telegram conversation. Choose routine defaults; no preferred provider. Use the user's language by default.",
+    "expected": "ready"
+  },
+  {
+    "id": 13,
+    "task": "MeetingSummary",
+    "category": "Enterprise",
+    "difficulty": "medium",
+    "language": "en",
+    "query": "I'm the product owner of a private Telegram bot. The user starts with /start and provides the requested inputs in the conversation. Return the requested results in the same chat. Choose suitable providers and routine product defaults. If input is unavailable or processing fails, give the client a clear explanation.\n\nCreate a workflow for generating meeting minutes. The user will provide a segment of raw meeting dialogue text (variable dialogue) as input. The task requires identifying the core themes and key information of the meeting, determining the content type and selecting an appropriate summary structure, extracting main plots, key figures, important events, and core viewpoints, and organizing the information in chronological order or logical relation. The summarized content should be controlled to be between 10-20% of the original content. The workflow needs to output the minutes in Markdown format (variable result) and the corresponding PDF file (variable file).",
+    "owner_facts": "Use the requested input and output formats and the private Telegram conversation. Choose routine defaults; no preferred provider. Use the user's language by default.",
+    "expected": "ready"
+  },
+  {
+    "id": 18,
+    "task": "StudyPlanner",
+    "category": "Education",
+    "difficulty": "medium",
+    "language": "en",
+    "query": "I'm the product owner of a private Telegram bot. The user starts with /start and provides the requested inputs in the conversation. Return the requested results in the same chat. Choose suitable providers and routine product defaults. If input is unavailable or processing fails, give the client a clear explanation.\n\nCreate a learning path planning workflow. The user will provide a descriptive instruction (variable instruction) as input. The task is to extract four core fields from the input: interested learning field, learning goals, learning preferences, and average learning duration. Subsequently, based on the extracted information, provide the user with a detailed self-study improvement plan, requiring Markdown format output. The workflow needs to output the self-study plan (variable plan).",
+    "owner_facts": "Use the requested input and output formats and the private Telegram conversation. Choose routine defaults; no preferred provider. Use the user's language by default.",
+    "expected": "ready"
+  },
+  {
+    "id": 20,
+    "task": "ErrorNotebook",
+    "category": "Education",
+    "difficulty": "medium",
+    "language": "en",
+    "query": "I'm the product owner of a private Telegram bot. The user starts with /start and provides the requested inputs in the conversation. Return the requested results in the same chat. Choose suitable providers and routine product defaults. If input is unavailable or processing fails, give the client a clear explanation.\n\nCreate a workflow for collecting and organizing incorrect questions for primary and secondary school students. The user will provide an image of an exam paper (variable source) as input. The task is to extract the incorrect questions from the student's exam, classify them by question type (Multiple Choice, Fill-in-the-Blank, True/False, Short Answer), provide the correct answer for each, and finally generate a structured error notebook in JSON format. It must include the fields: 'question_text', 'subject', 'question_type', 'difficulty', 'answer', 'user_answer', and 'explanation'. The workflow needs to output the error notebook (variable result).",
+    "owner_facts": "Use the requested input and output formats and the private Telegram conversation. Choose routine defaults; no preferred provider. Use the user's language by default.",
+    "expected": "ready"
+  },
+  {
+    "id": 23,
+    "task": "HTML",
+    "category": "AIGC",
+    "difficulty": "medium",
+    "language": "en",
+    "query": "I'm the product owner of a private Telegram bot. The user starts with /start and provides the requested inputs in the conversation. Return the requested results in the same chat. Choose suitable providers and routine product defaults. If input is unavailable or processing fails, give the client a clear explanation.\n\nCreate a workflow specifically for English word webpage generation. The user will provide an English word (variable word) as input. The task requires analyzing the given English word, providing its definitions and example sentences, and converting the content into a unified HTML webpage. The workflow needs to output the English word analysis result (variable result) and the webpage file (variable html).",
+    "owner_facts": "Use the requested input and output formats and the private Telegram conversation. Choose routine defaults; no preferred provider. Use the user's language by default.",
+    "expected": "ready"
+  },
+  {
+    "id": 28,
+    "task": "01_voice_tts",
+    "category": "System1",
+    "difficulty": "medium",
+    "language": "ru",
+    "query": "Хочу Telegram-бота. По /voice он просит текст до 500 символов, проверяет длину, озвучивает его и отправляет аудио. Если текст слишком длинный, просит прислать более короткий. Если озвучка не получилась, предлагает повторить.",
+    "owner_facts": "Русский язык, обычный нейтральный голос. Сервис озвучки выбери сам. Ключи введу через форму.",
+    "expected": "ready"
+  },
+  {
+    "id": 30,
+    "task": "03_quiz_counter",
+    "category": "System1",
+    "difficulty": "medium",
+    "language": "ru",
+    "query": "Хочу бота-викторину. По /start три вопроса с вариантами ответа. Столица Франции? Париж или Рим. Сколько будет 2+2? 4 или 5. Какого цвета обычно трава? Зелёная или красная. За правильный ответ 1 балл, в конце результат из трёх и кнопка пройти заново.",
+    "owner_facts": "",
+    "expected": "ready"
+  },
+  {
+    "id": 32,
+    "task": "05_github_stars",
+    "category": "System1",
+    "difficulty": "medium",
+    "language": "ru",
+    "query": "Сделай бота. По /check он просит написать репозиторий GitHub в виде owner/repo и сообщает число звёзд. Если число звёзд получить не удалось, пусть понятно скажет об этом.",
+    "owner_facts": "",
+    "expected": "ready"
+  },
+  {
+    "id": 33,
+    "task": "06_pokemon_api",
+    "category": "System1",
+    "difficulty": "medium",
+    "language": "ru",
+    "query": "Хочу бота про покемонов: по /pokemon просит название, показывает имя покемона, его рост, вес и картинку. Если покемон неизвестен, говорит об этом. Источник данных — открытый PokéAPI.",
+    "owner_facts": "Подойдёт ссылка на картинку, если клиент сможет открыть её. Не нужны дополнительные поля.",
+    "expected": "ready"
+  },
+  {
+    "id": 34,
+    "task": "07_weather_api",
+    "category": "System1",
+    "difficulty": "medium",
+    "language": "ru",
+    "query": "По /weather бот спрашивает город и отвечает, какая сейчас температура и какой прогноз на сегодня. Используй Open-Meteo. Если город не найден или сервис недоступен, сообщи клиенту.",
+    "owner_facts": "",
+    "expected": "ready"
+  },
+  {
+    "id": 41,
+    "task": "14_order_and_support",
+    "category": "System1",
+    "difficulty": "medium",
+    "language": "ru",
+    "query": "Нужен бот магазина. По /order он спрашивает название товара и количество, потом подтверждает заявку. По /support он отдельно спрашивает вопрос клиента и передаёт в поддержку. Оба действия должны быть доступны независимо.",
+    "owner_facts": "После заявки клиент видит, что заказ принят. Поддержка передаёт сообщение оператору. Оплата пока не нужна.",
+    "expected": "ready"
+  },
+  {
+    "id": 42,
+    "task": "15_psychologist_40_phrases",
+    "category": "System1",
+    "difficulty": "medium",
+    "language": "ru",
+    "query": "Сделай простого бота-психолога. По /start он предлагает получить фразу поддержки, по нажатию каждый раз выдаёт одну из 40 разных добрых мотивационных фраз. Придумай фразы сам. Показывай кнопку «Ещё фраза», чтобы можно было продолжать.",
+    "owner_facts": "Без медицинских диагнозов и рекомендаций. Предпочтительны короткие ободряющие фразы.",
+    "expected": "ready"
+  },
+  {
+    "id": 45,
+    "task": "18_dirty_asr_input",
+    "category": "System1",
+    "difficulty": "medium",
+    "language": "ru",
+    "query": "ну кароче нужен бог типа тренеровки значит по старт сразу клиенту ну две кнопки тренировка для тела и готовый комплекс упражнений если тела то спроси какую часть тело и дай упражнение а комплекс то дай комплекс на всё тело вот и чтоб всё через старт и можно вернутся к выбору",
+    "owner_facts": "По /start две кнопки: «Часть тела» (спина или ноги, затем упражнение) и «Комплекс» (три упражнения для всего тела). После ответа можно вернуться к выбору. Упражнения статические, без внешнего API.",
+    "expected": "ready"
+  },
+  {
+    "id": 1,
+    "task": "PaperDeepReader",
+    "category": "Research",
+    "difficulty": "complex",
+    "language": "en",
+    "query": "I'm the product owner of a private Telegram bot. The user starts with /start and provides the requested inputs in the conversation. Return the requested results in the same chat. Choose suitable providers and routine product defaults. If input is unavailable or processing fails, give the client a clear explanation.\n\nPlease create a workflow dedicated to the deep reading of academic papers. The user will provide the paper file (variable paper) and the target language (variable language) as inputs. The task is to extract key information from the given paper—including background, objectives, methods, findings, and implications—in the specified target language. The output must not exceed 800 words and should be presented to busy researchers in a structured, easy-to-understand XML format. The workflow needs to output the extracted key information (variable summary).",
+    "owner_facts": "Use the requested input and output formats and the private Telegram conversation. Choose routine defaults; no preferred provider. Use the user's language by default.",
+    "expected": "ready"
+  },
+  {
+    "id": 3,
+    "task": "SciencePopularization",
+    "category": "Research",
+    "difficulty": "complex",
+    "language": "en",
+    "query": "I'm the product owner of a private Telegram bot. The user starts with /start and provides the requested inputs in the conversation. Return the requested results in the same chat. Choose suitable providers and routine product defaults. If input is unavailable or processing fails, give the client a clear explanation.\n\nCreate a popular science workflow. The user will provide a question or topic needing explanation (variable 'requirement') as input. The task is to provide a primer on related terminology and vividly explain the origin, essence, and development of the knowledge point. The workflow needs to generate explanatory text in Markdown format (variable 'text') and an exquisite illustration (variable 'picture').",
+    "owner_facts": "Use the requested input and output formats and the private Telegram conversation. Choose routine defaults; no preferred provider. Use the user's language by default.",
+    "expected": "ready"
+  },
+  {
+    "id": 4,
+    "task": "BookCharacter",
+    "category": "Research",
+    "difficulty": "complex",
+    "language": "en",
+    "query": "I'm the product owner of a private Telegram bot. The user starts with /start and provides the requested inputs in the conversation. Return the requested results in the same chat. Choose suitable providers and routine product defaults. If input is unavailable or processing fails, give the client a clear explanation.\n\nCreate a 'Finish a Book in Three Minutes' workflow. Users will provide the book title (variable 'book') and author name (variable 'author') as input. The task is to generate a three-minute speed-read version of the book's content based on the input. The workflow needs to output this summary (variable 'result').",
+    "owner_facts": "Use the requested input and output formats and the private Telegram conversation. Choose routine defaults; no preferred provider. Use the user's language by default.",
+    "expected": "ready"
+  },
+  {
+    "id": 6,
+    "task": "BatchFiles",
+    "category": "Document",
+    "difficulty": "complex",
+    "language": "en",
+    "query": "I'm the product owner of a private Telegram bot. The user starts with /start and provides the requested inputs in the conversation. Return the requested results in the same chat. Choose suitable providers and routine product defaults. If input is unavailable or processing fails, give the client a clear explanation.\n\nThe user will provide a list of documents (variable doc_list) as input. The task is to process the documents one by one: first comprehensively parse the article structure, then analyze the main content and function of each part, and finally summarize the article based on the parsing and analysis results. The summaries of all documents should be aggregated into a single text through template conversion, which is then converted into Markdown format and a corresponding DOCX file. The workflow needs to output the summary text (variable summary) and the DOCX file (variable docx_file).",
+    "owner_facts": "Use the requested input and output formats and the private Telegram conversation. Choose routine defaults; no preferred provider. Use the user's language by default.",
+    "expected": "ready"
+  },
+  {
+    "id": 7,
+    "task": "InvoiceParsing",
+    "category": "Document",
+    "difficulty": "complex",
+    "language": "en",
+    "query": "I'm the product owner of a private Telegram bot. The user starts with /start and provides the requested inputs in the conversation. Return the requested results in the same chat. Choose suitable providers and routine product defaults. If input is unavailable or processing fails, give the client a clear explanation.\n\nPlease create a workflow dedicated to invoice parsing. The user will provide an image of a VAT ordinary invoice (variable invoice) as input. The task is to extract the content of this image, which must include the following fields: 'Machine No.', 'Invoice Code', 'Invoice No.', 'Invoicing Date', 'Check Code', 'Purchaser Name', 'Goods or Taxable Services', 'Specification/Model', 'Unit', 'Quantity', 'Unit Price', 'Amount', 'Tax Rate', 'Tax Amount', 'Total Amount (Words)', 'Total Amount (Figures)', 'Seller Name', 'Seller Taxpayer ID', 'Seller Address & Phone', 'Seller Bank & Account', 'Payee', 'Reviewer', and 'Issuer'. The workflow needs to output the result in JSON format (variable result).",
+    "owner_facts": "Use the requested input and output formats and the private Telegram conversation. Choose routine defaults; no preferred provider. Use the user's language by default.",
+    "expected": "ready"
+  },
+  {
+    "id": 10,
+    "task": "Translation",
+    "category": "Document",
+    "difficulty": "complex",
+    "language": "en",
+    "query": "I'm the product owner of a private Telegram bot. The user starts with /start and provides the requested inputs in the conversation. Return the requested results in the same chat. Choose suitable providers and routine product defaults. If input is unavailable or processing fails, give the client a clear explanation.\n\nCreate a document translation workflow. The user will provide the document to be translated (variable document) and the translation language (variable language) as input. The task requires completing the translation using the specified language. After the initial translation, a reflection check should be conducted, and a second translation performed based on the check results. The workflow needs to output the translated text (variable text).",
+    "owner_facts": "Use the requested input and output formats and the private Telegram conversation. Choose routine defaults; no preferred provider. Use the user's language by default.",
+    "expected": "ready"
+  },
+  {
+    "id": 12,
+    "task": "ResumeScreening",
+    "category": "Enterprise",
+    "difficulty": "complex",
+    "language": "en",
+    "query": "I'm the product owner of a private Telegram bot. The user starts with /start and provides the requested inputs in the conversation. Return the requested results in the same chat. Choose suitable providers and routine product defaults. If input is unavailable or processing fails, give the client a clear explanation.\n\nCreate a resume sorting workflow. The user will provide multiple resume files (variable resume_files) as input. The task is to categorize the resumes according to the job position. The available categories are 'ACCOUNTANT', 'ARTS', 'SALES', and 'TEACHER'. The workflow needs to output the list of resume files for each category (variables accountant_resumes, arts_resumes, sales_resumes, teacher_resumes).",
+    "owner_facts": "Use the requested input and output formats and the private Telegram conversation. Choose routine defaults; no preferred provider. Use the user's language by default.",
+    "expected": "ready"
+  },
+  {
+    "id": 14,
+    "task": "PerformanceChart",
+    "category": "Enterprise",
+    "difficulty": "complex",
+    "language": "en",
+    "query": "I'm the product owner of a private Telegram bot. The user starts with /start and provides the requested inputs in the conversation. Return the requested results in the same chat. Choose suitable providers and routine product defaults. If input is unavailable or processing fails, give the client a clear explanation.\n\nCreate a performance chart generation workflow. The user will provide an Excel file containing sales data (variable sales_file) as input. The task requires using a parameter extractor to extract information on 'Region' and 'Sales Amount', classify by region, and draw an ECharts bar chart based on the corresponding sales amounts. The workflow needs to output the bar chart (variable chart).",
+    "owner_facts": "Use the requested input and output formats and the private Telegram conversation. Choose routine defaults; no preferred provider. Use the user's language by default.",
+    "expected": "ready"
+  },
+  {
+    "id": 15,
+    "task": "GithubSummary",
+    "category": "Developer",
+    "difficulty": "complex",
+    "language": "en",
+    "query": "I'm the product owner of a private Telegram bot. The user starts with /start and provides the requested inputs in the conversation. Return the requested results in the same chat. Choose suitable providers and routine product defaults. If input is unavailable or processing fails, give the client a clear explanation.\n\nCreate a workflow for parsing GitHub file structures. The user will provide the GitHub project URL (variable url) as input. The task is to retrieve the complete file structure of the project, not just the root directory. The workflow needs to output the complete file structure (variable file_structure).",
+    "owner_facts": "Use the requested input and output formats and the private Telegram conversation. Choose routine defaults; no preferred provider. Use the user's language by default.",
+    "expected": "ready"
+  },
+  {
+    "id": 16,
+    "task": "Mermaid",
+    "category": "Developer",
+    "difficulty": "complex",
+    "language": "en",
+    "query": "I'm the product owner of a private Telegram bot. The user starts with /start and provides the requested inputs in the conversation. Return the requested results in the same chat. Choose suitable providers and routine product defaults. If input is unavailable or processing fails, give the client a clear explanation.\n\nCreate a workflow specifically for generating system architecture diagrams. The user will provide code documentation (variable 'code') as input. The task requires analyzing code across various programming languages and directly generating corresponding Mermaid syntax code, and from this, generating the system architecture diagram. The workflow needs to output the Mermaid code (variable 'mermaid_code') and the system architecture diagram (variable 'mermaid_pic').",
+    "owner_facts": "Use the requested input and output formats and the private Telegram conversation. Choose routine defaults; no preferred provider. Use the user's language by default.",
+    "expected": "ready"
+  },
+  {
+    "id": 19,
+    "task": "ExamQuestion",
+    "category": "Education",
+    "difficulty": "complex",
+    "language": "en",
+    "query": "I'm the product owner of a private Telegram bot. The user starts with /start and provides the requested inputs in the conversation. Return the requested results in the same chat. Choose suitable providers and routine product defaults. If input is unavailable or processing fails, give the client a clear explanation.\n\nCreate a question generation and exam assembly workflow. The user will provide a teaching plan file (variable teaching_plan), the number of multiple-choice questions (variable num_choice), the number of true/false questions (variable num_tf), and the number of fill-in-the-blank questions (variable num_blank) as inputs. The task requires: First, create a short exam title centering on the document theme, not exceeding 20 words. Then, use three branches to handle the generation of the three types of questions respectively. Finally, integrate them via template conversion to obtain the exam paper text for students (variable result).",
+    "owner_facts": "Use the requested input and output formats and the private Telegram conversation. Choose routine defaults; no preferred provider. Use the user's language by default.",
+    "expected": "ready"
+  },
+  {
+    "id": 21,
+    "task": "HomeworkGrading",
+    "category": "Education",
+    "difficulty": "complex",
+    "language": "en",
+    "query": "I'm the product owner of a private Telegram bot. The user starts with /start and provides the requested inputs in the conversation. Return the requested results in the same chat. Choose suitable providers and routine product defaults. If input is unavailable or processing fails, give the client a clear explanation.\n\nCreate an essay grading workflow. The user will provide an image of an English essay (variable homework) as input. The grading needs to evaluate both handwriting standards (50 points) and content quality (50 points) simultaneously. Handwriting standards include: consistency of letter size (15 points), uniformity of spacing (10 points), standardization of stroke connections (10 points), roundness of glyphs (10 points), and overall aesthetics (5 points). Content quality includes: clarity of theme (10 points), completeness of structure (10 points), fluency of language (10 points), vocabulary usage (10 points), and diversity of sentence patterns (10 points). This part needs to be output in JSON format, containing the total score, individual scores, and an overall evaluation (variable result).",
+    "owner_facts": "Use the requested input and output formats and the private Telegram conversation. Choose routine defaults; no preferred provider. Use the user's language by default.",
+    "expected": "ready"
+  },
+  {
+    "id": 22,
+    "task": "StoryPPT",
+    "category": "AIGC",
+    "difficulty": "complex",
+    "language": "en",
+    "query": "I'm the product owner of a private Telegram bot. The user starts with /start and provides the requested inputs in the conversation. Return the requested results in the same chat. Choose suitable providers and routine product defaults. If input is unavailable or processing fails, give the client a clear explanation.\n\nCreate a children's story creation workflow. The user will provide a story title (variable 'title') as input. The task is to create a story suitable for children based on the title, striving to be interesting and imaginative, using simple and clear language to express complex concepts. The total length should be kept between 200-300 words, and the story needs to be divided into 2-3 short chapters. The workflow needs to output the generated story (variable 'story').",
+    "owner_facts": "Use the requested input and output formats and the private Telegram conversation. Choose routine defaults; no preferred provider. Use the user's language by default.",
+    "expected": "ready"
+  },
+  {
+    "id": 24,
+    "task": "LogoSVG",
+    "category": "AIGC",
+    "difficulty": "complex",
+    "language": "en",
+    "query": "I'm the product owner of a private Telegram bot. The user starts with /start and provides the requested inputs in the conversation. Return the requested results in the same chat. Choose suitable providers and routine product defaults. If input is unavailable or processing fails, give the client a clear explanation.\n\nCreate a logo generation workflow. Users will provide logo design requirements (variable 'logo_requirement') as input. The task is to optimize these design requirements into a prompt that is better suited for text-to-image generation, and then use this prompt to generate a logo image. The workflow needs to output the generated prompt (variable 'prompt') and the logo image (variable 'logo_pic').",
+    "owner_facts": "Use the requested input and output formats and the private Telegram conversation. Choose routine defaults; no preferred provider. Use the user's language by default.",
+    "expected": "ready"
+  },
+  {
+    "id": 25,
+    "task": "Podcast",
+    "category": "AIGC",
+    "difficulty": "complex",
+    "language": "en",
+    "query": "I'm the product owner of a private Telegram bot. The user starts with /start and provides the requested inputs in the conversation. Return the requested results in the same chat. Choose suitable providers and routine product defaults. If input is unavailable or processing fails, give the client a clear explanation.\n\nCreate a podcast generation workflow. The user will provide a podcast summary (variable summary) as input. The task requires generating a podcast script and subsequently generating a podcast audio file from it. The workflow needs to output a podcast script with a duration of under two minutes (variable script) and the podcast audio (variable podcast).",
+    "owner_facts": "Use the requested input and output formats and the private Telegram conversation. Choose routine defaults; no preferred provider. Use the user's language by default.",
+    "expected": "ready"
+  },
+  {
+    "id": 26,
+    "task": "Creation",
+    "category": "AIGC",
+    "difficulty": "complex",
+    "language": "en",
+    "query": "I'm the product owner of a private Telegram bot. The user starts with /start and provides the requested inputs in the conversation. Return the requested results in the same chat. Choose suitable providers and routine product defaults. If input is unavailable or processing fails, give the client a clear explanation.\n\nCreate an article creation workflow. The user will provide a descriptive instruction (variable instruction) as input. The task requires extracting four core fields from the input: core theme, target word count, style, and target audience, and generating an article outline based on this. According to the outline's requirements, iteratively generate content for each chapter. Finally, integrate all chapter drafts through template conversion into a logically coherent, smoothly written, and structurally complete article. The workflow needs to output the extracted fields (variables topic, target_length, style, target_audience) and the final article (variable production).",
+    "owner_facts": "Use the requested input and output formats and the private Telegram conversation. Choose routine defaults; no preferred provider. Use the user's language by default.",
+    "expected": "ready"
+  },
+  {
+    "id": 27,
+    "task": "Copywriting",
+    "category": "AIGC",
+    "difficulty": "complex",
+    "language": "en",
+    "query": "I'm the product owner of a private Telegram bot. The user starts with /start and provides the requested inputs in the conversation. Return the requested results in the same chat. Choose suitable providers and routine product defaults. If input is unavailable or processing fails, give the client a clear explanation.\n\nCreate a Xiaohongshu(Red Note) copywriting generation workflow. The user will provide the creation theme (variable theme), background material (variable background), and tone (variable tone) as inputs.The task requires first helping the user generate an eye-catching title, then generating the body content; both must adhere to the tone of the Xiaohongshu platform. Finally, based on the body content, generate an engaging introduction of no more than 40 Chinese characters. The generated title, body, and introduction need to be integrated into a unified template as a single output (variable 'output').",
+    "owner_facts": "Use the requested input and output formats and the private Telegram conversation. Choose routine defaults; no preferred provider. Use the user's language by default.",
+    "expected": "ready"
+  },
+  {
+    "id": 31,
+    "task": "04_time_bot",
+    "category": "System1",
+    "difficulty": "complex",
+    "language": "ru",
+    "query": "Сделай бота, который по /time просит назвать город и показывает местное время в формате HH:MM. Например, Токио. Если такого города нет или время получить не удалось, понятно объясни это.",
+    "owner_facts": "Город вводит клиент. Провайдера выбирает Copilot.",
+    "expected": "ready"
+  },
+  {
+    "id": 37,
+    "task": "10_promo_limit",
+    "category": "System1",
+    "difficulty": "complex",
+    "language": "ru",
+    "query": "Хочу бота для продажи мини-курса. /buy — цена 1000 ₽, предлагает оплатить или ввести промокод. Промокод SALE20 даёт скидку 20%. На ввод промокода не больше трёх попыток, потом обычная цена. Бот показывает итог и кнопки «Да» и «Нет». Если да — оплата через ЮKassa и подтверждение после успешной оплаты. Если нет или оплата отклонена, сообщает об этом.",
+    "owner_facts": "",
+    "expected": "ready"
+  },
+  {
+    "id": 38,
+    "task": "11_free_limit_dialog_state",
+    "category": "System1",
+    "difficulty": "complex",
+    "language": "ru",
+    "query": "Сделай бота для озвучки текста. У каждого пользователя есть две бесплатные озвучки. После второй успешной озвучки предложи оплату при следующем запросе. Если озвучка не получилась, попытка остаётся.",
+    "owner_facts": "По /voice просим текст. После двух бесплатных озвучек следующая стоит 100 ₽ через ЮKassa. Бесплатные попытки учитываются отдельно у каждого пользователя. Успешная платная озвучка относится к конкретному запросу.",
+    "expected": "ready"
+  },
+  {
+    "id": 5,
+    "task": "DeepResearch",
+    "category": "Research",
+    "difficulty": "very_complex",
+    "language": "en",
+    "query": "I'm the product owner of a private Telegram bot. The user starts with /start and provides the requested inputs in the conversation. Return the requested results in the same chat. Choose suitable providers and routine product defaults. If input is unavailable or processing fails, give the client a clear explanation.\n\nCreate a deep research workflow. The user will provide a research topic (variable title) as input. The task first requires providing 3 search engine queries related to the topic to conduct comprehensive research from different angles. Then, iteratively process each search engine query to obtain corresponding parts of the research report, which must be well-structured, informative, use Markdown syntax, and not exceed 600 words. Finally, integrate the parts of the research report in an orderly manner through template conversion, giving appropriate subheadings, and edit into the final version. The workflow needs to output the final research report (variable report).",
+    "owner_facts": "Use the requested input and output formats and the private Telegram conversation. Choose routine defaults; no preferred provider. Use the user's language by default.",
+    "expected": "ready"
+  },
+  {
+    "id": 17,
+    "task": "Code",
+    "category": "Developer",
+    "difficulty": "very_complex",
+    "language": "en",
+    "query": "I'm the product owner of a private Telegram bot. The user starts with /start and provides the requested inputs in the conversation. Return the requested results in the same chat. Choose suitable providers and routine product defaults. If input is unavailable or processing fails, give the client a clear explanation.\n\nCreate a code language translation workflow. The user will provide the original code document (variable source_code), the original code language (variable source_language), and the target code language (variable target_language) as input. The task is to translate the original code into the target code. However, due to output length limitations, the complete code should be generated in two stages. For this first stage, generate the main structure of the code. For classes and functions, only provide the corresponding signatures; do not provide specific implementations. Pay attention to analyzing relevant code files to identify built-in dependencies and custom dependencies, ensuring none are missed. The workflow needs to output the target code (variable target_code).",
+    "owner_facts": "Use the requested input and output formats and the private Telegram conversation. Choose routine defaults; no preferred provider. Use the user's language by default.",
+    "expected": "ready"
+  },
+  {
+    "id": 35,
+    "task": "08_async_poll_image",
+    "category": "System1",
+    "difficulty": "very_complex",
+    "language": "ru",
+    "query": "Хочу бота для генерации изображений. По /image он спрашивает, что нарисовать, сообщает, что изображение создаётся, и отправляет готовую картинку. Если генерация не удалась или длится больше двух минут, сообщи об этом. Сам выбери провайдера.",
+    "owner_facts": "Квадратное изображение, обычное качество. Провайдера и модель выбирает Copilot, токен только через форму.",
+    "expected": "ready"
+  },
+  {
+    "id": 36,
+    "task": "09_ded_moroz",
+    "category": "System1",
+    "difficulty": "very_complex",
+    "language": "ru",
+    "query": "Хочу бота для персональных видеопоздравлений от Деда Мороза. За 500 ₽ клиент получает три видео. После оплаты через ЮKassa первое видео начинает делаться сразу по присланному тексту. Видео должно быть с голосом и липсинком. По /more_video клиент может заказать следующее по новому тексту. Пока видео делается, второй ролик запускать нельзя. Если генерация не получилась, попытка остаётся.",
+    "owner_facts": "Команда покупки /start. После успешного видео списывается одна попытка. Когда попытки закончились, предложить снова купить пакет за 500 ₽. При отказе оплаты — сообщить, что не оплачено. Провайдеров генерации подбирает Copilot.",
+    "expected": "ready"
+  },
+  {
+    "id": 39,
+    "task": "12_paid_horoscope_audio",
+    "category": "System1",
+    "difficulty": "very_complex",
+    "language": "ru",
+    "query": "Сделай бота с персональным гороскопом. По /start он спрашивает дату рождения, предлагает оплатить 149 ₽ через ЮKassa, после подтверждения оплаты готовит персональный текст гороскопа и присылает клиенту его озвучку. При ошибке сообщи об этом.",
+    "owner_facts": "Гороскоп на сегодня, голос нейтральный на русском. Подбери API сам. Ключи введу в форму.",
+    "expected": "ready"
+  }
+]
