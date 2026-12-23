@@ -330,7 +330,7 @@ function Workspace({ owner, onLegacy, path }: StudioProps & { owner: OwnerDto })
         ) : (
           <Suspense fallback={loading}>
             {route.section === 'dialogs' && (
-              <Dialogs serviceId={active.id} route={route} onMenu={onMenu} />
+              <Dialogs serviceId={active.id} ownerId={active.ownerId} route={route} onMenu={onMenu} />
             )}
             {route.section === 'audience' && <Audience serviceId={active.id} onMenu={onMenu} />}
             {route.section === 'scenarios' && (

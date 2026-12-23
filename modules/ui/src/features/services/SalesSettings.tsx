@@ -1,9 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState, type FormEvent } from 'react'
-import { ResponseError, type SalesPayment } from 's1-ui-api'
+import { ResponseError } from 's1-ui-api'
 import { toast } from 'sonner'
 import { Button, CopyChip, Input, Label } from '@/components/ui'
 import { salesApi } from '@/lib/api'
+import { shopSettings } from '@/lib/sales'
+import { pendingDeliveries, salesConnection, useTrialPayment } from '@/lib/use-sales'
 
 export function SalesSettings({
   serviceId, inChat = false, disabled = false, testOnly = false,
@@ -15,20 +17,9 @@ export function SalesSettings({
 }) {
   const fieldId = useId()
   const client = useQueryClient()
-  const queryKey = testOnly ? ['sales-connection', serviceId, 'test'] : ['sales-connection', serviceId]
+  const options = salesConnection(salesApi, serviceId, testOnly)
   const [saving, setSaving] = useState(false)
-  const connection = useQuery({
-    queryKey,
-    retry: false,
-    queryFn: async () => {
-      try {
-        return await salesApi.getSalesConnection({ serviceId, test: testOnly || undefined })
-      } catch (error) {
-        if (error instanceof ResponseError && error.response.status === 404) return null
-        throw error
-      }
-    },
-  })
+  const connection = useQuery(options)
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -39,15 +30,12 @@ export function SalesSettings({
     try {
       const result = await salesApi.connectSalesShop({
         serviceId,
-        salesConnectionSettings: {
-          shopId: String(data.get('shopId')).trim(),
-          secretKey: String(data.get('secretKey')),
-          returnUrl: String(data.get('returnUrl')).trim() || undefined,
-          test: testOnly || undefined,
-        },
+        salesConnectionSettings: shopSettings(
+          String(data.get('shopId')), String(data.get('secretKey')), String(data.get('returnUrl')), testOnly,
+        ),
       })
       form.reset()
-      client.setQueryData(queryKey, result)
+      client.setQueryData(options.queryKey, result)
       if (testOnly) void client.invalidateQueries({ queryKey: ['sales-connection', serviceId], exact: true })
       toast.success('Магазин ЮKassa подключён')
     } catch {
@@ -103,27 +91,7 @@ export function SalesSettings({
 }
 
 function TrialPayment({ serviceId, disabled }: { serviceId: string, disabled: boolean }) {
-  const [key, setKey] = useState(() => crypto.randomUUID())
-  const [payment, setPayment] = useState<SalesPayment>()
-  const [busy, setBusy] = useState(false)
-  const pending = payment?.status === 'pending' || payment?.status === 'creating'
-
-  async function check() {
-    if (busy || disabled) return
-    setBusy(true)
-    try {
-      const result = pending && payment
-        ? await salesApi.getSalesPayment({ paymentId: payment.id })
-        : await salesApi.createSalesTestPayment({ serviceId, idempotencyKey: key })
-      if (!result.test || result.runId) throw new Error('Unexpected payment mode')
-      setPayment(result)
-      if (result.status === 'succeeded' || result.status === 'canceled') setKey(crypto.randomUUID())
-    } catch {
-      toast.error('Не удалось проверить пробный платёж. Повторите попытку.')
-    } finally {
-      setBusy(false)
-    }
-  }
+  const { check, busy, pending, payment } = useTrialPayment(salesApi, serviceId)
 
   return (
     <div className="space-y-2 rounded-lg border border-border p-3 text-sm">
@@ -134,7 +102,8 @@ function TrialPayment({ serviceId, disabled }: { serviceId: string, disabled: bo
       {pending && payment?.paymentUrl && (
         <a className="block underline" target="_blank" rel="noopener noreferrer" href={payment.paymentUrl}>Открыть тестовую оплату</a>
       )}
-      <Button type="button" size="sm" variant="secondary" disabled={disabled || busy} onClick={check}>
+      <Button type="button" size="sm" variant="secondary" disabled={disabled || busy}
+        onClick={() => void check().catch(() => toast.error('Не удалось проверить пробный платёж. Повторите попытку.'))}>
         {busy ? 'Проверяем…' : pending ? 'Обновить статус' : 'Создать пробный платёж'}
       </Button>
     </div>
@@ -144,11 +113,7 @@ function TrialPayment({ serviceId, disabled }: { serviceId: string, disabled: bo
 function PendingDeliveries({ serviceId, disabled, test }: { serviceId: string, disabled: boolean, test: boolean }) {
   const [offset, setOffset] = useState(0)
   const [retrying, setRetrying] = useState<string | null>(null)
-  const queue = useQuery({
-    queryKey: ['sales-deliveries', serviceId, test, offset],
-    queryFn: () => salesApi.listSalesPayments({ serviceId, test: test || undefined, deliveryPending: true, offset }),
-    retry: false,
-  })
+  const queue = useQuery(pendingDeliveries(salesApi, serviceId, test, offset))
 
   async function retry(paymentId: string) {
     if (disabled || retrying) return

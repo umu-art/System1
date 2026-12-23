@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { ResponseError } from 's1-ui-api'
+import { salesConnection } from '@/lib/use-sales'
 import { salesApi } from '@/lib/api'
 
 export function TestPaymentOption({ serviceId, checked, onChange, disabled }: {
@@ -8,18 +8,7 @@ export function TestPaymentOption({ serviceId, checked, onChange, disabled }: {
   onChange: (value: boolean) => void
   disabled: boolean
 }) {
-  const shop = useQuery({
-    queryKey: ['sales-connection', serviceId, 'test'],
-    retry: false,
-    queryFn: async () => {
-      try {
-        return await salesApi.getSalesConnection({ serviceId, test: true })
-      } catch (error) {
-        if (error instanceof ResponseError && error.response.status === 404) return null
-        throw error
-      }
-    },
-  })
+  const shop = useQuery(salesConnection(salesApi, serviceId, true))
 
   return (
     <label className="flex items-start gap-3 rounded-xl border border-border p-3 text-sm">
@@ -31,7 +20,7 @@ export function TestPaymentOption({ serviceId, checked, onChange, disabled }: {
         <span className="mt-1 block text-xs text-muted">
           {shop.isPending ? 'Проверяем подключение…'
             : shop.isError ? 'Не удалось проверить тестовую кассу. Повторите открытие формы.'
-            : !shop.data?.test ? 'Подключите тестовую кассу в настройках продаж сервиса.'
+            : !shop.data?.test ? 'Подключите тестовую кассу в разделе «Оплата» сервиса.'
             : 'Только для этого запуска. Деньги не спишутся. Сообщения и остальные действия сценария будут реальными.'}
         </span>
       </span>

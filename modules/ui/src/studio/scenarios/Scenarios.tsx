@@ -1,8 +1,8 @@
-import { skipToken, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
 import { DropdownMenu } from 'radix-ui'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { WorkflowBlockDto } from 's1-ui-api'
-import { workflowsApi, workflowBlocksApi } from '@/studio/api'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { PaymentCheck } from './PaymentCheck'
+import { useWorkflowGraphs } from './useWorkflowGraphs'
 import { useLocale, type Locale } from '@/studio/locale'
 import { Icon } from '../Icon'
 import { Skeleton } from '../Skeleton'
@@ -16,7 +16,7 @@ import {
   ScenariosLoading,
   TabLoading,
 } from './ScenariosLoading'
-import { readGraph } from './workflow'
+import { paymentEntries } from './workflow'
 import css from './Scenarios.module.css'
 
 type Props = {
@@ -225,34 +225,7 @@ function Workspace({ serviceId, ownerId: userId, workflowId: current, onSelect, 
     gcTime: Infinity,
   })
   const [search, setSearch] = useState('')
-  const list = useQuery({
-    queryKey: ['studio', userId, serviceId, 'scenarios'],
-    enabled: Boolean(serviceId && userId),
-    refetchOnWindowFocus: true,
-    queryFn: async ({ signal }) => {
-      const result = await workflowsApi.listWorkflows({ userId }, { signal })
-      return result.workflows.filter((item) => item.serviceId === serviceId)
-    },
-  })
-  const items = list.data ?? []
-  const select = useCallback((blocks: WorkflowBlockDto[]) => readGraph(blocks, locale), [locale])
-  const graphs = useQueries({
-    queries: items.map(({ workflowId }) => ({
-      queryKey: ['studio', userId, serviceId, 'scenarios', workflowId],
-      staleTime: 30_000,
-      refetchOnWindowFocus: true,
-      queryFn: async ({ signal }: { signal: AbortSignal }) => {
-        const result = await workflowBlocksApi.listWorkflowBlocks(
-          { userId, workflowId },
-          { signal },
-        )
-        if (result.serviceId !== serviceId || !Array.isArray(result.blocks))
-          throw new Error('Invalid graph')
-        return result.blocks
-      },
-      select,
-    })),
-  })
+  const { list, items, graphs } = useWorkflowGraphs(serviceId, userId)
 
   const failure = t('Не удалось загрузить сценарии', 'Couldn’t load workflows')
   const retry = t('Повторить', 'Retry')
@@ -296,6 +269,7 @@ function Workspace({ serviceId, ownerId: userId, workflowId: current, onSelect, 
   }, [list.data, opened, current])
   const tabs = tabIds.flatMap((id) => byId.get(id) ?? [])
   const active = current && byId.get(current)
+  const entries = active && !active.query.isError ? paymentEntries(active.id, active.steps) : []
   const filtered = rows.filter(
     (row) =>
       row.pending ||
@@ -349,6 +323,9 @@ function Workspace({ serviceId, ownerId: userId, workflowId: current, onSelect, 
             close={close}
             back={() => onSelect()}
           />
+          {entries.length > 0 && (
+            <PaymentCheck key={active.id} serviceId={serviceId} userId={userId} entries={entries} />
+          )}
         </header>
       ) : (
         <ScenarioHeading onMenu={onMenu} />
