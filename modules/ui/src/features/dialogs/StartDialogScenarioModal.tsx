@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import type { WorkflowBlockDto, WorkflowRunDto } from 's1-ui-api'
 import { Button, Label, Modal } from '@/components/ui'
 import { extractApiError, workflowBlocksApi, workflowRunsApi, workflowsApi } from '@/lib/api'
+import { TestPaymentOption } from '@/features/scenarios/TestPaymentOption'
 import { queryKeys } from '@/lib/query-keys'
 import { upsertSessionRun } from '@/lib/session-runs'
 import { shortUuid } from '@/lib/utils'
@@ -41,6 +42,8 @@ export function StartDialogScenarioModal({
   const queryClient = useQueryClient()
   const [workflowId, setWorkflowId] = useState('')
   const [entryBlockId, setEntryBlockId] = useState('')
+  const [testPayments, setTestPayments] = useState(false)
+  useEffect(() => setTestPayments(false), [open, serviceId, workflowId])
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   const workflowsQuery = useQuery({
@@ -92,8 +95,8 @@ export function StartDialogScenarioModal({
   }, [entryBlocks, entryBlockId])
 
   const startMutation = useMutation({
-    mutationFn: () =>
-      workflowRunsApi.startWorkflowRun({
+    mutationFn: () => {
+      const request = {
         userId: ownerId,
         startWorkflowRunRequest: {
           runId: crypto.randomUUID(),
@@ -102,7 +105,11 @@ export function StartDialogScenarioModal({
           dialogId,
           clientId,
         },
-      }),
+      }
+      return testPayments
+        ? workflowRunsApi.startWorkflowTestRun(request)
+        : workflowRunsApi.startWorkflowRun(request)
+    },
     onSuccess: (run) => {
       upsertSessionRun(run, { serviceId, entryBlockId, dialogId, clientId })
       toast.success(`Сценарий запущен (#${shortUuid(run.runId)})`)
@@ -194,6 +201,10 @@ export function StartDialogScenarioModal({
           </div>
         )}
 
+        {open && (testPayments || blocksQuery.data?.blocks.some(block => block.type === 'create_invoice')) && (
+          <TestPaymentOption serviceId={serviceId} checked={testPayments} onChange={setTestPayments} disabled={startMutation.isPending} />
+        )}
+
         {errorMessage && (
           <div className="rounded-lg border border-domain-danger/30 bg-domain-danger/10 px-3 py-2 text-xs text-domain-danger">
             {errorMessage}
@@ -209,7 +220,7 @@ export function StartDialogScenarioModal({
             disabled={!workflowId || !entryBlockId || !clientId || startMutation.isPending}
           >
             <Play className="h-3.5 w-3.5" />
-            {startMutation.isPending ? 'Запуск…' : 'Запустить'}
+            {startMutation.isPending ? 'Запуск…' : testPayments ? 'Запустить с тестовой кассой' : 'Запустить'}
           </Button>
         </div>
       </form>

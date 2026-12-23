@@ -387,7 +387,10 @@ components:
 
           - type: create_invoice
             description: >-
-              Выставляет счёт. Идентификатор платежа доступен в result.paymentId, ссылка для оплаты — в result.paymentUrl, сумма — в result.amount.
+              Выставляет счёт. Идентификатор платежа доступен в result.paymentId, сумма — в result.amount,
+              состояние на момент ответа — в result.status, описание — в result.description.
+              Для действующего счёта result.paymentUrl содержит ссылку. При прямой передаче этого поля в текст
+              сообщения покупатель видит сумму и описание. Для завершённой операции вместо ссылки или кнопки выводится статус.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -412,7 +415,7 @@ components:
                     "properties": {
                       "value": {
                         "type": "string",
-                        "pattern": "^(?:0|[1-9][0-9]*)\\.[0-9]{2}$",
+                        "pattern": "^(?:0|[1-9][0-9]{0,9})\\.[0-9]{2}$",
                         "not": {"const": "0.00"}
                       },
                       "currency": {"type": "string", "const": "RUB"}

@@ -72,15 +72,16 @@ type waitRegistration struct {
 }
 
 type runState struct {
-	HTTPPoll  *httpPollState              `json:"httpPoll,omitempty"`
-	Frames    map[string]components.Frame `json:"frames,omitempty"`
-	Waits     map[string]waitRegistration `json:"waits,omitempty"`
-	Error     string                      `json:"error,omitempty"`
-	PaymentID string                      `json:"paymentId,omitempty"`
-	Steps     int                         `json:"steps"`
-	Results   map[string]any              `json:"results"`
-	Messages  []storedMessage             `json:"messages"`
-	Events    map[string]runEvent         `json:"events"`
+	TestPayments bool                        `json:"testPayments,omitempty"`
+	HTTPPoll     *httpPollState              `json:"httpPoll,omitempty"`
+	Frames       map[string]components.Frame `json:"frames,omitempty"`
+	Waits        map[string]waitRegistration `json:"waits,omitempty"`
+	Error        string                      `json:"error,omitempty"`
+	PaymentID    string                      `json:"paymentId,omitempty"`
+	Steps        int                         `json:"steps"`
+	Results      map[string]any              `json:"results"`
+	Messages     []storedMessage             `json:"messages"`
+	Events       map[string]runEvent         `json:"events"`
 }
 
 type parameters struct {
@@ -311,6 +312,10 @@ func (r *run) acceptAt(ctx context.Context, key string, event runEvent) error {
 		r.BlockID = p.OnSucceeded
 		if event.PaymentStatus == "canceled" {
 			r.BlockID = p.OnCanceled
+		}
+		if event.PaymentStatus == "refunded" {
+			r.addMessage(storedMessage{BlockId: id, Text: paymentNotice("", "succeeded")})
+			r.BlockID = ""
 		}
 	} else {
 		if (event.Text == "" && len(event.FileIDs) == 0) || (current.Type == "command" && commandName(event.Text) != p.Command) {

@@ -231,6 +231,29 @@ function readStep(block: WorkflowBlockDto, locale: Locale): Step {
   return { id, type, kind, kindLabel, title, entry, hint, details, routes, invalid }
 }
 
+export function paymentEntries(workflowId: string, graph?: Map<string, Step> | null) {
+  if (!graph) return []
+  const steps = [...graph.values()]
+  function reachesInvoice(entry: Step) {
+    const seen = new Set<string>()
+    const pending = [entry]
+    while (pending.length) {
+      const current = pending.pop()!
+      if (seen.has(current.id) || current.invalid) continue
+      seen.add(current.id)
+      if (current.type === 'create_invoice') return true
+      for (const route of current.routes) {
+        const next = graph?.get(route.target)
+        if (next) pending.push(next)
+      }
+    }
+    return false
+  }
+  return steps
+    .filter(step => step.entry && reachesInvoice(step))
+    .map(step => ({ workflowId, entryBlockId: step.id, title: step.entry }))
+}
+
 export function readGraph(blocks: WorkflowBlockDto[], locale: Locale) {
   const steps = new Map<string, Step>()
   for (const block of blocks) {

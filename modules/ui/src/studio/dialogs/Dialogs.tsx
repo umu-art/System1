@@ -24,10 +24,12 @@ import {
 import { Composer } from './Composer'
 import { useHistory, useInbox } from './data'
 import { useDrafts } from './drafts'
+import { PaymentCheck } from '../scenarios/PaymentCheck'
 import { Payments } from './Payments'
 import s from './Dialogs.module.css'
 
 interface Props {
+  ownerId: string
   serviceId: string
   route: DialogRoute
   onMenu: () => void
@@ -86,7 +88,7 @@ function useInboxWidth() {
   return { inbox, wide, split }
 }
 
-function Inbox({ serviceId, route, onMenu }: Props) {
+function Inbox({ serviceId, ownerId, route, onMenu }: Props) {
   const { t, locale } = useLocale()
   const { drafts } = useDrafts()
   const { clientId, dialogId: selectedId, blocked } = route
@@ -378,6 +380,7 @@ function Inbox({ serviceId, route, onMenu }: Props) {
       {active ? (
         <Conversation
           key={active.id}
+          ownerId={ownerId}
           name={nameFor(active)}
           dialog={active}
           account={accountFor(active)}
@@ -419,6 +422,7 @@ function Inbox({ serviceId, route, onMenu }: Props) {
 }
 
 function Conversation({
+  ownerId,
   dialog,
   account,
   accountPending,
@@ -427,6 +431,7 @@ function Conversation({
   showCard,
   setShowCard,
 }: {
+  ownerId: string
   dialog: DialogDto
   account?: ServiceClientDto
   accountPending: boolean
@@ -587,6 +592,14 @@ function Conversation({
                   </div>
                 )}
               </dl>
+            )}
+            {!reason && dialog.status === 'active' && (
+              <PaymentCheck
+                key={account.clientId}
+                serviceId={serviceId}
+                userId={ownerId}
+                recipient={{ dialogId: id, clientId: account.clientId, name }}
+              />
             )}
             <Payments clientName={name} clientId={account.clientId} serviceId={serviceId} />
           </aside>

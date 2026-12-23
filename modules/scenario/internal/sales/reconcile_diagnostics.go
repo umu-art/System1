@@ -54,7 +54,7 @@ func (f *reconcileFailure) isOperationError() bool {
 		if upstream.reason == "invalid_request" {
 			return false
 		}
-		if upstream.dependency == "workflow_engine" {
+		if upstream.dependency == "workflow_engine" || upstream.dependency == "s1-owners" {
 			return upstream.status != http.StatusUnauthorized && upstream.status != http.StatusForbidden
 		}
 		return true
@@ -74,28 +74,32 @@ func (f *reconcileFailure) LogValue() slog.Value {
 	if f.id != "" {
 		attrs = append(attrs, slog.String("operation_id", f.id), slog.Int("attempt", f.attempt))
 	}
+	return failureDetails(attrs, f.cause)
+}
+
+func failureDetails(attrs []slog.Attr, cause error) slog.Value {
 	var upstream *upstreamError
 	var database *pgconn.PgError
 	var connection *pgconn.ConnectError
 	var httpErr *echo.HTTPError
 	var reason reconcileReason
 	switch {
-	case errors.As(f.cause, &upstream):
+	case errors.As(cause, &upstream):
 		attrs = append(attrs, slog.String("dependency", upstream.dependency), slog.String("reason", upstream.reason))
 		if upstream.status != 0 {
 			attrs = append(attrs, slog.Int("http_status", upstream.status))
 		}
-	case errors.Is(f.cause, context.DeadlineExceeded):
+	case errors.Is(cause, context.DeadlineExceeded):
 		attrs = append(attrs, slog.String("reason", "timeout"))
-	case errors.Is(f.cause, context.Canceled):
+	case errors.Is(cause, context.Canceled):
 		attrs = append(attrs, slog.String("reason", "canceled"))
-	case errors.As(f.cause, &database):
+	case errors.As(cause, &database):
 		attrs = append(attrs, slog.String("dependency", "postgres"), slog.String("sqlstate", database.Code))
-	case errors.As(f.cause, &connection):
-		attrs = append(attrs, slog.String("dependency", "postgres"), slog.String("reason", workflowhttp.TransportFailure(f.cause)))
-	case errors.As(f.cause, &httpErr):
+	case errors.As(cause, &connection):
+		attrs = append(attrs, slog.String("dependency", "postgres"), slog.String("reason", workflowhttp.TransportFailure(cause)))
+	case errors.As(cause, &httpErr):
 		attrs = append(attrs, slog.String("dependency", "s1-owners"), slog.Int("http_status", httpErr.Code))
-	case errors.As(f.cause, &reason):
+	case errors.As(cause, &reason):
 		attrs = append(attrs, slog.String("reason", string(reason)))
 	default:
 		attrs = append(attrs, slog.String("reason", "operation_failed"))

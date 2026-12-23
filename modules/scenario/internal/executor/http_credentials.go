@@ -172,10 +172,3 @@ func graphUsesCredentials(snapshot graph) bool {
 	}
 	return false
 }
-
-func authorizeCredentialGraph(request *http.Request, snapshot graph) error {
-	if !graphUsesCredentials(snapshot) {
-		return nil
-	}
-	return workflowhttp.RequireGraphOwner(workflowhttp.WithOwnerRequest(request))
-}

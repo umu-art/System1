@@ -5,6 +5,7 @@ import type { ServiceClientDto, WorkflowBlockDto, WorkflowRunDto } from 's1-ui-a
 import { toast } from 'sonner'
 import { Badge, Button, Label, Modal } from '@/components/ui'
 import { clientsApi, dialogsApi, extractApiError, workflowRunsApi } from '@/lib/api'
+import { TestPaymentOption } from '@/features/scenarios/TestPaymentOption'
 import { queryKeys } from '@/lib/query-keys'
 import { upsertSessionRun } from '@/lib/session-runs'
 import { cn, shortUuid } from '@/lib/utils'
@@ -44,6 +45,8 @@ export function StartRunModal({
   const [entryBlockId, setEntryBlockId] = useState('')
   const [linkMode, setLinkMode] = useState<RunLinkMode>('standalone')
   const [selectedDialogId, setSelectedDialogId] = useState('')
+  const [testPayments, setTestPayments] = useState(false)
+  useEffect(() => setTestPayments(false), [open, serviceId, workflowId])
   const [submitError, setSubmitError] = useState<string | null>(null)
 
   const dialogsQuery = useQuery({
@@ -116,7 +119,7 @@ export function StartRunModal({
       const useDialog = linkMode === 'dialog' && selectedDialog && selectedClientId
       const dialogId = useDialog ? selectedDialog.id : undefined
       const clientId = useDialog ? selectedClientId : undefined
-      const created = await workflowRunsApi.startWorkflowRun({
+      const request = {
         userId,
         startWorkflowRunRequest: {
           runId,
@@ -125,7 +128,10 @@ export function StartRunModal({
           dialogId,
           clientId,
         },
-      })
+      }
+      const created = testPayments
+        ? await workflowRunsApi.startWorkflowTestRun(request)
+        : await workflowRunsApi.startWorkflowRun(request)
       return { created, entryBlockId, dialogId, clientId }
     },
     onSuccess: ({ created, entryBlockId: startedEntryBlockId, dialogId, clientId }) => {
@@ -287,6 +293,10 @@ export function StartRunModal({
           </div>
         )}
 
+        {open && (testPayments || blocks.some(block => block.type === 'create_invoice')) && (
+          <TestPaymentOption serviceId={serviceId} checked={testPayments} onChange={setTestPayments} disabled={startMutation.isPending} />
+        )}
+
         {submitError && (
           <div className="flex items-start gap-2 rounded-xl border border-domain-danger/35 bg-domain-danger/8 p-3 text-xs text-domain-danger">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -300,7 +310,7 @@ export function StartRunModal({
           </Button>
           <Button type="submit" disabled={!canSubmit}>
             <Play className="h-3.5 w-3.5" />
-            {startMutation.isPending ? 'Запуск…' : 'Запустить'}
+            {startMutation.isPending ? 'Запуск…' : testPayments ? 'Запустить с тестовой кассой' : 'Запустить'}
           </Button>
         </div>
       </form>

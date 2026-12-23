@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
@@ -19,6 +20,7 @@ import (
 	"s1_workflow_engine_api/handlers"
 	"s1_workflow_engine_api/models"
 
+	"system1/scenario/internal/paymentconfig"
 	"system1/scenario/internal/workflowhttp"
 )
 
@@ -47,7 +49,22 @@ func NewServer(db *pgxpool.Pool, messaging *Messaging) *echo.Echo {
 	return e
 }
 
+func authorizeOwnerRun(request *http.Request, snapshot graph, testPayments bool) error {
+	if !testPayments && !graphUsesCredentials(snapshot) {
+		return nil
+	}
+	return workflowhttp.RequireGraphOwner(workflowhttp.WithOwnerRequest(request))
+}
+
 func (h *handler) StartWorkflowRun(c echo.Context) error {
+	return h.startWorkflowRun(c, false)
+}
+
+func (h *handler) StartWorkflowTestRun(c echo.Context) error {
+	return h.startWorkflowRun(c, true)
+}
+
+func (h *handler) startWorkflowRun(c echo.Context, testPayments bool) error {
 	var body models.StartWorkflowRunRequest
 	if err := workflowhttp.ReadJSON(c, &body); err != nil {
 		return err
@@ -71,14 +88,14 @@ func (h *handler) StartWorkflowRun(c echo.Context) error {
 	ctx := c.Request().Context()
 	current, err := loadRun(ctx, h.db, runID, false)
 	if errors.Is(err, pgx.ErrNoRows) {
-		current, err = h.start(c.Request(), runID, workflowID, body.EntryBlockId, recipient)
+		current, err = h.start(c.Request(), runID, workflowID, body.EntryBlockId, recipient, testPayments)
 	} else if err == nil {
-		err = authorizeCredentialGraph(c.Request(), current.Graph)
+		err = authorizeOwnerRun(c.Request(), current.Graph, current.Data.TestPayments)
 	}
 	if err != nil {
 		return runError(err)
 	}
-	if current.WorkflowID != workflowID || current.EntryBlock != body.EntryBlockId || current.Recipient != recipient {
+	if current.WorkflowID != workflowID || current.EntryBlock != body.EntryBlockId || current.Recipient != recipient || current.Data.TestPayments != testPayments {
 		return echo.NewHTTPError(http.StatusConflict, "runId is already used with different start parameters")
 	}
 	return writeRun(c, current)
@@ -99,14 +116,24 @@ func readParticipant(dialogID, clientID string) (participant, error) {
 	return participant{DialogID: dialogID, ClientID: clientID}, nil
 }
 
-func (h *handler) start(request *http.Request, runID, workflowID, entry string, recipient participant) (*run, error) {
+func (h *handler) start(request *http.Request, runID, workflowID, entry string, recipient participant, testPayments bool) (*run, error) {
 	ctx := request.Context()
 	snapshot, serviceID, err := h.loadSnapshot(ctx, workflowID)
 	if err != nil {
 		return nil, err
 	}
-	if err := authorizeCredentialGraph(request, snapshot); err != nil {
+	if err := authorizeOwnerRun(request, snapshot, testPayments); err != nil {
 		return nil, err
+	}
+	if testPayments {
+		var connected bool
+		if err := h.db.QueryRow(ctx, `SELECT EXISTS (SELECT FROM sales.connections
+        WHERE service_id=$1 AND owner_id=$2 AND active AND test)`, serviceID, workflowhttp.TemporaryUserID(ctx)).Scan(&connected); err != nil {
+			return nil, err
+		}
+		if !connected {
+			return nil, echo.NewHTTPError(http.StatusConflict, "Подключите тестовый магазин ЮKassa в разделе «Оплата»")
+		}
 	}
 	first, exists := snapshot[entry]
 	if !exists {
@@ -143,6 +170,7 @@ func (h *handler) start(request *http.Request, runID, workflowID, entry string, 
 	}
 
 	current := newRun(runID, workflowID, entry, snapshot)
+	current.Data.TestPayments = testPayments
 	current.ServiceID = serviceID
 	current.Recipient = recipient
 	err = pgx.BeginFunc(ctx, h.db, func(tx pgx.Tx) error {
@@ -213,7 +241,7 @@ func (h *handler) GetWorkflowRun(c echo.Context) error {
 	if err != nil {
 		return runError(err)
 	}
-	if err := authorizeCredentialGraph(c.Request(), current.Graph); err != nil {
+	if err := authorizeOwnerRun(c.Request(), current.Graph, current.Data.TestPayments); err != nil {
 		return err
 	}
 	return writeRun(c, current)
@@ -233,7 +261,7 @@ func (h *handler) GetMessageWorkflowRun(c echo.Context) error {
 	if err != nil {
 		return runError(err)
 	}
-	if err := authorizeCredentialGraph(c.Request(), current.Graph); err != nil {
+	if err := authorizeOwnerRun(c.Request(), current.Graph, current.Data.TestPayments); err != nil {
 		return err
 	}
 	return writeRun(c, current)
@@ -268,7 +296,7 @@ func (h *handler) AcceptSalesEvent(c echo.Context) error {
 	if _, err := workflowhttp.UUID(in.ServiceId, "serviceId"); err != nil {
 		return err
 	}
-	if in.PaymentId == "" || (in.PaymentStatus != "succeeded" && in.PaymentStatus != "canceled") {
+	if in.PaymentId == "" || (in.PaymentStatus != "succeeded" && in.PaymentStatus != "canceled" && in.PaymentStatus != "refunded") {
 		return echo.NewHTTPError(400, "Invalid payment event")
 	}
 	return h.acceptEvent(c, runEvent{EventId: in.Id, PaymentId: in.PaymentId, PaymentStatus: in.PaymentStatus}, in.ServiceId)
@@ -299,7 +327,7 @@ func (h *handler) acceptEvent(c echo.Context, body runEvent, serviceID string) e
 			return err
 		}
 		if serviceID == "" {
-			if err := authorizeCredentialGraph(c.Request(), current.Graph); err != nil {
+			if err := authorizeOwnerRun(c.Request(), current.Graph, current.Data.TestPayments); err != nil {
 				return err
 			}
 		}
@@ -307,6 +335,10 @@ func (h *handler) acceptEvent(c echo.Context, body runEvent, serviceID string) e
 			return echo.NewHTTPError(http.StatusConflict, "Dialog text must come from s1-dialogs")
 		}
 		if previous, exists := current.Data.Events[body.EventId]; exists {
+			// A lost acknowledgement can be followed by a refund of the same payment.
+			if serviceID != "" && previous.PaymentId == body.PaymentId && previous.PaymentStatus == "succeeded" && body.PaymentStatus == "refunded" {
+				return nil
+			}
 			if !reflect.DeepEqual(previous, body) {
 				return echo.NewHTTPError(http.StatusConflict, "eventId is already used with different data")
 			}
@@ -318,6 +350,20 @@ func (h *handler) acceptEvent(c echo.Context, body runEvent, serviceID string) e
 		}
 		if err != nil {
 			return err
+		}
+		// Workflow payment IDs are opaque. Only UUIDs can identify a sales refund.
+		if id, parseErr := uuid.Parse(body.PaymentId); serviceID != "" && body.PaymentStatus == "succeeded" && parseErr == nil {
+			if err := paymentconfig.LockResult(ctx, tx, id.String()); err != nil {
+				return err
+			}
+			var refund bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM sales.refunds WHERE payment_id=$1 AND status<>'canceled')
+             OR EXISTS (SELECT FROM sales.payments WHERE id=$1 AND (refund_check_at IS NOT NULL OR provider_refunded_amount>=amount))`, id.String()).Scan(&refund); err != nil {
+				return err
+			}
+			if refund {
+				return echo.NewHTTPError(http.StatusConflict, "Payment is being refunded")
+			}
 		}
 		if err := current.loadDialogVariables(ctx, tx); err != nil {
 			return err
@@ -410,7 +456,11 @@ func runError(err error) error {
 }
 
 func writeRun(c echo.Context, r *run) error {
-	return c.JSON(http.StatusOK, models.WorkflowRunDto{
-		RunId: r.ID, WorkflowId: r.WorkflowID, Status: r.Status, BlockId: r.BlockID, Error: r.Data.Error,
-	})
+	out := models.WorkflowRunDto{
+		RunId: r.ID, WorkflowId: r.WorkflowID, Status: r.Status, BlockId: r.BlockID, Error: r.Data.Error, TestPayments: r.Data.TestPayments,
+	}
+	if r.Data.TestPayments && r.Status == waitingPayment && uuid.Validate(r.Data.PaymentID) == nil {
+		out.TestPaymentId = r.Data.PaymentID
+	}
+	return c.JSON(http.StatusOK, out)
 }

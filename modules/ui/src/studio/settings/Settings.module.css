@@ -363,6 +363,47 @@
 .field input[aria-invalid='true'] {
   border-color: #bd422e;
 }
+.tools {
+  display: grid;
+  gap: 16px;
+  padding-bottom: 20px;
+}
+.tools input[readonly] {
+  font-size: 13px;
+  color: #55575d;
+  background: #f8f8f8;
+}
+.trial,
+.delivery {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.toolbar a {
+  font-size: 13px;
+  color: var(--blue);
+  text-decoration: underline;
+}
+.pending summary {
+  font-size: 13px;
+  cursor: pointer;
+  font-weight: 520;
+}
+.pending[open] > :is(p, div) {
+  margin-top: 10px;
+}
+.delivery {
+  gap: 4px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+  overflow-wrap: anywhere;
+}
 .choices {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

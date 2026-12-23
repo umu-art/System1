@@ -2,15 +2,38 @@ package executor
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"system1/scenario/internal/paymentconfig"
 )
+
+func TestInvoiceAlreadyClosedBeforeWait(t *testing.T) {
+	for status, want := range map[string]string{"succeeded": "Оплата получена", "canceled": "Платёж отменён", "pending": "Ожидаем подтверждение"} {
+		for _, raw := range []string{
+			`{"text":{"ref":"order.invoice.result.paymentUrl"},"next":"wait"}`,
+			`{"text":"Оплатите","buttons":[{"text":"Оплата","url":{"ref":"order.invoice.result.paymentUrl"}}],"next":"wait"}`,
+		} {
+			r := newRun("run", "workflow", "link", graph{
+				"order.invoice": {Type: "create_invoice"},
+				"link":          {Type: "send_message", Metadata: json.RawMessage(raw)},
+				"wait":          {Type: "wait_payment", Metadata: json.RawMessage(`{"paymentId":{"ref":"order.invoice.result.paymentId"}}`)},
+			})
+			r.Data.Results["order.invoice"] = map[string]any{"paymentId": "p", "paymentUrl": "", "status": status}
+			r.advance(t.Context(), "")
+			if r.Status != waitingPayment || r.Data.PaymentID != "p" || len(r.Data.Messages) != 1 ||
+				len(r.Data.Messages[0].Buttons) != 0 || !strings.Contains(r.Data.Messages[0].Text, want) {
+				t.Fatalf("status %s, input %s, result %+v", status, raw, r.Data)
+			}
+		}
+	}
+}
 
 func TestInvoiceRetryPolicy(t *testing.T) {
 	for _, tc := range []struct {

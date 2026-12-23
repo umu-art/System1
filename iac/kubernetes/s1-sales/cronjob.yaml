@@ -17,6 +17,13 @@ spec:
           restartPolicy: Never
           automountServiceAccountToken: false
           enableServiceLinks: false
+          volumes:
+            - name: trigger-token
+              secret:
+                secretName: s1-sales
+                items:
+                  - key: SALES_API_TOKEN
+                    path: SALES_API_TOKEN
           imagePullSecrets:
             - name: github-container-registry
           containers:
@@ -24,17 +31,11 @@ spec:
               image: ghcr.io/umu-art/s1-sales
               imagePullPolicy: Always
               args:
-                - reconcile
-              env:
-                - name: K8S_MEM_LIMIT
-                  valueFrom:
-                    resourceFieldRef:
-                      resource: limits.memory
-              envFrom:
-                - configMapRef:
-                    name: s1-env
-                - secretRef:
-                    name: s1-sales
+                - trigger-reconcile
+              volumeMounts:
+                - name: trigger-token
+                  mountPath: /var/run/sales
+                  readOnly: true
               resources:
                 requests:
                   cpu: "10m"

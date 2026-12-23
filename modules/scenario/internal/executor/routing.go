@@ -151,19 +151,23 @@ func remindActiveRun(ctx context.Context, tx pgx.Tx, workflowID, entryID, servic
 		FROM workflow.runs r
 		WHERE r.workflow_id = $1 AND r.entry_block_id = $2 AND r.service_id = $3
 		  AND r.dialog_id = $4 AND r.client_id = $5 AND r.status IN ('waiting_message', 'waiting_payment', 'waiting_http')
+          AND NOT (r.state @> '{"testPayments":true}'::jsonb)
 		ORDER BY r.created DESC, r.id LIMIT 1 FOR UPDATE OF r`,
 		workflowID, entryID, serviceID, recipient.DialogID, recipient.ClientID))
 	if err == nil {
 		sent := len(current.Data.Messages)
-		text := "Сценарий уже запущен и ожидает сообщение."
+		reply := storedMessage{BlockId: current.BlockID, Text: "Сценарий уже запущен и ожидает сообщение."}
 		switch current.Status {
 		case waitingPayment:
-			text = "Сценарий уже запущен и ожидает результат оплаты."
+			reply, err = current.paymentReminder(ctx, tx)
+			if err != nil {
+				return nil, err
+			}
 		case waitingHTTP:
-			text = "Сценарий уже запущен и ожидает ответ внешнего сервиса."
+			reply.Text = "Сценарий уже запущен и ожидает ответ внешнего сервиса."
 		}
 		current.Data.Events[event.EventId] = event
-		current.addMessage(storedMessage{BlockId: current.BlockID, Text: text})
+		current.addMessage(reply)
 		return current, saveProgress(ctx, tx, current, sent, nil)
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {

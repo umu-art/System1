@@ -83,6 +83,9 @@ func (r *run) message(p parameters, eventText string) (storedMessage, error) {
 			return message, err
 		}
 		text, ok := value.(string)
+		if notice := r.invoiceLinkText(p.Text, text); ok && notice != "" {
+			text = notice
+		}
 		if !ok || (text == "" && p.FileIDs == nil) {
 			return message, errors.New("send_message text must resolve to a non-empty string")
 		}
@@ -135,6 +138,12 @@ func (r *run) message(p parameters, eventText string) (storedMessage, error) {
 					return message, err
 				}
 				link, ok := value.(string)
+				if ok && link == "" {
+					if notice := r.invoiceLinkText(rawURL, link); notice != "" {
+						message.Text = notice
+						continue
+					}
+				}
 				if !ok || link == "" {
 					return message, errors.New("Button URL reference must resolve to a URL")
 				}
@@ -145,6 +154,9 @@ func (r *run) message(p parameters, eventText string) (storedMessage, error) {
 				button["url"] = link
 			}
 			buttons = append(buttons, button)
+		}
+		if len(buttons) == 0 {
+			return message, nil
 		}
 		encoded, err := json.Marshal(buttons)
 		if err != nil {

@@ -7,6 +7,88 @@ info:
 
 paths:
 
+  /api/sales/internal/reconcile:
+    post:
+      tags:
+        - sales
+      operationId: reconcileSales
+      summary: Выполнить один цикл фоновой сверки
+      description: Внутренний вызов планировщика с сервисным токеном. Ожидает завершения ограниченной пачки операций.
+      responses:
+        '204':
+          description: Сверка завершена или нет готовых операций.
+        '401':
+          description: Требуется сервисный токен.
+        '503':
+          description: Сверка завершилась ошибкой или истекло время выполнения.
+
+  /api/sales/return:
+    get:
+      tags:
+        - sales
+      operationId: salesReturn
+      summary: Завершить переход с платёжной страницы
+      description: Показывает нейтральное сообщение без данных платежа и без изменения его статуса.
+      responses:
+        '200':
+          description: Окно можно закрыть.
+          content:
+            text/plain:
+              schema:
+                type: string
+                description: Сообщение покупателю.
+
+  /api/sales/services/{serviceId}/test-payment:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/ServiceIdPath'
+    put:
+      tags:
+        - sales
+      operationId: createSalesTestPayment
+      summary: Создать пробную оплату для владельца
+      description: Доступно только владельцу с активным тестовым магазином. Сумма 1 RUB. Пробная оплата не запускает сценарий и не выдаёт товар.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Пробный платёж или повтор ранее созданного.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SalesPayment'
+        '409':
+          description: Тестовый магазин не подключён или ключ уже занят.
+
+  /api/sales/internal/test-payments:
+    post:
+      tags:
+        - sales
+      operationId: createSalesWorkflowTestPayment
+      summary: Выставить счёт сценария через тестовый магазин
+      description: >-
+        Внутренний вызов движка для запуска, начатого владельцем с тестовой кассой.
+        Сумму и заказ задаёт сценарий. Счёт всегда тестовый. При отсутствии тестового
+        подключения рабочий магазин не используется.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSalesPayment'
+      responses:
+        '200':
+          description: Тестовый платёж, связанный с запуском.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SalesPayment'
+        '401':
+          description: Требуется токен движка.
+        '409':
+          description: Нет тестового подключения или ключ использован для другой операции.
+
   /api/sales/payments:
     post:
       tags:
@@ -35,10 +117,20 @@ paths:
         - sales
       operationId: listSalesPayments
       summary: История платежей сервиса
-      description: Возвращает до 100 платежей владельца в порядке от новых к старым.
+      description: Возвращает до 100 платежей сценариев владельца в порядке от новых к старым. Пробы без сценария исключены.
       parameters:
         - $ref: './common.yaml#/components/parameters/ServiceIdQuery'
         - $ref: './common.yaml#/components/parameters/ClientIdQuery'
+        - name: test
+          in: query
+          description: Запросить историю платежей сценариев через тестовую кассу. По умолчанию используется режим сервиса.
+          schema:
+            type: boolean
+        - name: deliveryPending
+          in: query
+          description: Отобрать подтверждённые оплаты, для которых движок ещё не принял событие. Значение false исключает такие записи.
+          schema:
+            type: boolean
         - $ref: './common.yaml#/components/parameters/Offset'
       responses:
         '200':
@@ -88,6 +180,28 @@ paths:
               schema:
                 $ref: '#/components/schemas/SalesRefund'
 
+  /api/sales/services/{serviceId}/payments/{paymentId}/retry:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/ServiceIdPath'
+      - $ref: './common.yaml#/components/parameters/PaymentIdPath'
+
+    put:
+      tags:
+        - sales
+      operationId: retrySalesPayment
+      summary: Возобновить остановленную сверку или доставку события
+      description: >-
+        Владелец сервиса может запланировать сверку известного ЮKassa платежа после остановки опроса
+        или повторную доставку исходного события после исчерпания попыток и истечения интервала повтора.
+        Не создаёт новый платёж. До завершения возврата доставка приостановлена. После полного возврата повтор передаёт только подтверждение возврата.
+      responses:
+        '204':
+          description: Остановленная операция поставлена в очередь.
+        '404':
+          description: Платёж не найден у текущего владельца в этом режиме.
+        '409':
+          description: Повтор для этого состояния недоступен.
+
   /api/sales/services/{serviceId}/connection:
     parameters:
       - $ref: './common.yaml#/components/parameters/ServiceIdPath'
@@ -97,7 +211,7 @@ paths:
         - sales
       operationId: connectSalesShop
       summary: Подключить магазин ЮKassa
-      description: Проверяет реквизиты у ЮKassa и сохраняет подключение владельца для текущего режима.
+      description: Проверяет реквизиты у ЮKassa. Тестовое подключение в рабочей среде хранится отдельно от боевого.
       requestBody:
         required: true
         content:
@@ -118,6 +232,12 @@ paths:
       operationId: getSalesConnection
       summary: Посмотреть настройки магазина
       description: Возвращает настройки активного магазина владельца.
+      parameters:
+        - name: test
+          in: query
+          description: Запросить отдельное тестовое подключение. По умолчанию используется режим сервиса.
+          schema:
+            type: boolean
       responses:
         '200':
           description: Успешная операция.
@@ -135,7 +255,7 @@ paths:
         - sales
       operationId: acceptSalesNotification
       summary: Сверить уведомление с ЮKassa
-      description: Планирует сверку платежа с ЮKassa. Статус подтверждается отдельным запросом к провайдеру.
+      description: Сразу сверяет известную операцию у провайдера и передаёт подтверждённый результат движку. Сохраняет расписание повторов при сбое.
       requestBody:
         required: true
         content:
@@ -144,7 +264,9 @@ paths:
               $ref: '#/components/schemas/YookassaSalesNotification'
       responses:
         '200':
-          description: Успешная операция.
+          description: Операция проверена, поставлена в очередь либо уже обработана.
+        '503':
+          description: Временный сбой при проверке уведомления. Возможна повторная доставка.
 
 components:
   schemas:
@@ -158,7 +280,7 @@ components:
       properties:
         value:
           type: string
-          pattern: ^[0-9]+\.[0-9]{2}$
+          pattern: ^([1-9][0-9]{0,9}\.[0-9]{2}|0\.([1-9][0-9]|0[1-9]))$
           description: Положительная сумма с двумя знаками после точки.
         currency:
           $ref: '#/components/schemas/SalesCurrency'
@@ -183,6 +305,10 @@ components:
         orderId:
           type: string
           description: Идентификатор заказа со стороны движка.
+        dialogId:
+          type: string
+          format: uuid
+          description: Исходный диалог покупателя для возврата к боту после оплаты.
         clientId:
           type: string
           format: uuid
@@ -203,10 +329,11 @@ components:
       required:
         - id
         - serviceId
-        - runId
         - orderId
         - amount
         - status
+        - eventDelivered
+        - retryAvailable
         - createdAt
       properties:
         id:
@@ -220,7 +347,10 @@ components:
         runId:
           type: string
           format: uuid
-          description: Запуск сценария, ожидающий результат оплаты.
+          description: Запуск сценария. Отсутствует у отдельной пробной оплаты владельца.
+        test:
+          type: boolean
+          description: Платёж тестового магазина.
         clientId:
           type: string
           format: uuid
@@ -232,9 +362,15 @@ components:
           $ref: '#/components/schemas/SalesAmount'
         paymentUrl:
           type: string
-          description: Адрес платёжной страницы ЮKassa.
+          description: Адрес платёжной страницы ЮKassa для ожидающего оплаты счёта с неистёкшим сроком действия.
         status:
           $ref: '#/components/schemas/SalesOperationStatus'
+        eventDelivered:
+          type: boolean
+          description: Движок подтвердил приём события оплаты или отмены. Выдачу заказа клиенту отслеживает сам сценарий.
+        retryAvailable:
+          type: boolean
+          description: Владелец может возобновить сверку или доставку исходного события. Проверяется повторно при постановке в очередь.
         createdAt:
           type: string
           description: Время создания платежа в UTC в формате RFC 3339.
@@ -247,8 +383,10 @@ components:
       required:
         - shopId
         - secretKey
-        - returnUrl
       properties:
+        test:
+          type: boolean
+          description: Подключить отдельный тестовый магазин. В тестовой среде разрешены только тестовые магазины.
         shopId:
           type: string
           description: Идентификатор магазина в кабинете ЮKassa.
@@ -258,7 +396,7 @@ components:
           description: Ключ API магазина. Принимается только при настройке подключения.
         returnUrl:
           type: string
-          description: HTTPS-адрес возврата покупателя с платёжной страницы. Используется при создании платежа с подтверждением redirect.
+          description: Необязательный HTTPS-адрес. Без него покупатель возвращается к боту Telegram исходного диалога или видит сообщение о закрытии окна.
           format: uri
 
     SalesConnection:
@@ -267,7 +405,6 @@ components:
       required:
         - id
         - shopId
-        - returnUrl
         - test
       properties:
         id:
@@ -279,7 +416,7 @@ components:
           description: Идентификатор магазина в кабинете ЮKassa.
         returnUrl:
           type: string
-          description: HTTPS-адрес возврата покупателя с платёжной страницы. Используется при создании платежа с подтверждением redirect.
+          description: HTTPS-адрес, явно заданный владельцем магазина.
           format: uri
         test:
           type: boolean
@@ -321,6 +458,9 @@ components:
             id:
               type: string
               description: Идентификатор объекта в ЮKassa.
+            payment_id:
+              type: string
+              description: Идентификатор исходного платежа в уведомлении о возврате. Поле передаёт ЮKassa.
           description: Объект ЮKassa, состояние которого изменилось.
 
     SalesCurrency:

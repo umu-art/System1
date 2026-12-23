@@ -1,0 +1,50 @@
+.trigger {
+  flex: none;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 520;
+  white-space: nowrap;
+}
+.trigger:hover {
+  background: var(--soft);
+}
+.trigger[data-conversation="true"] {
+  margin: 0 18px 12px;
+}
+.link {
+  color: #295e9d;
+  font-weight: 540;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.field {
+  display: grid;
+  gap: 7px;
+  margin-top: 15px;
+  font-size: 13px;
+  font-weight: 520;
+}
+.field :is(select, input) {
+  min-width: 0;
+  width: 100%;
+  padding: 8px;
+  border-radius: 8px;
+  background: white;
+  border: 1px solid #dedede;
+  font-size: 14px;
+}
+p.recipient {
+  font-weight: 600;
+  color: #87471d;
+}
+@container flowSpace (max-width: 465px) {
+  .trigger {
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+  .trigger svg {
+    display: none;
+  }
+}
