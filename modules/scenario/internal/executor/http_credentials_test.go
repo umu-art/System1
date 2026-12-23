@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"system1/scenario/internal/testsession"
 	"system1/scenario/internal/validator"
 )
 
@@ -26,7 +27,7 @@ func TestWorkflowHTTPCredentialFromStorageToProvider(t *testing.T) {
 		t.Skip("requires migrated TEST_DATABASE_URL")
 	}
 	t.Setenv(httpCredentialEncryptionKey, base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32)))
-	t.Setenv("AUTH_COOKIE_NAME", "s1_token")
+	testsession.Configure(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	db, err := pgxpool.New(ctx, dsn)
@@ -49,6 +50,7 @@ func TestWorkflowHTTPCredentialFromStorageToProvider(t *testing.T) {
 			{"DELETE FROM workflow.runs WHERE id=$1", runID},
 			{"DELETE FROM workflow_validator.workflows WHERE id=$1", workflowID},
 			{"DELETE FROM workflow.http_credentials WHERE service_id=$1", service},
+			{"DELETE FROM workflow.http_limits WHERE service_id=$1", service},
 			{"DELETE FROM owners.owners WHERE id=$1", owner},
 			{"DELETE FROM owners.owners WHERE id=$1", otherOwner},
 		} {
@@ -57,22 +59,6 @@ func TestWorkflowHTTPCredentialFromStorageToProvider(t *testing.T) {
 			}
 		}
 	}()
-
-	owners := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cookie, err := r.Cookie("s1_token")
-		if r.URL.Path != "/api/owners/context" || err != nil {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		identity := map[string]string{"fixture-owner": owner, "fixture-other": otherOwner}[cookie.Value]
-		if identity == "" {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(map[string]string{"ownerId": identity})
-	}))
-	defer owners.Close()
-	t.Setenv("OWNERS_URL", owners.URL)
 
 	const secret = "provider-private-fixture-value+&="
 	authorization := make(chan string, 4)
@@ -102,7 +88,7 @@ func TestWorkflowHTTPCredentialFromStorageToProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	workflows := validator.NewServer(db, catalog)
-	call := func(handler http.Handler, method, path, cookie string, body any, status int) string {
+	call := func(handler http.Handler, method, path, ownerID string, body any, status int) string {
 		t.Helper()
 		data, err := json.Marshal(body)
 		if err != nil {
@@ -110,8 +96,8 @@ func TestWorkflowHTTPCredentialFromStorageToProvider(t *testing.T) {
 		}
 		req := httptest.NewRequest(method, path, bytes.NewReader(data))
 		req.Header.Set("Content-Type", "application/json")
-		if cookie != "" {
-			req.AddCookie(&http.Cookie{Name: "s1_token", Value: cookie})
+		if ownerID != "" {
+			req.AddCookie(testsession.Cookie(t, ownerID))
 		}
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, req)
@@ -124,9 +110,9 @@ func TestWorkflowHTTPCredentialFromStorageToProvider(t *testing.T) {
 	credentialPath := "/api/workflow-engine/services/" + service + "/http-credentials"
 	settings := map[string]any{"origin": provider.URL, "values": map[string]string{"speech_key": secret}}
 	call(engine, "PUT", credentialPath, "", settings, 401)
-	call(engine, "PUT", credentialPath, "fixture-other", settings, 404)
-	call(engine, "PUT", credentialPath, "fixture-owner", settings, 204)
-	listed := call(engine, "GET", credentialPath, "fixture-owner", nil, 200)
+	call(engine, "PUT", credentialPath, otherOwner, settings, 404)
+	call(engine, "PUT", credentialPath, owner, settings, 204)
+	listed := call(engine, "GET", credentialPath, owner, nil, 200)
 	if !strings.Contains(listed, `"name":"speech_key"`) || !strings.Contains(listed, provider.URL) {
 		t.Fatal("credential reference is missing")
 	}
@@ -151,14 +137,14 @@ func TestWorkflowHTTPCredentialFromStorageToProvider(t *testing.T) {
 		{"id": "call", "type": "http", "metadata": string(raw)},
 	}}
 	call(workflows, "PUT", graphPath, "", payload, 401)
-	call(workflows, "PUT", graphPath, "fixture-owner", payload, 200)
+	call(workflows, "PUT", graphPath, owner, payload, 200)
 	start := map[string]string{"runId": runID, "workflowId": workflowID, "entryBlockId": "start"}
 	call(engine, "POST", "/api/workflow-engine/run?userId="+owner, "", start, 401)
-	call(engine, "POST", "/api/workflow-engine/run?userId="+owner, "fixture-owner", start, 200)
+	call(engine, "POST", "/api/workflow-engine/run?userId="+owner, owner, start, 200)
 	eventPath := "/api/workflow-engine/run/" + runID + "/events?userId=" + owner
 	event := map[string]string{"eventId": uuid.NewString(), "text": "hello"}
-	call(engine, "POST", eventPath, "fixture-other", event, 404)
-	accepted := call(engine, "POST", eventPath, "fixture-owner", event, 200)
+	call(engine, "POST", eventPath, otherOwner, event, 404)
+	accepted := call(engine, "POST", eventPath, owner, event, 200)
 	if !strings.Contains(accepted, `"status":"waiting_http"`) || len(authorization) != 0 {
 		t.Fatalf("expected a queued HTTP step before contacting the provider: %s", accepted)
 	}
@@ -184,7 +170,7 @@ func TestWorkflowHTTPCredentialFromStorageToProvider(t *testing.T) {
 	params.URL = provider.URL + "/form"
 	run := newRun("test", "", "call", graph{})
 	run.ServiceID = service
-	result, outcome := run.requestHTTP(withCredentialDB(ctx, db), params, "Привет & мир")
+	result, outcome := run.requestHTTP(withCredentialDB(ctx, db), params, "Привет & мир", serviceHTTPBudget(db, service))
 	body, _ := result["body"].(map[string]any)
 	data, _ := json.Marshal(result)
 	if outcome.port != "error" || result["status"] != float64(422) || body["code"] != "invalid" || body["access_token"] != "[REDACTED]" || bytes.Count(data, []byte("[REDACTED]")) != 3 {

@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	dialogsapi "s1_dialogs_api/models"
+	"system1/scenario/internal/testsession"
 	"system1/scenario/internal/validator"
 )
 
@@ -64,6 +65,7 @@ func TestDialogVariablesAcrossWorkflowRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testsession.Configure(t)
 	handler := validator.NewServer(db, catalog)
 	publish := func(blocks []map[string]string) {
 		t.Helper()
@@ -71,8 +73,9 @@ func TestDialogVariablesAcrossWorkflowRuns(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		path := "/api/workflow-validator/workflow/" + uuid.NewString() + "/graph?userId=" + owner
+		path := "/api/workflow-validator/workflow/" + uuid.NewString() + "/graph"
 		req := httptest.NewRequest(http.MethodPut, path, bytes.NewReader(body))
+		req.AddCookie(testsession.Cookie(t, owner))
 		res := httptest.NewRecorder()
 		handler.ServeHTTP(res, req)
 		if res.Code != http.StatusOK {

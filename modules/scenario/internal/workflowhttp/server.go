@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
@@ -56,48 +55,18 @@ func NewServer(pool *pgxpool.Pool, readinessQuery string) *echo.Echo {
 	e.GET("/readyz", func(c echo.Context) error {
 		ctx, cancel := context.WithTimeout(c.Request().Context(), 2*time.Second)
 		defer cancel()
+		if os.Getenv("JWT_SECRET") == "" {
+			return echo.NewHTTPError(http.StatusServiceUnavailable, "Owner session verification is not configured")
+		}
+		if _, err := pool.Exec(ctx, "SELECT id, removed FROM owners.owners WHERE false"); err != nil {
+			return echo.NewHTTPError(http.StatusServiceUnavailable).SetInternal(err)
+		}
 		if _, err := pool.Exec(ctx, readinessQuery); err != nil {
 			return echo.NewHTTPError(http.StatusServiceUnavailable).SetInternal(err)
 		}
 		return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
 	})
 	return e
-}
-
-const defaultTemporaryUserID = "00000000-0000-0000-0000-000000000001"
-
-type temporaryUserIDKey struct{}
-
-func SetTemporaryUserID(e *echo.Echo, applies func(path string) bool) {
-	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c echo.Context) error {
-			if !applies(c.Path()) {
-				return next(c)
-			}
-			query, err := url.ParseQuery(c.Request().URL.RawQuery)
-			if err != nil {
-				return echo.NewHTTPError(http.StatusBadRequest, "Invalid query string")
-			}
-			userID := defaultTemporaryUserID
-			if values, ok := query["userId"]; ok {
-				if len(values) != 1 {
-					return echo.NewHTTPError(http.StatusBadRequest, "Provide at most one temporary userId")
-				}
-				userID, err = UUID(values[0], "userId")
-				if err != nil {
-					return err
-				}
-			}
-			ctx := context.WithValue(c.Request().Context(), temporaryUserIDKey{}, userID)
-			c.SetRequest(c.Request().WithContext(ctx))
-			return next(c)
-		}
-	})
-}
-
-func TemporaryUserID(ctx context.Context) string {
-	userID, _ := ctx.Value(temporaryUserIDKey{}).(string)
-	return userID
 }
 
 func Serve(e *echo.Echo) error {

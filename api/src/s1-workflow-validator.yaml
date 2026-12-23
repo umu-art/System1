@@ -4,7 +4,8 @@ info:
   title: Workflow Validator Api
   description: >-
     Управление воркфлоу пользователя, проверка и сохранение блоков. Каталог типов описывает допустимые параметры
-    каждого блока. Временный параметр `userId` позволяет выбрать владельца. По умолчанию используется тестовый владелец.
+    каждого блока. Управление графами и просмотр компонентов сервиса требуют сессии владельца
+    в cookie s1_token. Значение userId, если передано, должно совпадать с владельцем сессии.
   version: 1.0.0
 
 paths:
@@ -16,7 +17,7 @@ paths:
         - workflow
       operationId: createWorkflow
       summary: Создать воркфлоу
-      description: Владелец воркфлоу определяется по временному параметру `userId`. В теле запроса передаётся только `serviceId`.
+      description: Владелец воркфлоу определяется по сессии. В теле запроса передаётся только `serviceId`.
       requestBody:
         required: true
         content:
@@ -26,6 +27,8 @@ paths:
             example:
               serviceId: a403a6ac-f1bb-47d3-91cc-b10fec62a9f0
       responses:
+        '401':
+          description: Требуется действующая сессия владельца.
         '201':
           description: Воркфлоу создан.
           content:
@@ -45,7 +48,7 @@ paths:
         - workflow
       operationId: deleteWorkflow
       summary: Удалить воркфлоу
-      description: Удаляет воркфлоу владельца из `userId` вместе с его блоками.
+      description: Удаляет воркфлоу текущего владельца вместе с его блоками.
       parameters:
         - name: workflowId
           in: query
@@ -56,6 +59,8 @@ paths:
             format: uuid
           example: 22ae8d71-d0cd-4ef1-809d-ee14a170b011
       responses:
+        '401':
+          description: Требуется действующая сессия владельца.
         '200':
           description: Воркфлоу удалён.
         '400':
@@ -73,6 +78,8 @@ paths:
       summary: Получить список воркфлоу текущего пользователя
       description: Для каждого воркфлоу возвращает его `workflowId` и идентификатор связанного сервиса `serviceId`.
       responses:
+        '401':
+          description: Требуется действующая сессия владельца.
         '200':
           description: Воркфлоу пользователя.
           content:
@@ -95,8 +102,10 @@ paths:
         - workflow
       operationId: getWorkflow
       summary: Получить воркфлоу
-      description: Возвращает сведения о воркфлоу, принадлежащем владельцу из `userId`.
+      description: Возвращает сведения о воркфлоу, принадлежащем текущему владельцу.
       responses:
+        '401':
+          description: Требуется действующая сессия владельца.
         '200':
           description: Сведения о воркфлоу.
           content:
@@ -116,7 +125,7 @@ paths:
         - workflow
       operationId: updateWorkflow
       summary: Изменить привязку воркфлоу к сервису
-      description: Меняет сервис, к которому привязан воркфлоу владельца из `userId`.
+      description: Меняет сервис, к которому привязан воркфлоу текущего владельца.
       requestBody:
         required: true
         content:
@@ -126,6 +135,8 @@ paths:
             example:
               serviceId: a403a6ac-f1bb-47d3-91cc-b10fec62a9f0
       responses:
+        '401':
+          description: Требуется действующая сессия владельца.
         '200':
           description: Привязка воркфлоу обновлена.
           content:
@@ -167,6 +178,8 @@ paths:
             schema:
               $ref: '#/components/schemas/PublishWorkflowGraphRequest'
       responses:
+        '401':
+          description: Требуется действующая сессия владельца.
         '200':
           description: Граф опубликован.
           content:
@@ -217,6 +230,8 @@ paths:
                 summary: Воркфлоу озвучивания текста одним батчем
                 externalValue: ../../docs/workflow/workflow.example.json
       responses:
+        '401':
+          description: Требуется действующая сессия владельца.
         '204':
           description: Весь батч блоков сохранён.
         '422':
@@ -242,6 +257,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/WorkflowBlockId'
       responses:
+        '401':
+          description: Требуется действующая сессия владельца.
         '200':
           description: Блок воркфлоу.
           content:
@@ -278,6 +295,8 @@ paths:
               type: wait_message
               metadata: '{"saveAs":"text","priority":20,"resetAfterReceive":true,"next":"voice.check_length"}'
       responses:
+        '401':
+          description: Требуется действующая сессия владельца.
         '200':
           description: Блок обновлён.
           content:
@@ -308,6 +327,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/WorkflowBlockId'
       responses:
+        '401':
+          description: Требуется действующая сессия владельца.
         '200':
           description: Блок удалён.
         '404':
@@ -331,6 +352,8 @@ paths:
       operationId: listWorkflowBlocks
       summary: Получить все блоки воркфлоу
       responses:
+        '401':
+          description: Требуется действующая сессия владельца.
         '200':
           description: Блоки воркфлоу.
           content:
@@ -357,7 +380,8 @@ paths:
       description: >-
         Каждая запись содержит имя типа, его назначение и JSON Schema Draft 2020-12 для объекта metadata.
         Схема задаёт поля, их ограничения, обязательные параметры и примеры.
-        При передаче serviceId манифест включает опубликованные версии компонентов этого сервиса.
+        Без serviceId доступен общий каталог без авторизации. При передаче serviceId сессия обязательна.
+        Манифест включает только опубликованные версии компонентов своего сервиса.
       parameters:
         - name: serviceId
           in: query
@@ -365,13 +389,10 @@ paths:
           schema:
             type: string
             format: uuid
-        - name: userId
-          in: query
-          required: false
-          schema:
-            type: string
-            format: uuid
+        - $ref: './common.yaml#/components/parameters/TemporaryUserId'
       responses:
+        '401':
+          description: Требуется действующая сессия владельца.
         '200':
           description: Поддерживаемые типы и схемы их параметров.
           content:
@@ -600,13 +621,13 @@ components:
 
     WorkflowListDto:
       type: object
-      description: Воркфлоу владельца из `userId`.
+      description: Воркфлоу текущего владельца.
       required:
         - workflows
       properties:
         workflows:
           type: array
-          description: Воркфлоу владельца из `userId`. Если у него ещё нет воркфлоу, массив пуст.
+          description: Воркфлоу текущего владельца. Если у него ещё нет воркфлоу, массив пуст.
           items:
             $ref: '#/components/schemas/WorkflowDto'
 

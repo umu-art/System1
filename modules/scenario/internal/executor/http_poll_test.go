@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"system1/scenario/internal/testsession"
 	"system1/scenario/internal/validator"
 )
 
@@ -39,7 +40,7 @@ func TestHTTPRetriesTransientResponseAndReplaysPost(t *testing.T) {
 		"body":{"type":"json","value":{"text":"hello"}},"response":{"type":"json"},
 		"retry":{"max_attempts":2,"delay_ms":0,"allow_non_idempotent":true},"on":{"success":"done"}}`, api.URL)
 	r := newRun("test", "", "request", graph{"request": {Type: "http", Metadata: json.RawMessage(meta)}})
-	target, _, err := r.executeHTTP(context.Background(), "request", "", false)
+	target, _, err := r.executeHTTP(context.Background(), "request", "", false, allowHTTPAttempt)
 	if err != nil || target != "done" || calls.Load() != 2 || r.Data.Results["request"].(map[string]any)["attempts"] != 2 {
 		t.Fatalf("target=%q calls=%d outcome=%v err=%v", target, calls.Load(), r.Data.Results, err)
 	}
@@ -49,13 +50,22 @@ func TestHTTPRetriesTransientResponseAndReplaysPost(t *testing.T) {
 		t.Fatal(err)
 	}
 	config.Retry.AllowNonIdempotent = false
-	result, outcome := r.requestHTTP(context.Background(), config, "")
+	result, outcome := r.requestHTTP(context.Background(), config, "", allowHTTPAttempt)
 	if outcome.port != "error" || outcome.err == nil || calls.Load() != 2 || result["status"] != nil {
 		t.Fatalf("POST without retry opt-in reached the provider: %v %v", result, outcome)
 	}
 }
 
 func TestHTTPPollResumesFromPostgreSQL(t *testing.T) {
+	testHTTPPollFromPostgreSQL(t, false)
+}
+
+func TestHTTPSubmitAndPollShareServiceLimit(t *testing.T) {
+	testHTTPPollFromPostgreSQL(t, true)
+}
+
+func testHTTPPollFromPostgreSQL(t *testing.T, limited bool) {
+	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("requires migrated PostgreSQL")
@@ -76,6 +86,7 @@ func TestHTTPPollResumesFromPostgreSQL(t *testing.T) {
 		for _, item := range []struct{ query, id string }{
 			{"DELETE FROM workflow.runs WHERE id=$1", runID},
 			{"DELETE FROM workflow_validator.workflows WHERE id=$1", workflowID},
+			{"DELETE FROM workflow.http_limits WHERE service_id=$1", service},
 			{"DELETE FROM owners.services WHERE id=$1", service},
 			{"DELETE FROM owners.owners WHERE id=$1", owner},
 		} {
@@ -126,11 +137,13 @@ func TestHTTPPollResumesFromPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testsession.Configure(t)
 	validatorServer := validator.NewServer(db, catalog)
 	engine := NewServer(db, nil)
 	call := func(server http.Handler, method, path, payload string) *httptest.ResponseRecorder {
 		t.Helper()
-		req := httptest.NewRequest(method, path+"?userId="+owner, bytes.NewBufferString(payload))
+		req := httptest.NewRequest(method, path, bytes.NewBufferString(payload))
+		req.AddCookie(testsession.Cookie(t, owner))
 		req.Header.Set("Content-Type", "application/json")
 		res := httptest.NewRecorder()
 		server.ServeHTTP(res, req)
@@ -149,7 +162,8 @@ func TestHTTPPollResumesFromPostgreSQL(t *testing.T) {
 		{"submit", "http", fmt.Sprintf(`{"method":"POST","url":%q,"response":{"type":"json"},"on":{"success":"check"}}`, upstream.URL+"/jobs")},
 		{"check", "poll_http", fmt.Sprintf(`{"request":{"url":%q,"path_params":{"id":{"$cel":"steps.submit.result.body.id"}},"response":{"type":"json"}},
 			"interval_ms":250,"deadline_ms":10000,"success_when":"response.body.status == 'completed'",
-			"failure_when":"response.body.status == 'failed'","on":{"success":"done"}}`, upstream.URL+"/jobs/{id}")},
+			"failure_when":"response.body.status == 'failed'","on":{"success":"done","error":"stop"}}`, upstream.URL+"/jobs/{id}")},
+		{"stop", "send_message", `{"text":"Опрос остановлен"}`},
 		{"done", "send_message", `{"text":"Файл: {{ steps.check.result.body.video }}"}`},
 	}
 	payload, err := json.Marshal(map[string]any{"serviceId": service, "blocks": blocks})
@@ -178,11 +192,31 @@ func TestHTTPPollResumesFromPostgreSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pollerDB.Close()
+	if limited {
+		t.Setenv(httpLimitEnv, "1")
+		waitForHTTPTestWindow(t, db)
+	}
 	if found, err := workOneHTTPRequest(ctx, pollerDB); err != nil || !found || submissions.Load() != 1 || checks.Load() != 0 {
 		t.Fatalf("could not submit job once before polling: found=%v err=%v submissions=%d checks=%d", found, err, submissions.Load(), checks.Load())
 	}
 	if found, err := workOneHTTPRequest(ctx, pollerDB); err != nil || found {
 		t.Fatalf("duplicate start submitted another job: found=%v err=%v", found, err)
+	}
+	if limited {
+		found, err := pollOneHTTPRun(ctx, db)
+		if err != nil || !found || checks.Load() != 0 || submissions.Load() != 1 {
+			t.Fatalf("poll after submit: found=%v err=%v submissions=%d checks=%d", found, err, submissions.Load(), checks.Load())
+		}
+		var status, message, reason string
+		var attempted, checked int
+		err = db.QueryRow(ctx, `SELECT status, state #>> '{messages,0,text}', state #>> '{results,check,error}',
+			(state #>> '{results,check,attempts}')::int, (state #>> '{results,check,checks}')::int
+			FROM workflow.runs WHERE id=$1 AND next_http_poll_at IS NULL`, runID).
+			Scan(&status, &message, &reason, &attempted, &checked)
+		if err != nil || status != completed || message != "Опрос остановлен" || reason != errHTTPQuotaExceeded.Error() || attempted != 0 || checked != 0 {
+			t.Fatalf("limited poll: %v %q %q %q attempts=%d checks=%d", err, status, message, reason, attempted, checked)
+		}
+		return
 	}
 	for check := 1; check <= 3; check++ {
 		if _, err := db.Exec(ctx, "UPDATE workflow.runs SET next_http_poll_at=now() WHERE id=$1", runID); err != nil {
@@ -222,7 +256,7 @@ func TestExpiredHTTPPollTakesTimeoutPortWithoutChecking(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Data.HTTPPoll.Deadline = time.Now().Add(-time.Second)
-	if err := r.resumeHTTPPoll(ctx); err != nil {
+	if err := r.resumeHTTPPoll(ctx, allowHTTPAttempt); err != nil {
 		t.Fatal(err)
 	}
 	result := r.Data.Results["check"].(map[string]any)

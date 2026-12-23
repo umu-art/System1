@@ -35,7 +35,7 @@ func validateHTTPRetry(req *http.Request, retry httpRetry) error {
 	return nil
 }
 
-func performHTTP(ctx context.Context, client *http.Client, req *http.Request, params httpParameters) (map[string]any, httpOutcome) {
+func performHTTP(ctx context.Context, client *http.Client, req *http.Request, params httpParameters, reserve reserveHTTPAttempt) (map[string]any, httpOutcome) {
 	if err := validateHTTPRetry(req, params.Retry); err != nil {
 		return emptyHTTPResult(), httpOutcome{port: "error", err: err}
 	}
@@ -56,8 +56,16 @@ func performHTTP(ctx context.Context, client *http.Client, req *http.Request, pa
 		if err := ctx.Err(); err != nil {
 			return result, httpIOError(ctx, err, "HTTP request interrupted")
 		}
-		result = emptyHTTPResult()
 		attemptCtx, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Millisecond)
+		if err := reserve(attemptCtx); err != nil {
+			interrupted := attemptCtx.Err()
+			cancel()
+			if interrupted != nil {
+				return result, httpIOError(ctx, interrupted, "HTTP budget check interrupted")
+			}
+			return result, httpOutcome{port: "error", err: err}
+		}
+		result = emptyHTTPResult()
 		current := req.Clone(attemptCtx)
 		if attempt > 1 && req.GetBody != nil {
 			body, err := req.GetBody()

@@ -22,6 +22,7 @@ import (
 	engine "s1_workflow_engine_api/models"
 	graph "s1_workflow_validator_api/models"
 	"system1/scenario/internal/executor"
+	"system1/scenario/internal/testsession"
 	"system1/scenario/internal/validator"
 )
 
@@ -97,18 +98,10 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 		exec("DELETE FROM workflow_validator.workflows WHERE service_id=$1", service)
 		exec("DELETE FROM owners.services WHERE id=$1", service)
 	})
+	testsession.Configure(t)
 	runner := httptest.NewServer(executor.NewServer(db, nil))
 	defer runner.Close()
 	setOwner := func(id string) { exec("UPDATE owners.services SET owner_id=$1 WHERE id=$2", id, service) }
-	owners := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cookie, err := r.Cookie("s1_token")
-		if r.URL.Path != "/api/owners/context" || err != nil || cookie.Value != "test-session" {
-			w.WriteHeader(401)
-			return
-		}
-		json.NewEncoder(w).Encode(map[string]string{"ownerId": owner})
-	}))
-	defer owners.Close()
 	t.Setenv("SALES_WORKER_MAX_ATTEMPTS", "3")
 	if strings.HasPrefix(mode, "review_") {
 		t.Setenv("SALES_WORKER_MAX_ATTEMPTS", "8")
@@ -125,7 +118,6 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 	t.Setenv("SALES_API_TOKEN", strings.Repeat("c", 32))
 	t.Setenv("ENGINE_PAYMENT_EVENT_TOKEN", strings.Repeat("e", 32))
 	t.Setenv("ENGINE_URL", runner.URL)
-	t.Setenv("OWNERS_URL", owners.URL)
 	salesDB := db
 	if restrictedDSN := os.Getenv("TEST_SALES_DATABASE_URL"); restrictedDSN != "" {
 		salesDB, err = pgxpool.New(ctx, restrictedDSN)
@@ -330,13 +322,16 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 		}
 	}
 	path := api.URL + "/api/sales/services/" + service + "/connection"
-	const cookie = "s1_token=test-session"
+	session := testsession.Cookie(t, owner)
+	cookie := session.String()
 	conn := models.SalesConnection{}
 	settings := models.SalesConnectionSettings{ShopId: shop, SecretKey: key, ReturnUrl: returnURL}
 	if mode == "trial" || mode == "telegram" {
 		settings.ReturnUrl = ""
 	}
 	call("PUT", path, settings, nil, 401)
+	call("GET", path+"?userId="+owner, nil, nil, 401)
+	call("GET", path, nil, nil, 401, "Cookie", testsession.Cookie(t, uuid.NewString()).String())
 	if liveScenario {
 		call("PUT", path, models.SalesConnectionSettings{ShopId: "7890", SecretKey: "live-shop-secret", ReturnUrl: returnURL}, nil, 200, "Cookie", cookie)
 	}
@@ -421,7 +416,7 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 	}
 	var wf graph.WorkflowDto
 	user := "?userId=" + owner
-	call("POST", def.URL+"/api/workflow-validator/workflow"+user, map[string]string{"serviceId": service}, &wf, 201)
+	call("POST", def.URL+"/api/workflow-validator/workflow"+user, map[string]string{"serviceId": service}, &wf, 201, "Cookie", cookie)
 	blocks := []graph.WorkflowBlockDto{
 		{Id: "start", Type: "command", Metadata: `{"command":"/buy","scope":"entry","next":"invoice"}`},
 		{Id: "invoice", Type: "create_invoice", Metadata: `{"amount":{"value":"125.00","currency":"RUB"},"description":"Урок","next":"link"}`},
@@ -435,9 +430,9 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 		blocks[0].Metadata = `{"command":"/buy","scope":"entry","next":"internalReply"}`
 		blocks[5].Metadata = `{"next":"invoice"}`
 	}
-	call("POST", def.URL+"/api/workflow-validator/workflow/"+wf.WorkflowId+"/bulk/block"+user, graph.UpsertWorkflowBlocksRequest{Blocks: blocks}, nil, 204)
+	call("POST", def.URL+"/api/workflow-validator/workflow/"+wf.WorkflowId+"/bulk/block"+user, graph.UpsertWorkflowBlocksRequest{Blocks: blocks}, nil, 204, "Cookie", cookie)
 	start := engine.StartWorkflowRunRequest{RunId: runID, WorkflowId: wf.WorkflowId, EntryBlockId: "start"}
-	call("POST", runner.URL+"/api/workflow-engine/run"+user, engine.StartWorkflowRunRequest{RunId: uuid.NewString(), WorkflowId: wf.WorkflowId, EntryBlockId: "internalReply"}, nil, 422)
+	call("POST", runner.URL+"/api/workflow-engine/run"+user, engine.StartWorkflowRunRequest{RunId: uuid.NewString(), WorkflowId: wf.WorkflowId, EntryBlockId: "internalReply"}, nil, 422, "Cookie", cookie)
 	var state engine.WorkflowRunDto
 	if liveScenario {
 		runs := runner.URL + "/api/workflow-engine/run"
@@ -480,7 +475,7 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 		}
 		other := start
 		other.RunId = uuid.NewString()
-		call("POST", runs+user, other, nil, 200)
+		call("POST", runs+user, other, nil, 200, "Cookie", cookie)
 		resume(other.RunId, false)
 		if creates.Load() != 3 || liveCreates.Load() != 1 {
 			t.Fatal("regular invoice did not use the live shop")
@@ -534,7 +529,7 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 		return
 	}
 	for range 2 {
-		call("POST", runner.URL+"/api/workflow-engine/run"+user, start, &state, 200)
+		call("POST", runner.URL+"/api/workflow-engine/run"+user, start, &state, 200, "Cookie", cookie)
 	}
 	if state.Status != "waiting_payment" || creates.Load() != 3 {
 		t.Fatalf("state %+v, %d provider creates", state, creates.Load())
@@ -573,7 +568,7 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 		if echoLogs.Len() != 0 {
 			t.Error("sales request errors were also logged by Echo")
 		}
-		for _, private := range []string{key, checkout, returnURL, "test-session", providerID, "private-method-token", os.Getenv("SALES_API_TOKEN"), os.Getenv("ENGINE_PAYMENT_EVENT_TOKEN")} {
+		for _, private := range []string{key, checkout, returnURL, session.Value, providerID, "private-method-token", os.Getenv("SALES_API_TOKEN"), os.Getenv("ENGINE_PAYMENT_EVENT_TOKEN")} {
 			if strings.Contains(logs.String(), private) {
 				t.Fatal("sensitive value in sales log")
 			}
@@ -605,7 +600,7 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 	}
 	call("POST", api.URL+"/api/sales/payments", map[string]string{}, nil, 401)
 	forged := engine.SalesWorkflowEvent{ServiceId: service, PaymentId: id, Id: uuid.NewString(), PaymentStatus: "succeeded"}
-	call("POST", runner.URL+"/api/workflow-engine/run/"+runID+"/events"+user, forged, nil, 403)
+	call("POST", runner.URL+"/api/workflow-engine/run/"+runID+"/events"+user, forged, nil, 403, "Cookie", cookie)
 	call("POST", runner.URL+"/api/workflow-engine/payments/"+runID, forged, nil, 401)
 	webhook := api.URL + "/api/sales/webhooks/yookassa/" + conn.Id
 	notification := map[string]any{"type": "notification", "event": "payment.succeeded", "object": map[string]string{"id": providerID, "status": "succeeded"}}
@@ -831,7 +826,7 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 		work()
 	}
 	getRun := runner.URL + "/api/workflow-engine/run/" + runID + user
-	call("GET", getRun, nil, &state, 200)
+	call("GET", getRun, nil, &state, 200, "Cookie", cookie)
 	if state.Status != "waiting_payment" {
 		t.Fatal(state)
 	}
@@ -853,7 +848,7 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 		call("POST", webhook, notification, nil, 200)
 		call("POST", webhook, notification, nil, 200)
 		assertReport("event_delivered AND paid")
-		call("GET", getRun, nil, &state, 200)
+		call("GET", getRun, nil, &state, 200, "Cookie", cookie)
 		if state.Status != "completed" || creates.Load() != 3 {
 			t.Fatal("webhook did not immediately settle existing invoice", state)
 		}
@@ -889,7 +884,7 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 				t.Fatal(err)
 			}
 			assertReport("NOT event_delivered AND refund_status='pending'")
-			call("GET", getRun, nil, &state, 200)
+			call("GET", getRun, nil, &state, 200, "Cookie", cookie)
 			if state.Status != "waiting_payment" {
 				t.Fatal(state)
 			}
@@ -932,7 +927,7 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 			t.Fatal("expected delivery to stop after transfer", claimed, err)
 		}
 		setOwner(owner)
-		call("GET", getRun, nil, &state, 200)
+		call("GET", getRun, nil, &state, 200, "Cookie", cookie)
 		if state.Status != "waiting_payment" {
 			t.Fatal("delivery after transfer", state)
 		}
@@ -1016,7 +1011,7 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 	exec("UPDATE sales.payments SET delivered=false,next_check=now() WHERE id=$1", id)
 	work()
 	call("POST", webhook, notification, nil, 200)
-	call("GET", getRun, nil, &state, 200)
+	call("GET", getRun, nil, &state, 200, "Cookie", cookie)
 	if state.Status != "completed" {
 		t.Fatal(state)
 	}
