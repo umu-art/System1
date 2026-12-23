@@ -34,7 +34,7 @@ async def lifespan(app):
         yield
 
 
-router = APIRouter(lifespan=lifespan)
+router = APIRouter(prefix="/api/scenario-builder", lifespan=lifespan)
 TRACE_TOOLS = {
     "ask_owner", "save_specification", "validate_specification", "build_workflow_blocks", "save_workflow_blocks", "validate_workflow_blocks",
 }
@@ -212,17 +212,17 @@ def mermaid_asset():
     return FileResponse(asset, media_type="application/javascript")
 
 
-@router.post("/beta/sessions")
+@router.post("/sessions")
 def create_session(request: Request, response: Response, context: ServiceContext | None = None):
     return request.app.state.sessions.create(context, request, response).snapshot()
 
 
-@router.get("/beta/sessions/{session_id}")
+@router.get("/sessions/{session_id}")
 def get_session(session_id: UUID, request: Request):
     return request.app.state.sessions.get(session_id, request).snapshot()
 
 
-@router.post("/beta/sessions/{session_id}/workflows/{workflow_index}/configuration")
+@router.post("/sessions/{session_id}/workflows/{workflow_index}/configuration")
 async def save_configuration(session_id: UUID, workflow_index: int, request: Request):
     try:
         data = IntegrationSettings.model_validate(await request.json())
@@ -272,7 +272,7 @@ def configure_workflow(session_id, workflow_index, data, request):
         return session.snapshot()
 
 
-@router.post("/beta/sessions/{session_id}/publish")
+@router.post("/sessions/{session_id}/publish")
 def publish_workflows(session_id: UUID, data: PublishRequest, request: Request):
     with request.app.state.sessions.operation(session_id, request, "publish") as session:
         context = session.context
@@ -328,7 +328,7 @@ def publish_workflows(session_id: UUID, data: PublishRequest, request: Request):
         return {"results": results}
 
 
-@router.post("/beta/sessions/{session_id}/voice")
+@router.post("/sessions/{session_id}/voice")
 async def transcribe_voice(session_id: UUID, request: Request):
     await run_in_threadpool(request.app.state.sessions.authorize, session_id, request)
     content_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
@@ -357,7 +357,7 @@ async def transcribe_voice(session_id: UUID, request: Request):
     return {"text": transcript}
 
 
-@router.post("/beta/sessions/{session_id}/messages")
+@router.post("/sessions/{session_id}/messages")
 async def send_message(session_id: UUID, message: Message, request: Request):
     return await to_thread.run_sync(
         process_message, session_id, message.text, request, limiter=request.app.state.copilot_workers,

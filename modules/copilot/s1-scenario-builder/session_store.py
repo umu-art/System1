@@ -52,6 +52,19 @@ def guest_hash(token):
     return hashlib.sha256(token.encode()).hexdigest() if token else None
 
 
+def check_owner(db, owner, service_id):
+    if service_id and not owner:
+        raise HTTPException(401, "Войдите как владелец сервиса.")
+    if owner and not db.execute("""
+        select 1 from owners.owners where id = %s and not removed
+    """, (owner,)).fetchone():
+        raise HTTPException(401, "Войдите в аккаунт заново.")
+    if service_id and not db.execute("""
+        select 1 from owners.services where id = %s and owner_id = %s and not removed
+    """, (service_id, owner)).fetchone():
+        raise HTTPException(404, "Сервис не найден.")
+
+
 def authorized_session(db, request, session_id):
     owner = authenticated_owner(request)
     row = db.execute("""
@@ -201,6 +214,10 @@ def save_events(db, operation_id, history, usage):
         """, (operation_id, kind, Jsonb(item)))
 
 
+def touch_session(db, session_id):
+    db.execute("update scenario_builder.sessions set updated = clock_timestamp() where id = %s", (session_id,))
+
+
 def finish(db, operation_id, error=None):
     row = db.execute("""
         update scenario_builder.operations set completed_at = clock_timestamp(), locked_until = null, error_code = %s
@@ -209,7 +226,7 @@ def finish(db, operation_id, error=None):
     """, (error, operation_id)).fetchone()
     if not row:
         raise HTTPException(409, "Время обработки истекло. Откройте диалог ещё раз.")
-    db.execute("update scenario_builder.sessions set updated = clock_timestamp() where id = %s", (row["session_id"],))
+    touch_session(db, row["session_id"])
 
 
 def begin(db, session_id, kind, request, text):
@@ -264,25 +281,62 @@ class SessionStore:
         guest = None
         if context and not owner:
             raise HTTPException(401, "Войдите как владелец сервиса.")
+        if context and context.userId != owner:
+            raise HTTPException(404, "Сервис не найден.")
         if not owner:
             guest = request.cookies.get(GUEST_COOKIE) or secrets.token_urlsafe(32)
             response.set_cookie(GUEST_COOKIE, guest, httponly=True, samesite="lax",
                                 secure=request.url.scheme == "https" or os.getenv("S1_ENV", "local") != "local")
         with self.transaction() as db:
-            if owner and not db.execute("""
-                select 1 from owners.owners where id = %s and not removed
-            """, (owner,)).fetchone():
-                raise HTTPException(401, "Войдите в аккаунт заново.")
-            if context and (context.userId != owner or not db.execute("""
-                select 1 from owners.services where id = %s and owner_id = %s and not removed
-            """, (context.serviceId, owner)).fetchone()):
-                raise HTTPException(404, "Сервис не найден.")
+            check_owner(db, owner, context.serviceId if context else None)
             session = self.factory(context)
             db.execute("""
                 insert into scenario_builder.sessions(id, service_id, owner_id, guest_token_hash)
                 values (%s, %s, %s, %s)
             """, (session.id, context.serviceId if context else None, None if context else owner, guest_hash(guest)))
         return session
+
+    def list_sessions(self, request, service_id, page, size):
+        owner = authenticated_owner(request)
+        history = """
+            from scenario_builder.sessions s
+            where s.service_id = %s
+              and exists (
+                  select 1 from scenario_builder.operations o
+                  join scenario_builder.messages m on m.operation_id = o.id
+                  where o.session_id = s.id and m.role = 'user'
+              )
+        """
+        with self.transaction() as db:
+            db.execute("set transaction isolation level repeatable read, read only")
+            check_owner(db, owner, service_id)
+            total = db.execute("select count(*) as total " + history, (service_id,)).fetchone()["total"]
+            if page * size >= total:
+                return {"items": [], "page": page, "size": size, "total": total}
+            items = db.execute(f"""
+                with page as (
+                    select s.id, s.created, coalesce(s.updated, s.created) as updated
+                    {history}
+                    order by updated desc, s.id desc
+                    limit %s offset %s
+                )
+                select p.id, p.created, p.updated, left(coalesce((
+                    select nullif(btrim(snap.specification -> 'prd' ->> 'title'), '')
+                    from scenario_builder.operations o
+                    join scenario_builder.snapshots snap on snap.operation_id = o.id
+                    where o.session_id = p.id and o.completed_at is not null and o.error_code is null
+                    order by o.created desc, o.id desc limit 1
+                ), (
+                    select m.text from scenario_builder.operations o
+                    join scenario_builder.messages m on m.operation_id = o.id
+                    where o.session_id = p.id and m.role = 'user'
+                    order by o.created, o.id, m.created, m.id limit 1
+                )), 120) as title
+                from page p order by p.updated desc, p.id desc
+            """, (service_id, size, page * size)).fetchall()
+        for item in items:
+            item["title"] = " ".join(item["title"].split()) or "Новый диалог"
+        return {"items": items, "page": page, "size": size, "total": total}
 
     def authorize(self, session_id, request):
         with self.transaction() as db:
@@ -314,6 +368,8 @@ class SessionStore:
                     db.execute("""
                         insert into scenario_builder.messages (operation_id, role, text) values (%s, 'user', %s)
                     """, (op, text))
+                    if row["service_id"] is not None:
+                        touch_session(db, session_id)
         if op is None:
             session = self.get(session_id, request)
             session.replayed = True

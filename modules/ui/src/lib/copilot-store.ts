@@ -1,58 +1,84 @@
-import { useSyncExternalStore } from 'react'
-import { copilotApi, type CopilotSessionSnapshot } from '@/lib/api'
+import { useEffect, useState } from 'react'
+import { copilotApi, copilotHistoryApi, type CopilotSessionSnapshot } from '@/lib/api'
 
 const COPILOT_SESSION_KEY = 's1-ui-copilot-session'
+const MAX_REPLY_CHECKS = 100
 
-type Listener = () => void
-
-let currentSession: CopilotSessionSnapshot | null = null
-let restoreStarted = false
-const listeners = new Set<Listener>()
-
-function emit() {
-  listeners.forEach((l) => l())
+export async function openCopilotSession(id: string, serviceId?: string, signal?: AbortSignal) {
+  const snap = await copilotApi.getSession(id, { silentNotFound: true, signal })
+  return snap?.context?.serviceId === serviceId ? snap : null
 }
 
-function subscribe(listener: Listener) {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
-}
-
-export function setCopilotSession(snap: CopilotSessionSnapshot | null) {
-  currentSession = snap
-  if (typeof window !== 'undefined') {
-    if (snap?.id) {
-      window.sessionStorage.setItem(COPILOT_SESSION_KEY, snap.id)
-    } else {
-      window.sessionStorage.removeItem(COPILOT_SESSION_KEY)
-    }
+async function restoreSession(key: string, serviceId: string | undefined, signal: AbortSignal) {
+  const savedId = sessionStorage.getItem(key)
+  if (savedId) {
+    const saved = await openCopilotSession(savedId, serviceId, signal)
+    if (saved) return saved
+    if (!signal.aborted) sessionStorage.removeItem(key)
   }
-  emit()
+  if (!serviceId || signal.aborted) return null
+  const page = await copilotHistoryApi.listCopilotSessions({ serviceId, page: 0, size: 1 }, { signal })
+  const latest = page.items[0]
+  return latest ? openCopilotSession(latest.id, serviceId, signal) : null
 }
 
-export function restoreCopilotSessionOnce() {
-  if (restoreStarted || currentSession || typeof window === 'undefined') return
-  restoreStarted = true
+export function useCopilotSession(serviceId?: string) {
+  const key = serviceId ? `${COPILOT_SESSION_KEY}:${serviceId}` : COPILOT_SESSION_KEY
+  const [session, setCurrent] = useState<CopilotSessionSnapshot | null>(null)
+  const [restoring, setRestoring] = useState(true)
+  const [restoreFailed, setRestoreFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const pendingId = session?.dialog.at(-1)?.error_code === 'pending' ? session.id : undefined
 
-  const savedId = window.sessionStorage.getItem(COPILOT_SESSION_KEY)
-  if (!savedId) return
+  function setSession(snap: CopilotSessionSnapshot) {
+    setRestoreFailed(false)
+    setCurrent(snap)
+  }
 
-  void copilotApi
-    .getSession(savedId, { silentNotFound: true })
-    .then((snap) => {
-      if (snap) {
-        currentSession = snap
-        emit()
-      } else {
-        window.sessionStorage.removeItem(COPILOT_SESSION_KEY)
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    setRestoring(true)
+    setRestoreFailed(false)
+    restoreSession(key, serviceId, signal)
+      .then((snap) => {
+        if (!signal.aborted) setCurrent(snap)
+      })
+      .catch(() => {
+        if (!signal.aborted) setRestoreFailed(true)
+      })
+      .finally(() => {
+        if (!signal.aborted) setRestoring(false)
+      })
+    return () => controller.abort()
+  }, [key, serviceId, attempt])
+
+  useEffect(() => {
+    if (session?.id) sessionStorage.setItem(key, session.id)
+  }, [key, session?.id])
+
+  useEffect(() => {
+    if (!pendingId || restoring || restoreFailed) return
+    const controller = new AbortController()
+    const { signal } = controller
+    let remaining = MAX_REPLY_CHECKS
+    let timer = setTimeout(checkReply, 3000)
+    async function checkReply() {
+      try {
+        const next = await openCopilotSession(pendingId!, serviceId, signal)
+        if (signal.aborted) return
+        if (next?.dialog.at(-1)?.error_code !== 'pending') setCurrent(next)
+        else if (--remaining > 0) timer = setTimeout(checkReply, 3000)
+        else setRestoreFailed(true)
+      } catch {
+        if (!signal.aborted) setRestoreFailed(true)
       }
-    })
-    .catch(() => {
-      // Оставляем возможность создать новую сессию вручную
-    })
-}
+    }
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [pendingId, serviceId, restoring, restoreFailed])
 
-export function useCopilotSession() {
-  const session = useSyncExternalStore(subscribe, () => currentSession)
-  return { session, setSession: setCopilotSession }
+  return { session, setSession, restoring, pending: Boolean(pendingId), restoreFailed, retryRestore: () => setAttempt((n) => n + 1) }
 }

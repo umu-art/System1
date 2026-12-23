@@ -46,10 +46,9 @@ export default defineConfig({
   server: {
     proxy: {
       ...(localCopilotTarget && {
-        '/api/scenario-builder/beta': {
+        '/api/scenario-builder/': {
           target: localCopilotTarget,
           changeOrigin: true,
-          rewrite: (path: string) => path.replace(/^\/api\/scenario-builder/, ''),
         },
       }),
       '/api': {

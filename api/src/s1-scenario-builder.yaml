@@ -19,3 +19,99 @@ paths:
             application/json:
               schema:
                 $ref: './common.yaml#/components/schemas/ServiceInfoDto'
+
+  /api/scenario-builder/sessions:
+    get:
+      tags:
+        - scenarioBuilder
+      operationId: listCopilotSessions
+      summary: Получить историю диалогов с Копилотом
+      description: >-
+        Возвращает диалоги с сообщениями владельца выбранного сервиса, недавно обновлённые первыми.
+        Отправка сообщения поднимает диалог наверх, открытие диалога порядок не меняет.
+        История доступна только владельцу сервиса.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/ServiceIdQuery'
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            description: Номер страницы, начиная с 0.
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          required: false
+          schema:
+            type: integer
+            description: Количество записей на странице.
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Страница истории без содержимого графов и переписки
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CopilotSessionPageDto'
+        '401':
+          description: Нужен вход владельца или истёк срок действия его сессии
+        '404':
+          description: Сервис не найден или недоступен владельцу
+        '422':
+          description: Неверный формат параметров запроса
+        '503':
+          description: Хранилище диалогов или проверка входа недоступны
+
+components:
+  schemas:
+    CopilotSessionPageDto:
+      type: object
+      description: Страница истории диалогов с Копилотом.
+      required:
+        - items
+        - page
+        - size
+        - total
+      properties:
+        items:
+          type: array
+          description: Диалоги, начиная с последнего активного.
+          items:
+            $ref: '#/components/schemas/CopilotSessionSummaryDto'
+        page:
+          type: integer
+          description: Номер страницы, начиная с 0.
+        size:
+          type: integer
+          description: Размер страницы.
+        total:
+          type: integer
+          description: Сколько всего диалогов подходит под условия.
+
+    CopilotSessionSummaryDto:
+      type: object
+      description: Краткие сведения для выбора диалога.
+      required:
+        - id
+        - title
+        - created
+        - updated
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Идентификатор диалога.
+        title:
+          type: string
+          description: Название проекта или начало первого сообщения владельца.
+        created:
+          type: string
+          format: date-time
+          description: Время создания диалога.
+        updated:
+          type: string
+          format: date-time
+          description: Время последней активности или создания диалога, если изменений ещё не было.

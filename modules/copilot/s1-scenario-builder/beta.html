@@ -127,7 +127,7 @@
   let activeView = "map";
   let savedIntegration;
   const settingLabels = {shopId: "ID магазина ЮKassa", returnUrl: "Адрес возврата после оплаты", secretKey: "Секретный ключ ЮKassa", model: "Идентификатор модели"};
-  const base = `${window.location.pathname.replace(/\/$/, "")}/beta/sessions`;
+  const base = "/api/scenario-builder/sessions";
 
   async function request(url, body) {
     const options = body === undefined ? {} : {
