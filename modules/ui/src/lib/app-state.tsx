@@ -10,7 +10,6 @@ import {
 } from 'react'
 import type { ServiceDto } from 's1-ui-api'
 import { usesLocalCopilotProxy, ownersApi, servicesApi } from '@/lib/api'
-import { restoreCopilotSessionOnce } from '@/lib/copilot-store'
 import { queryKeys } from '@/lib/query-keys'
 
 export type NavTab =
@@ -129,10 +128,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         window.localStorage.removeItem(SERVICE_STORAGE_KEY)
       }
     }
-  }, [])
-
-  useEffect(() => {
-    restoreCopilotSessionOnce()
   }, [])
 
   useEffect(() => {

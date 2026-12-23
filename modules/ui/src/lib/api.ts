@@ -9,6 +9,7 @@ import {
   OwnerApi,
   ServiceApi,
   SalesApi,
+  ScenarioBuilderApi,
   WorkflowApi,
   WorkflowRunDtoFromJSON,
   type WorkflowRunDto,
@@ -172,6 +173,10 @@ export const clientsApi = new ClientApi(config)
 export const dialogsApi = new DialogApi(config)
 export const messagesApi = new MessageApi(config)
 export const workflowsApi = new WorkflowApi(config)
+export const copilotHistoryApi = new ScenarioBuilderApi(new Configuration({
+  basePath: '',
+  fetchApi: (input, init) => loggedFetch(input, init, { silent: true, omitResponseBody: true }),
+}))
 export const workflowBlocksApi = new BlockApi(config)
 export const workflowRunsApi = workflowsApi
 
@@ -194,6 +199,7 @@ export async function getMessageRunSilent(
 export interface CopilotMessage {
   role: 'user' | 'assistant'
   content: string
+  error_code?: string
 }
 
 export interface CopilotTraceEvent {
@@ -267,9 +273,11 @@ async function copilotResponse<T>(response: Response): Promise<T> {
   throw new Error(detail?.message ?? 'HTTP ' + response.status)
 }
 
+const copilotSessions = '/api/scenario-builder/sessions'
+
 export const copilotApi = {
   async transcribe(sessionId: string, audio: Blob): Promise<{ text: string }> {
-    const response = await loggedFetch('/api/scenario-builder/beta/sessions/' + sessionId + '/voice', {
+    const response = await loggedFetch(`${copilotSessions}/${encodeURIComponent(sessionId)}/voice`, {
       method: 'POST',
       body: audio,
     })
@@ -280,7 +288,7 @@ export const copilotApi = {
     sessionId: string, workflowIndex: number, buildId: string, blockId: string, values: Record<string, string>,
   ): Promise<CopilotSessionSnapshot> {
     const response = await loggedFetch(
-      '/api/scenario-builder/beta/sessions/' + sessionId + '/workflows/' + workflowIndex + '/configuration',
+      `${copilotSessions}/${encodeURIComponent(sessionId)}/workflows/${workflowIndex}/configuration`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -292,7 +300,7 @@ export const copilotApi = {
   },
 
   async createSession(context?: CopilotServiceContext): Promise<CopilotSessionSnapshot> {
-    const response = await loggedFetch('/api/scenario-builder/beta/sessions', {
+    const response = await loggedFetch(copilotSessions, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(context ?? null),
@@ -301,7 +309,7 @@ export const copilotApi = {
   },
 
   async publishWorkflows(sessionId: string, revision: number): Promise<{ results: CopilotPublicationResult[] }> {
-    const response = await loggedFetch('/api/scenario-builder/beta/sessions/' + sessionId + '/publish', {
+    const response = await loggedFetch(`${copilotSessions}/${encodeURIComponent(sessionId)}/publish`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ revision }),
@@ -311,12 +319,12 @@ export const copilotApi = {
 
   async getSession(
     sessionId: string,
-    opts?: { silentNotFound?: boolean },
+    opts?: { silentNotFound?: boolean; signal?: AbortSignal },
   ): Promise<CopilotSessionSnapshot | null> {
     const res = await loggedFetch(
-      `/api/scenario-builder/beta/sessions/${sessionId}`,
-      { headers: { Accept: 'application/json' } },
-      opts?.silentNotFound ? { silentStatuses: [404] } : undefined,
+      `${copilotSessions}/${encodeURIComponent(sessionId)}`,
+      { headers: { Accept: 'application/json' }, signal: opts?.signal },
+      opts?.silentNotFound ? { silentStatuses: [404], silent: Boolean(opts.signal) } : undefined,
     )
     if (res.status === 404 && opts?.silentNotFound) return null
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
@@ -324,7 +332,7 @@ export const copilotApi = {
   },
 
   async sendMessage(sessionId: string, text: string): Promise<CopilotSessionSnapshot> {
-    const res = await loggedFetch(`/api/scenario-builder/beta/sessions/${sessionId}/messages`, {
+    const res = await loggedFetch(`${copilotSessions}/${encodeURIComponent(sessionId)}/messages`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ text }),

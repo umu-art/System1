@@ -3,10 +3,12 @@ import time
 from http.cookiejar import CookieJar
 from threading import local
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
 from urllib.request import HTTPCookieProcessor, Request, build_opener
 
 
-DEFAULT_BASE_URL = "https://stage.system1.pro/api/scenario-builder"
+API_PREFIX = "/api/scenario-builder"
+DEFAULT_BASE_URL = "https://stage.system1.pro" + API_PREFIX
 
 
 class StageError(RuntimeError):
@@ -18,6 +20,8 @@ class StageError(RuntimeError):
 class CopilotClient:
     def __init__(self, base_url=DEFAULT_BASE_URL, timeout=600):
         self.base_url = base_url.rstrip("/")
+        if not urlsplit(self.base_url).path:
+            self.base_url += API_PREFIX
         self.timeout = timeout
         self._thread = local()
 
@@ -40,22 +44,17 @@ class CopilotClient:
         return result
 
     def info(self):
-        try:
-            return self.request("GET", "/info", timeout=30)
-        except StageError as error:
-            if error.status != 404 or self.base_url.endswith("/api/scenario-builder"):
-                raise
-            return self.request("GET", "/api/scenario-builder/info", timeout=30)
+        return self.request("GET", "/info", timeout=30)
 
     def create_session(self):
-        return self.request("POST", "/beta/sessions", timeout=30)
+        return self.request("POST", "/sessions", timeout=30)
 
     def snapshot(self, session_id):
-        return self.request("GET", f"/beta/sessions/{session_id}", timeout=100)
+        return self.request("GET", f"/sessions/{session_id}", timeout=100)
 
     def submit(self, state, text):
         session_id = state["id"]
-        path = f"/beta/sessions/{session_id}/messages"
+        path = f"/sessions/{session_id}/messages"
         previous_count = len(state.get("dialog", []))
         try:
             return self.request("POST", path, {"text": text})

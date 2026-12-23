@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, Bot, Loader2, Mic, Plus, Send, Sparkles, Square } from 'lucide-react'
+import { ArrowRight, Bot, History, Loader2, Mic, Plus, Send, Sparkles, Square } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button, CopyChip, SegmentedTabs, Textarea } from '@/components/ui'
 import { copilotApi } from '@/lib/api'
@@ -9,6 +9,7 @@ import { useCopilotSession } from '@/lib/copilot-store'
 import { cn, shortUuid } from '@/lib/utils'
 import { toast } from 'sonner'
 import { CopilotInspector, type InspectorTab } from './CopilotInspector'
+import { CopilotHistory } from './CopilotHistory'
 import { parseSpecification, parseValidation, STARTER_PROMPTS } from './copilot-spec'
 import { CopilotIntegrationForms, type SaveCopilotConfiguration } from './CopilotIntegrationForms'
 import { useVoiceInput } from './useVoiceInput'
@@ -16,8 +17,17 @@ import { useVoiceInput } from './useVoiceInput'
 type MobilePane = 'chat' | 'inspector'
 
 export function CopilotPage() {
-  const { session, setSession } = useCopilotSession()
+  const { activeService, services, servicesLoading } = useAppState()
+  if (servicesLoading || (!activeService && services.length > 0)) {
+    return <p role="status" className="p-5 text-sm text-muted">Загружаю сервис…</p>
+  }
+  return <CopilotChat key={activeService?.id ?? 'standalone'} />
+}
+
+function CopilotChat() {
   const { activeService, services } = useAppState()
+  const { session, setSession, restoring, pending, restoreFailed, retryRestore } = useCopilotSession(activeService?.id)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const queryClient = useQueryClient()
   const createSession = () => copilotApi.createSession(
     activeService ? { serviceId: activeService.id, userId: activeService.ownerId } : undefined,
@@ -105,13 +115,14 @@ export function CopilotPage() {
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' })
-  }, [session?.dialog.length, pendingUserMessage, sendMessageMutation.isPending])
+  }, [session?.id, session?.dialog.length, pendingUserMessage, sendMessageMutation.isPending])
 
-  const chatBusy = createSessionMutation.isPending || sendMessageMutation.isPending
+  const chatBusy = restoring || createSessionMutation.isPending || sendMessageMutation.isPending
     || configurationBusy || publishMutation.isPending
   const linkedService = services.find((service) => service.id === session?.context?.serviceId)
   const hasReadyGraph = session?.workflow_builds?.some((build) => build?.status === 'ready')
-  const composerBusy = chatBusy || voice.phase !== 'idle'
+  const switchingDisabled = chatBusy || voice.phase !== 'idle'
+  const composerBusy = switchingDisabled || pending || (restoreFailed && !session)
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
@@ -143,25 +154,47 @@ export function CopilotPage() {
           mobilePane !== 'chat' && 'hidden lg:flex',
         )}
       >
-        <div className="flex items-center justify-between gap-3 border-b border-border bg-sidebar/50 px-5 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-sidebar/50 px-4 py-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <Bot className="h-4 w-4 shrink-0 text-domain-copilot" />
             <span className="truncate text-xs font-medium text-foreground">
-              {session ? `Редакция #${session.revision}` : 'Новый диалог с Копилотом'}
+              {session ? `Редакция #${session.revision}` : 'Копилот'}
             </span>
             {session && <CopyChip value={session.id} />}
           </div>
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={composerBusy}
-            onClick={() => createSessionMutation.mutate()}
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Новая сессия
-          </Button>
+          <div className="ml-auto flex items-center gap-2">
+            {activeService && (
+              <Button size="sm" variant="ghost" disabled={switchingDisabled} onClick={() => setHistoryOpen(true)}>
+                <History className="h-3.5 w-3.5" />
+                История
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={switchingDisabled}
+              onClick={() => createSessionMutation.mutate()}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Новая сессия
+            </Button>
+          </div>
         </div>
 
+        {historyOpen && activeService && (
+          <CopilotHistory
+            service={activeService}
+            currentId={session?.id}
+            onClose={() => setHistoryOpen(false)}
+            onSelect={(snap) => {
+              setSession(snap)
+              setHistoryOpen(false)
+              publishMutation.reset()
+              setInput('')
+              setInspectorTab(snap.workflow_blocks?.some((blocks) => blocks?.length) ? 'map' : 'spec')
+            }}
+          />
+        )}
         {session?.context && (
           <div className="space-y-2 border-b border-border bg-sidebar/50 px-5 py-2">
             <div className="flex items-center justify-between gap-3">
@@ -196,7 +229,16 @@ export function CopilotPage() {
         )}
 
         <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
-          {(!session || session.dialog.length === 0) && !pendingUserMessage ? (
+          {restoring ? (
+            <p role="status" className="flex items-center gap-2 text-sm text-muted">
+              <Loader2 className="h-4 w-4 animate-spin" /> Восстанавливаю диалог…
+            </p>
+          ) : restoreFailed && !session ? (
+            <div role="alert" className="space-y-3 text-sm">
+              <p>Не удалось восстановить диалог.</p>
+              <Button variant="outline" size="sm" onClick={retryRestore}>Повторить</Button>
+            </div>
+          ) : (!session || session.dialog.length === 0) && !pendingUserMessage ? (
             <div className="mx-auto flex h-full max-w-xl flex-col items-center justify-center text-center">
               <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-domain-copilot/30 bg-domain-copilot/10 text-domain-copilot">
                 <Sparkles className="h-5 w-5" />
@@ -260,7 +302,9 @@ export function CopilotPage() {
                 </div>
               )}
 
-              {sendMessageMutation.isPending && (
+              {pending && restoreFailed ? (
+                <Button size="sm" variant="outline" onClick={retryRestore}>Повторить загрузку ответа</Button>
+              ) : (sendMessageMutation.isPending || pending) && (
                 <div className="flex flex-col items-start">
                   <div className="surface-card inline-flex items-center gap-2.5 rounded-xl px-4 py-2.5 text-xs text-secondary">
                     <Loader2 className="h-3.5 w-3.5 animate-spin text-domain-copilot" />
@@ -303,7 +347,7 @@ export function CopilotPage() {
                 <Button
                   type="button"
                   variant="secondary"
-                  disabled={!voice.enabled || chatBusy || voice.phase === 'connecting' || voice.phase === 'transcribing'}
+                  disabled={!voice.enabled || (composerBusy && voice.phase !== 'recording')}
                   aria-pressed={voice.phase === 'recording'}
                   onClick={() => void voice.toggle()}
                 >
@@ -324,6 +368,7 @@ export function CopilotPage() {
       </div>
 
       <CopilotInspector
+        key={session?.id}
         session={session}
         parsedSpec={parsedSpec}
         parsedValidation={parsedValidation}

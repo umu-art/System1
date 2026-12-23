@@ -17,6 +17,7 @@ from chat_api import Session, router
 from test_agent import Model, message, select_build, specification, tool
 
 
+SESSIONS = "/api/scenario-builder/sessions"
 INTEGRATION_TYPE = "test_integration"
 INTEGRATION_FIELDS = ("provider", "endpoint", "token")
 INTEGRATION_SCHEMA = {
@@ -69,11 +70,11 @@ class ConfigurationTest(unittest.TestCase):
     def test_publish_binds_service_and_retries_with_same_workflow_ids(self):
         client = self.client
         context = {"serviceId": str(uuid4()), "userId": str(uuid4())}
-        session_response = client.post("/beta/sessions", json=context)
+        session_response = client.post(SESSIONS, json=context)
         self.assertEqual(session_response.json()["context"], context)
         session_id = session_response.json()["id"]
         self.addCleanup(sessions.pop, UUID(session_id), None)
-        route = f"/beta/sessions/{session_id}/publish"
+        route = f"{SESSIONS}/{session_id}/publish"
         agent = sessions[UUID(session_id)].agent
         raw = specification()
         raw["workflows"].append({**raw["workflows"][0], "title": "Support", "trigger": "/support"})
@@ -125,7 +126,7 @@ class ConfigurationTest(unittest.TestCase):
     def test_publish_skips_previous_graph_after_requirement_change(self):
         client = self.client
         context = {"serviceId": str(uuid4()), "userId": str(uuid4())}
-        session_id = UUID(client.post("/beta/sessions", json=context).json()["id"])
+        session_id = UUID(client.post(SESSIONS, json=context).json()["id"])
         self.addCleanup(sessions.pop, session_id, None)
         agent = sessions[session_id].agent
         agent.save_specification(Specification.model_validate(specification()))
@@ -139,7 +140,7 @@ class ConfigurationTest(unittest.TestCase):
         changed["prd"]["requirements"][0]["text"] = "New requirement"
         agent.save_specification(Specification.model_validate(changed))
         agent.validation = Validation(specification_issues=[], blocking_questions=[])
-        path = f"/beta/sessions/{session_id}"
+        path = f"{SESSIONS}/{session_id}"
         snapshot = client.get(path).json()
         self.assertEqual(snapshot["workflow_blocks"], [blocks])
         self.assertTrue(snapshot["workflow_builds"][0]["needs_rebuild"])
@@ -186,8 +187,8 @@ class ConfigurationTest(unittest.TestCase):
         )
         client = self.client
         with patch("chat_api.respond", model):
-            session_id = client.post("/beta/sessions").json()["id"]
-            base = f"/beta/sessions/{session_id}"
+            session_id = client.post(SESSIONS).json()["id"]
+            base = f"{SESSIONS}/{session_id}"
             response = client.post(f"{base}/messages", json={"text": "Build a lookup."})
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(len(model.builds), 1)
@@ -228,7 +229,7 @@ class ConfigurationTest(unittest.TestCase):
     def test_http_credential_is_saved_once_for_creation_and_polling(self):
         client = self.client
         context = {"serviceId": str(uuid4()), "userId": str(uuid4())}
-        session_id = UUID(client.post("/beta/sessions", json=context).json()["id"])
+        session_id = UUID(client.post(SESSIONS, json=context).json()["id"])
         self.addCleanup(sessions.pop, session_id, None)
         session = sessions[session_id]
         session.agent.save_specification(Specification.model_validate(specification()))
@@ -255,7 +256,7 @@ class ConfigurationTest(unittest.TestCase):
             "id": build_id, "title": workflow.title, "blocks": blocks, "findings": [], "source_issues": [],
             "configuration": {"call", "status"}, "settings": {}, "workflow_issues": [],
         })
-        path = f"/beta/sessions/{session_id}/workflows/0/configuration"
+        path = f"{SESSIONS}/{session_id}/workflows/0/configuration"
         payload = {"build_id": build_id, "block_id": "call", "values": {"credential:speech_key": "private-fixture-key"}}
         self.assertEqual(session.snapshot()["workflow_builds"][0]["configuration_pending"], 2)
         self.assertEqual(client.post(path, json=payload).status_code, 401)

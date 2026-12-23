@@ -7,6 +7,7 @@ export const queryKeys = {
   owners: () => ['owners'] as const,
   services: (ownerId?: string) =>
     ownerId ? (['services', ownerId] as const) : (['services'] as const),
+  copilotHistory: (serviceId: string) => ['copilot-history', serviceId] as const,
   channels: (serviceId: string) => ['channels', serviceId] as const,
   channel: (id: string) => ['channel', id] as const,
   clients: (serviceId: string, filter: ClientQueryFilter = 'all') =>

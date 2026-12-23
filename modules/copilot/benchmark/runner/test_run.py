@@ -8,9 +8,30 @@ import unittest
 from unittest.mock import patch
 
 from case_archive import ARCHIVE_NAME, CaseArchive, case_filename
+from client import CopilotClient
 from dataset import CONTINUATIONS, load_cases
 from report import write_json
 import run
+
+
+class CopilotClientTest(unittest.TestCase):
+    def test_session_routes_with_host_or_service_url(self):
+        for base in ("http://127.0.0.1:8080/", "https://example.test/api/scenario-builder/"):
+            with self.subTest(base=base), patch("client.build_opener") as build:
+                send = build.return_value.open
+                send.return_value.__enter__.return_value.read.return_value = b"{}"
+                client = CopilotClient(base)
+                client.info()
+                client.create_session()
+                client.snapshot("abc")
+                client.submit({"id": "abc"}, "Hello")
+                requests = [call.args[0] for call in send.call_args_list]
+                self.assertEqual([(req.method, req.selector) for req in requests], [
+                    ("GET", "/api/scenario-builder/info"),
+                    ("POST", "/api/scenario-builder/sessions"),
+                    ("GET", "/api/scenario-builder/sessions/abc"),
+                    ("POST", "/api/scenario-builder/sessions/abc/messages"),
+                ])
 
 
 class BenchmarkTest(unittest.TestCase):

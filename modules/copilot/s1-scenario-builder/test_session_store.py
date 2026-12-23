@@ -16,10 +16,12 @@ from fastapi.testclient import TestClient
 
 from agent import TimewebOutput
 from chat_api import router
+from main import app as service_app
 from test_agent import Model, message, select_build, specification, tool
 
 
 TEST_URL = os.getenv("TEST_DATABASE_URL")
+SESSIONS = "/api/scenario-builder/sessions"
 
 
 def client():
@@ -29,9 +31,16 @@ def client():
 
 
 class StorageConfigurationTest(unittest.TestCase):
+    def test_old_session_paths_are_not_registered(self):
+        with patch.dict(os.environ, {"DATABASE_URL": ""}), TestClient(service_app) as api:
+            for path in ("/beta/sessions", "/api/scenario-builder/beta/sessions"):
+                with self.subTest(path=path):
+                    self.assertEqual(api.get(path).status_code, 404)
+                    self.assertEqual(api.post(path).status_code, 404)
+
     def test_missing_database_does_not_create_volatile_sessions(self):
-        with patch.dict(os.environ, {"DATABASE_URL": ""}), client() as api:
-            self.assertEqual(api.post("/beta/sessions").status_code, 503)
+        with patch.dict(os.environ, {"DATABASE_URL": ""}), TestClient(service_app) as api:
+            self.assertEqual(api.post(SESSIONS).status_code, 503)
 
 
 @unittest.skipUnless(TEST_URL, "Set TEST_DATABASE_URL to a migrated disposable PostgreSQL database")
@@ -47,10 +56,10 @@ class SessionStoreTest(unittest.TestCase):
         self.client = self.enterContext(client())
 
     def create(self, context=None):
-        response = self.client.post("/beta/sessions", json=context)
+        response = self.client.post(SESSIONS, json=context)
         self.assertEqual(response.status_code, 200, response.text)
         self.sid = response.json()["id"]
-        self.path = "/beta/sessions/" + self.sid
+        self.path = f"{SESSIONS}/{self.sid}"
         self.addCleanup(self.db.execute, "delete from scenario_builder.sessions where id=%s", (self.sid,))
 
     def send(self, text, key=None):
@@ -243,14 +252,86 @@ class SessionStoreTest(unittest.TestCase):
     def test_service_owner_verified_on_create_and_reopen(self):
         context = self.login()
         with client() as guest:
-            self.assertEqual(guest.post("/beta/sessions", json=context).status_code, 401)
-        self.assertEqual(self.client.post("/beta/sessions", json={**context, "userId": str(uuid4())}).status_code, 404)
+            self.assertEqual(guest.post(SESSIONS, json=context).status_code, 401)
+        self.assertEqual(self.client.post(SESSIONS, json={**context, "userId": str(uuid4())}).status_code, 404)
         self.create(context)
         self.assertEqual(self.reconnect().json()["context"], context)
         with client() as guest:
             self.assertEqual(guest.get(self.path).status_code, 404)
         self.db.execute("update owners.services set removed=true where id=%s", (context["serviceId"],))
         self.assertEqual(self.reconnect().status_code, 404)
+
+    def test_history_is_scoped_to_the_owner_and_selected_service(self):
+        context = self.login()
+        params = {"serviceId": context["serviceId"]}
+        self.create(context)
+        first_id = self.sid
+        with patch("chat_api.respond", Model(tool("save_specification", **specification()), message("Готово"))):
+            self.assertEqual(self.send("Идея").status_code, 200)
+        self.create()
+        with patch("chat_api.respond", return_value=message("Ответ")):
+            self.send("Личный диалог")
+        with TestClient(service_app) as api:
+            self.assertEqual(api.get(SESSIONS, params=params).status_code, 401)
+            api.cookies.update(self.client.cookies)
+            self.assertEqual(api.get(SESSIONS).status_code, 422)
+            response = api.get(SESSIONS, params=params)
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            items = response.json()["items"]
+            self.assertEqual([s["id"] for s in items], [first_id])
+            self.assertEqual(items[0]["title"], specification()["prd"]["title"])
+            self.assertEqual(set(items[0]), {"id", "title", "created", "updated"})
+            other = self.db.execute("insert into owners.services(owner_id,name) values (%s,'Other') returning id",
+                                    (context["userId"],)).fetchone()[0]
+            self.assertEqual(api.get(SESSIONS, params={"serviceId": str(other)}).json(),
+                             {"items": [], "page": 0, "size": 20, "total": 0})
+            self.login()
+            api.cookies.update(self.client.cookies)
+            self.assertEqual(api.get(SESSIONS, params=params).status_code, 404)
+
+    def test_service_history_pagination_and_continuation(self):
+        context = self.login()
+        params = {"serviceId": context["serviceId"]}
+        ids = []
+        with patch("chat_api.respond", return_value=message("Ответ")):
+            for i in range(22):
+                self.create(context)
+                ids.append(self.sid)
+                self.assertEqual(self.send(f"Запрос\n   {i}").status_code, 200)
+        self.create(context)
+        self.db.execute("update scenario_builder.sessions set updated=now() where id=any(%s::uuid[])", (ids,))
+        with TestClient(service_app) as api:
+            api.cookies.update(self.client.cookies)
+            page = api.get(SESSIONS, params=params).json()
+            self.assertEqual((page["page"], page["size"], page["total"], len(page["items"])), (0, 20, 22, 20))
+            tail = api.get(SESSIONS, params={**params, "page": 1}).json()
+            self.assertEqual((tail["page"], tail["size"], tail["total"], len(tail["items"])), (1, 20, 22, 2))
+            items = page["items"] + tail["items"]
+            self.assertEqual([s["id"] for s in items], sorted(ids, reverse=True))
+            self.assertEqual(api.get(SESSIONS, params={**params, "page": 2, "size": 3}).json(),
+                             {"items": items[6:9], "page": 2, "size": 3, "total": 22})
+            self.assertEqual(api.get(SESSIONS, params={**params, "page": 2}).json(),
+                             {"items": [], "page": 2, "size": 20, "total": 22})
+            for invalid in ({"page": -1}, {"size": 0}, {"size": 101}):
+                with self.subTest(invalid=invalid):
+                    self.assertEqual(api.get(SESSIONS, params={**params, **invalid}).status_code, 422)
+            last_id = items[-1]["id"]
+            self.assertEqual(items[-1]["title"], f"Запрос {ids.index(last_id)}")
+            self.path = f"{SESSIONS}/{last_id}"
+            self.assertEqual(api.get(self.path).status_code, 200)
+            self.assertEqual(api.get(SESSIONS, params=params).json(), page)
+
+            def latest():
+                return api.get(SESSIONS, params={**params, "size": 1}).json()["items"][0]["id"]
+
+            def respond(*args, **kwargs):
+                self.assertEqual(latest(), last_id)
+                return message("Продолжаю")
+
+            with patch("chat_api.respond", respond):
+                self.assertEqual(len(self.send("Ещё").json()["dialog"]), 4)
+            self.assertEqual(latest(), last_id)
 
     def test_api_key_stays_in_credential_service(self):
         self.create(self.login())
