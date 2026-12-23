@@ -146,8 +146,14 @@
 
   function render() {
     const messages = el("messages");
-    messages.replaceChildren(...(state?.dialog ?? []).map(item =>
-      text("p", item.content, "bubble " + item.role)));
+    messages.replaceChildren(...(state?.dialog ?? []).map(item => {
+      const bubble = text("p", item.content, "bubble " + item.role);
+      if (item.error_code) {
+        const label = item.error_code === "pending" ? "Идёт обработка" : "Не обработано. Можно отправить ещё раз.";
+        bubble.append(document.createElement("br"), text("small", label));
+      }
+      return bubble;
+    }));
     if (!messages.childElementCount) messages.append(text("p", "Расскажи, кто пользуется сервисом и что должен получить.", "muted"));
     const settings = el("chat-settings");
     const settingsContent = el("chat-settings-content");

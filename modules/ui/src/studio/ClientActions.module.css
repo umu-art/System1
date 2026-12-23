@@ -1,0 +1,35 @@
+.trigger {
+  height: 32px;
+  width: 32px;
+  flex: none;
+  border-radius: 9px;
+  color: #57595e;
+}
+.trigger:hover,
+.trigger[data-state='open'],
+.menu [data-highlighted] {
+  color: #202124;
+  background: #f0f0f0;
+}
+.menu {
+  z-index: 70;
+  padding: 5px;
+  background: white;
+  width: min(232px, calc(100vw - 20px));
+  border: 1px solid #e5e5e5;
+  border-radius: 15px;
+  box-shadow:
+    0 4px 24px #1112,
+    0 1px 3px #1111;
+}
+.menu [role='menuitem'] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13.5px;
+  color: #282a2d;
+  padding: 9px 11px;
+  border-radius: 9px;
+  outline: none;
+  cursor: pointer;
+}

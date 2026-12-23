@@ -148,6 +148,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
+    if (!servicesQuery.data) return
     if (services.length === 0) {
       if (activeServiceId) setActiveServiceId('')
       return
@@ -155,7 +156,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     if (!activeServiceId || !services.some((s) => s.id === activeServiceId)) {
       setActiveServiceId(services[0].id)
     }
-  }, [services, activeServiceId, setActiveServiceId])
+  }, [services, servicesQuery.data, activeServiceId, setActiveServiceId])
 
   const activeService = useMemo(
     () => services.find((s) => s.id === activeServiceId),

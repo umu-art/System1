@@ -131,6 +131,11 @@ func TestResponseFileRules(t *testing.T) {
 		valid    bool
 	}{
 		{`{"type":"json","files":[{"source":"response.body.files.map(f, f.url)","kind":"photo"},{"source":"response.body.video","kind":"video","name":"video.mp4"}]}`, true},
+		{`{"type":"json","files":[{"source":"response.body.audioContent","encoding":"base64","mimeType":"audio/mpeg","kind":"audio","name":"speech.mp3"}]}`, true},
+		{`{"type":"json","files":[{"source":"response.body","encoding":"base64"}]}`, false},
+		{`{"type":"json","files":[{"source":"response.body","encoding":"base64","mimeType":"invalid"}]}`, false},
+		{`{"type":"json","files":[{"source":"response.body","encoding":"hex"}]}`, false},
+		{`{"type":"json","files":[{"source":"response.body","mimeType":"audio/mpeg"}]}`, false},
 		{`{"type":"text","files":[{"source":"response.body"}]}`, false},
 		{`{"type":"file","files":[{"source":"response.body"}]}`, false},
 		{`{"type":"json","files":[{"source":"response.body."}]}`, false},

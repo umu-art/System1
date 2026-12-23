@@ -1,25 +1,35 @@
-# ui
+# System1 UI
 
-Веб-консоль управления платформой System1 (`s1-ui`). Владелец — Павел. React 19, TypeScript, Vite 8, Tailwind CSS v4.
+`s1-ui` — веб-интерфейс System1 на React и TypeScript. Владелец модуля — Павел.
 
-Клиент API генерируется из контрактов `api/src` в пакет `s1-ui-api` (`api/build/ts-s1-ui-api`). В образ уходит собранная статика, её раздаёт nginx (`iac/images/s1-ui`).
+## Локальный запуск
 
-## Структура `src/`
+Нужны Node.js 22.12+ и [инструменты для генерации клиента API](../../api/README.md#сборка).
 
-- `components/ui/` — базовые примитивы (`Button`, `Card`, `Badge`, `SlideOverDrawer`, `Modal`, `ConfirmDialog`, `CopyChip`, `JsonViewer`, `SegmentedTabs`, `EmptyState`, `ErrorBoundary`).
-- `components/layout/` — оболочка `AppShell` (навигация по платформе и активному сервису, переключатель сервисов, тема).
-- `components/s1/` — прикладные компоненты (`System1Logo`, нижний `DebugLogDrawer`).
-- `features/` — лениво загружаемые разделы: `owners`, `services`, `channels`, `clients`, `dialogs`, `copilot`.
-- `lib/` — API-клиент и перехватчик логов (`api.ts`, `debug-log.ts`), фабрика ключей React Query (`query-keys.ts`), состояние оболочки (`app-state.tsx`), стор Копилота (`copilot-store.ts`), тема и утилиты (`theme.tsx`, `utils.ts`).
+**По умолчанию локальный UI работает с общим stage** (`https://stage.system1.pro`). Чтобы подключить другой API, задайте `VITE_API_TARGET` перед запуском Vite. Настройки прокси — в [vite.config.ts](vite.config.ts).
 
-## Запуск и проверка
+Начните в корне репозитория.
 
 ```bash
-python ../../api/build.py --langs ts
+python3 api/build.py --langs ts
+cd modules/ui
 npm ci
 npm run dev
-npm run typecheck
-npm run build
 ```
 
-Запросы на `/api` dev-сервер проксирует на `VITE_API_TARGET` (по умолчанию `https://stage.system1.pro`).
+Первая команда собирает локальную зависимость `s1-ui-api`. Повторите её после изменения [контрактов API](../../api/src/).
+
+## Интерфейсы
+
+Добавьте нужный путь к адресу из вывода Vite. Переключаться между версиями можно и в меню профиля.
+
+| Интерфейс | Путь | Точка входа |
+| --- | --- | --- |
+| Studio | `/app` | [src/studio/Studio.tsx](src/studio/Studio.tsx) |
+| Прежний | `/dashboard?ui=legacy` | [src/App.tsx](src/App.tsx) |
+
+Выбор версии и возврат после [входа](src/features/auth/) обрабатывает [src/Root.tsx](src/Root.tsx). Маршруты Studio определены в [src/studio/routes.ts](src/studio/routes.ts).
+
+## Проверка
+
+В каталоге `modules/ui` выполните `npm test` и `npm run build`. Для проверки типов без сборки используйте `npm run typecheck`.

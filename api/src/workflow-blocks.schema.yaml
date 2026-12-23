@@ -640,7 +640,7 @@ components:
           - type: http
             description: >-
               Выполняет один запрос к публичному HTTPS API. Для передачи файлов используйте body.type=file или multipart с идентификаторами из steps.ask.result.fileIds. При ответе 2xx сохраняет result.status
-              и result.body. При response.type=json и заданном response.files передаёт ссылки на выбранные вложения в s1-files для импорта и записывает их ID в result.fileIds. При response.type=file сохраняет файл в текущем диалоге (до 20 МиБ),
+              и result.body. При response.type=json и заданном response.files сохраняет вложения по HTTPS-ссылкам или из Base64 через s1-files и записывает их ID в result.fileIds. При response.type=file сохраняет файл в текущем диалоге (до 20 МиБ),
               в result.body записывает id, kind, mimeType, name и size. Пустой ответ JSON записывается как null. При ответах 4xx/5xx result.body может содержать JSON или текст ошибки до 64 КиБ. При ошибке result.error —
               строка с описанием, а result.status — отдельное поле с числовым HTTP-статусом
               или null, если ответ не получен. Выбирает переход on.success, on.error или on.timeout.
@@ -769,11 +769,15 @@ components:
                       "name": {"type": "string", "minLength": 1, "maxLength": 255, "description": "Имя файла с расширением."},
                       "files": {
                         "type": "array", "minItems": 1, "maxItems": 10,
-                        "description": "Скачать до 10 файлов по HTTPS после успешного JSON-ответа. Сохраняет порядок правил и ссылок в result.fileIds. Исходный result.body остаётся доступен.",
+                        "description": "Сохранить до 10 файлов из JSON-ответа (до 1 МиБ целиком). Порядок правил и элементов сохраняется в result.fileIds. Исходный result.body остаётся доступен.",
                         "items": {
                           "type": "object", "additionalProperties": false, "required": ["source"],
+                          "if": {"required": ["encoding"], "properties": {"encoding": {"const": "base64"}}},
+                          "then": {"required": ["mimeType"]}, "else": {"not": {"required": ["mimeType"]}},
                           "properties": {
-                            "source": {"type": "string", "minLength": 1, "description": "Выражение CEL, возвращающее URL или массив URL, например response.body.images или response.body.files.map(f, f.url)."},
+                            "source": {"type": "string", "minLength": 1, "description": "CEL, возвращает строку или список строк, например response.body.audioContent или response.body.files.map(f, f.url)."},
+                            "encoding": {"enum": ["url", "base64"], "default": "url", "description": "По умолчанию HTTPS-ссылка. Для аудио TTS в JSON укажите base64, kind audio и mimeType audio/mpeg для MP3. Стандартный Base64 без префикса data:."},
+                            "mimeType": {"type": "string", "maxLength": 255, "pattern": "^[a-zA-Z0-9!#$&^_.+-]+/[a-zA-Z0-9!#$&^_.+-]+$", "description": "MIME-тип декодированного файла, обязателен только для base64."},
                             "kind": {"enum": ["photo", "video", "audio", "document"], "default": "document", "description": "Вид файлов этого правила."},
                             "name": {"type": "string", "minLength": 1, "maxLength": 255, "description": "Имя для каждого файла этого правила."}
                           }
@@ -961,7 +965,7 @@ components:
             description: >-
               Ожидает результата внешнего задания. Выполняет GET после входа и повторяет его
               с заданным интервалом до выполнения условия CEL, ошибки задания или дедлайна.
-              Сохраняет результат последней проверки и число проверок в result.checks. При наличии request.response.files передаёт ссылки в s1-files только после выполнения success_when и записывает их ID в result.fileIds.
+              Сохраняет результат последней проверки и число проверок в result.checks. При наличии request.response.files сохраняет вложения по HTTPS-ссылкам или из Base64 через s1-files только после выполнения success_when и записывает их ID в result.fileIds.
             schema: |-
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1044,11 +1048,15 @@ components:
                           },
                           "files": {
                             "type": "array", "minItems": 1, "maxItems": 10,
-                            "description": "Скачать до 10 файлов по HTTPS после успешного JSON-ответа. Сохраняет порядок правил и ссылок в result.fileIds. Исходный result.body остаётся доступен.",
+                            "description": "Сохранить до 10 файлов из JSON-ответа (до 1 МиБ целиком). Порядок правил и элементов сохраняется в result.fileIds. Исходный result.body остаётся доступен.",
                             "items": {
                               "type": "object", "additionalProperties": false, "required": ["source"],
+                              "if": {"required": ["encoding"], "properties": {"encoding": {"const": "base64"}}},
+                              "then": {"required": ["mimeType"]}, "else": {"not": {"required": ["mimeType"]}},
                               "properties": {
-                                "source": {"type": "string", "minLength": 1, "description": "Выражение CEL, возвращающее URL или массив URL, например response.body.images или response.body.files.map(f, f.url)."},
+                                "source": {"type": "string", "minLength": 1, "description": "CEL, возвращает строку или список строк, например response.body.audioContent или response.body.files.map(f, f.url)."},
+                                "encoding": {"enum": ["url", "base64"], "default": "url", "description": "По умолчанию HTTPS-ссылка. Для аудио TTS в JSON укажите base64, kind audio и mimeType audio/mpeg для MP3. Стандартный Base64 без префикса data:."},
+                                "mimeType": {"type": "string", "maxLength": 255, "pattern": "^[a-zA-Z0-9!#$&^_.+-]+/[a-zA-Z0-9!#$&^_.+-]+$", "description": "MIME-тип декодированного файла, обязателен только для base64."},
                                 "kind": {"enum": ["photo", "video", "audio", "document"], "default": "document", "description": "Вид файлов этого правила."},
                                 "name": {"type": "string", "minLength": 1, "maxLength": 255, "description": "Имя для каждого файла этого правила."}
                               }

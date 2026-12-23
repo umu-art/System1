@@ -41,7 +41,7 @@ app.include_router(chat_router, prefix="" if env == "local" else "/api/scenario-
 
 @app.get("/healthz")
 @app.get("/readyz")
-def health() -> dict[str, str]:
+async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
