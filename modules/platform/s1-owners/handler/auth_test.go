@@ -46,7 +46,6 @@ const (
 	testCode        = "042917"
 )
 
-// fakeAuth подменяет базу для входа: отдаёт заданные строки и ошибки и запоминает аргументы.
 type fakeAuth struct {
 	sqlc.Querier
 	calls int
@@ -58,11 +57,10 @@ type fakeAuth struct {
 	deleted   int64
 	deleteArg *sqlc.DeleteLoginCodeParams
 	// byEmailErrs по очереди отдаёт GetOwnerByEmail, когда очередь пуста — строку owner.
-	byEmailErrs []error
-	byEmail     []string
-	createErr   error
-	created     *string
-	// createdWithNames — аргументы CreateOwnerWithNames при входе через провайдера.
+	byEmailErrs      []error
+	byEmail          []string
+	createErr        error
+	created          *string
 	createdWithNames *sqlc.CreateOwnerWithNamesParams
 	owner            sqlc.GetOwnerWithRoleRow
 	ownerErr         error
@@ -80,7 +78,6 @@ func (f *fakeAuth) SaveLoginCode(_ context.Context, arg sqlc.SaveLoginCodeParams
 	return f.saved, f.saveErr
 }
 
-// fakeSender подменяет отправку писем и запоминает, что отправлено.
 type fakeSender struct {
 	err   error
 	calls int
@@ -205,7 +202,6 @@ func hash(code string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// validCode настраивает фейк так, будто на email отправлен testCode.
 func validCode(q *fakeAuth) {
 	q.codeHash = hash(testCode)
 	q.deleted = 1
@@ -219,7 +215,6 @@ func tokenCookie(t *testing.T, rec *httptest.ResponseRecorder) *http.Cookie {
 	return cookies[0]
 }
 
-// doWithToken выполняет GET-запрос с cookie s1_token, пустой token — без cookie.
 func doWithToken(t *testing.T, e *echo.Echo, target, token string) *httptest.ResponseRecorder {
 	t.Helper()
 	return doWithTokenBody(t, e, http.MethodGet, target, token, nil)

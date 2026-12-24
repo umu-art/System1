@@ -11,7 +11,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// Tokens выпускает JWT владельцев, подписанные Ed25519.
 type Tokens struct {
 	key ed25519.PrivateKey
 	ttl time.Duration
@@ -37,7 +36,6 @@ func (t *Tokens) PublicKey() ed25519.PublicKey {
 	return t.key.Public().(ed25519.PublicKey)
 }
 
-// Issue выпускает токен владельца со сроком жизни ttl.
 func (t *Tokens) Issue(ownerID uuid.UUID, role string) (string, error) {
 	now := time.Now()
 	token := jwt.NewWithClaims(jwt.SigningMethodEdDSA, claims{

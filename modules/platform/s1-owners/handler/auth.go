@@ -107,7 +107,6 @@ func (h *Auth) FinishOAuth(c echo.Context) error {
 	return c.Redirect(http.StatusFound, dashboardPath)
 }
 
-// oauthErrorReason переводит ошибку входа через провайдера в причину, которую показывает страница входа.
 func oauthErrorReason(err error) string {
 	switch {
 	case errors.Is(err, service.ErrOAuthDenied):

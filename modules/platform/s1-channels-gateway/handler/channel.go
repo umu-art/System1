@@ -124,7 +124,6 @@ func (h *Channel) ListChannels(c echo.Context) error {
 	return c.JSON(http.StatusOK, dto)
 }
 
-// parseToken убирает пробелы по краям токена и проверяет его длину.
 func parseToken(value string) (string, error) {
 	token := strings.TrimSpace(value)
 	if token == "" {
@@ -136,7 +135,6 @@ func parseToken(value string) (string, error) {
 	return token, nil
 }
 
-// parseUUID читает обязательное поле тела запроса в формате UUID.
 func parseUUID(name, value string) (uuid.UUID, error) {
 	if value == "" {
 		return uuid.Nil, apperr.Invalid(name + " is required")

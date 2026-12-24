@@ -49,11 +49,9 @@ func (f *fakeAuth) CreateOwnerWithNames(_ context.Context, arg sqlc.CreateOwnerW
 	return sqlc.CreateOwnerWithNamesRow(row), nil
 }
 
-// fakeProvider подменяет провайдера OAuth: отдаёт токен и данные владельца и запоминает, что ему прислали.
 type fakeProvider struct {
-	srv *httptest.Server
-	mu  sync.Mutex
-	// userInfo отдаётся на запрос данных владельца с верным токеном.
+	srv        *httptest.Server
+	mu         sync.Mutex
 	userInfo   map[string]any
 	tokenForm  url.Values
 	infoMethod string
@@ -149,7 +147,6 @@ func hasCookie(rec *httptest.ResponseRecorder, name string) bool {
 	return false
 }
 
-// startOAuth начинает вход через provider и возвращает адрес страницы провайдера и cookie s1_oauth.
 func startOAuth(t *testing.T, e *echo.Echo, provider string) (*url.URL, *http.Cookie) {
 	t.Helper()
 	rec := doWithToken(t, e, oauthStartPath+provider, "")
@@ -159,7 +156,6 @@ func startOAuth(t *testing.T, e *echo.Echo, provider string) (*url.URL, *http.Co
 	return loc, cookieNamed(t, rec, "s1_oauth")
 }
 
-// finishOAuth возвращает браузер от провайдера с query и cookie s1_oauth, nil — без cookie.
 func finishOAuth(t *testing.T, e *echo.Echo, query url.Values, cookie *http.Cookie) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, oauthFinishPath+"?"+query.Encode(), nil)
@@ -171,7 +167,6 @@ func finishOAuth(t *testing.T, e *echo.Echo, query url.Values, cookie *http.Cook
 	return rec
 }
 
-// requireOAuthCookieCleared проверяет, что ответ удаляет cookie s1_oauth.
 func requireOAuthCookieCleared(t *testing.T, rec *httptest.ResponseRecorder) {
 	t.Helper()
 	c := cookieNamed(t, rec, "s1_oauth")
@@ -379,11 +374,10 @@ func TestFinishOAuthRejected(t *testing.T) {
 		provider string
 		userInfo map[string]any
 		// query собирает параметры возврата из state, который сервис передал провайдеру.
-		query     func(state string) url.Values
-		noCookie  bool
-		badCookie bool
-		reason    string
-		// providerCalled — дошло ли дело до вызовов провайдера.
+		query          func(state string) url.Values
+		noCookie       bool
+		badCookie      bool
+		reason         string
 		providerCalled bool
 	}{
 		{

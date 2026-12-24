@@ -174,7 +174,6 @@ func (s *Channel) remove(ctx context.Context, id uuid.UUID, platform string, enc
 	return nil
 }
 
-// Get возвращает неудалённый канал.
 func (s *Channel) Get(ctx context.Context, userID, id uuid.UUID) (gatewayapi.ChannelDto, error) {
 	row, err := s.q.GetChannel(ctx, sqlc.GetChannelParams{ID: id, UserID: userID})
 	if err != nil {
@@ -183,7 +182,6 @@ func (s *Channel) Get(ctx context.Context, userID, id uuid.UUID) (gatewayapi.Cha
 	return channelDto(row), nil
 }
 
-// List возвращает страницу неудалённых каналов сервиса, новые первыми, status == nil означает без фильтра.
 func (s *Channel) List(ctx context.Context, userID, serviceID uuid.UUID, status *gatewayapi.ChannelStatus, page, size int32) (gatewayapi.ChannelPageDto, error) {
 	if err := s.checkServiceOwned(ctx, userID, serviceID); err != nil {
 		return gatewayapi.ChannelPageDto{}, err
