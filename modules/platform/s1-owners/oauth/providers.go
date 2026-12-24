@@ -1,4 +1,4 @@
-package service
+package oauth
 
 import (
 	"bytes"
@@ -9,43 +9,34 @@ import (
 	"sort"
 )
 
-// UserInfoMethod — как запрашивать данные владельца у провайдера.
 type UserInfoMethod string
 
 const (
-	// UserInfoHeader — GET с токеном в заголовке Authorization: OAuth.
 	UserInfoHeader UserInfoMethod = "header"
-	// UserInfoForm — POST формой с client_id и access_token.
-	UserInfoForm UserInfoMethod = "form"
+	UserInfoForm   UserInfoMethod = "form"
 )
 
-// OAuthProvider описывает, как входить через одного провайдера OAuth с PKCE.
-type OAuthProvider struct {
+type Provider struct {
 	ClientID       string         `json:"clientId"`
 	AuthURL        string         `json:"authUrl"`
 	TokenURL       string         `json:"tokenUrl"`
 	UserInfoURL    string         `json:"userInfoUrl"`
 	UserInfoMethod UserInfoMethod `json:"userInfoMethod"`
-	// Scope передаётся провайдеру, только если он не пустой.
-	Scope string `json:"scope"`
-	// EmailPath, FirstNamePath и LastNamePath — пути к полям в ответе провайдера через точку.
-	EmailPath     string `json:"emailPath"`
-	FirstNamePath string `json:"firstNamePath"`
-	LastNamePath  string `json:"lastNamePath"`
-	// TokenWithDeviceID передаёт при обмене кода device_id и state из ответа провайдера.
-	TokenWithDeviceID bool `json:"tokenWithDeviceId"`
-	// TokenWithRedirectURI передаёт при обмене кода redirect_uri.
-	TokenWithRedirectURI bool `json:"tokenWithRedirectUri"`
+	Scope          string         `json:"scope"`
+	// Пути к полям в ответе провайдера через точку.
+	EmailPath            string `json:"emailPath"`
+	FirstNamePath        string `json:"firstNamePath"`
+	LastNamePath         string `json:"lastNamePath"`
+	TokenWithDeviceID    bool   `json:"tokenWithDeviceId"`
+	TokenWithRedirectURI bool   `json:"tokenWithRedirectUri"`
 }
 
-// OAuthProviders — провайдеры OAuth по имени, которое стоит в пути входа.
-type OAuthProviders map[string]OAuthProvider
+type Providers map[string]Provider
 
-// UnmarshalText разбирает провайдеров из JSON и проверяет, что у каждого заданы все нужные поля.
-func (p *OAuthProviders) UnmarshalText(text []byte) error {
+func (p *Providers) UnmarshalText(text []byte) error {
 	dec := json.NewDecoder(bytes.NewReader(text))
 	dec.DisallowUnknownFields()
-	var providers map[string]OAuthProvider
+	var providers map[string]Provider
 	if err := dec.Decode(&providers); err != nil {
 		return fmt.Errorf("parse oauth providers: %w", err)
 	}
@@ -66,7 +57,7 @@ func (p *OAuthProviders) UnmarshalText(text []byte) error {
 	return nil
 }
 
-func (p OAuthProvider) validate(name string) error {
+func (p Provider) validate(name string) error {
 	if name == "" {
 		return errors.New("oauth providers: empty provider name")
 	}

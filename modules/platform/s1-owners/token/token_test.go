@@ -1,4 +1,4 @@
-package service_test
+package token_test
 
 import (
 	"encoding/base64"
@@ -11,26 +11,26 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"system1/platform/internal/auth"
-	"system1/platform/s1-owners/service"
+	"system1/platform/s1-owners/token"
 )
 
 func encodedKey(size int) string {
 	return base64.StdEncoding.EncodeToString([]byte(strings.Repeat("k", size)))
 }
 
-func TestTokensIssue(t *testing.T) {
-	tokens, err := service.NewTokens(encodedKey(32), time.Hour)
+func TestIssue(t *testing.T) {
+	issuer, err := token.NewIssuer(encodedKey(32), time.Hour)
 	require.NoError(t, err)
 	id := uuid.New()
-	token, err := tokens.Issue(id, "classic")
+	signed, err := issuer.Issue(id, "classic")
 	require.NoError(t, err)
 
-	got, err := auth.Parse(tokens.PublicKey(), token)
+	got, err := auth.Parse(issuer.PublicKey(), signed)
 	require.NoError(t, err)
 	require.Equal(t, id, got)
 
 	claims := jwt.MapClaims{}
-	_, _, err = jwt.NewParser().ParseUnverified(token, claims)
+	_, _, err = jwt.NewParser().ParseUnverified(signed, claims)
 	require.NoError(t, err)
 	require.Equal(t, id.String(), claims["sub"])
 	require.Equal(t, "classic", claims["role"])
@@ -38,7 +38,7 @@ func TestTokensIssue(t *testing.T) {
 	require.Contains(t, claims, "exp")
 }
 
-func TestNewTokensInvalidKey(t *testing.T) {
+func TestNewIssuerInvalidKey(t *testing.T) {
 	tests := []struct {
 		name string
 		key  string
@@ -50,7 +50,7 @@ func TestNewTokensInvalidKey(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := service.NewTokens(tt.key, time.Hour)
+			_, err := token.NewIssuer(tt.key, time.Hour)
 
 			require.Error(t, err)
 			if tt.key != "" {

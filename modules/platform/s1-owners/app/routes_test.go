@@ -9,7 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"system1/platform/internal/testutil"
-	"system1/platform/s1-owners/service"
+	"system1/platform/s1-owners/oauth"
+	"system1/platform/s1-owners/token"
 )
 
 func TestRoutesAuth(t *testing.T) {
@@ -34,11 +35,11 @@ func TestRoutesAuth(t *testing.T) {
 	pool, err := pgxpool.New(t.Context(), "postgres://localhost/unused")
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	tokens, err := service.NewTokens("dGVzdC1vd25lcnMtcHJpdmF0ZS1rZXktMzItYnl0ZXM=", time.Hour)
+	tokens, err := token.NewIssuer("dGVzdC1vd25lcnMtcHJpdmF0ZS1rZXktMzItYnl0ZXM=", time.Hour)
 	require.NoError(t, err)
 	cfg := Config{
 		JWTSecret:      "test-secret",
-		OAuthProviders: service.OAuthProviders{"example": {AuthURL: "https://id.example/authorize"}},
+		OAuthProviders: oauth.Providers{"example": {AuthURL: "https://id.example/authorize"}},
 		OAuthCookieTTL: time.Minute,
 	}
 	log := testutil.DiscardLog()

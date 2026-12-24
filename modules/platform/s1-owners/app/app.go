@@ -14,8 +14,10 @@ import (
 	"system1/platform/internal/pg"
 	"system1/platform/s1-owners/handler"
 	"system1/platform/s1-owners/mail"
+	"system1/platform/s1-owners/oauth"
 	"system1/platform/s1-owners/service"
 	"system1/platform/s1-owners/store/sqlc"
+	"system1/platform/s1-owners/token"
 )
 
 const ServiceName = "s1-owners"
@@ -29,7 +31,7 @@ func Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	tokens, err := service.NewTokens(cfg.JWTPrivateKey, cfg.TokenTTL)
+	tokens, err := token.NewIssuer(cfg.JWTPrivateKey, cfg.TokenTTL)
 	if err != nil {
 		return err
 	}
@@ -58,7 +60,7 @@ type handlers struct {
 	context *handler.Context
 }
 
-func newHandlers(cfg Config, log *slog.Logger, pool *pgxpool.Pool, tokens *service.Tokens) handlers {
+func newHandlers(cfg Config, log *slog.Logger, pool *pgxpool.Pool, tokens *token.Issuer) handlers {
 	q := sqlc.New(pool)
 	tx := service.NewTx(pool)
 	allowed := service.NewAllowedEmails(cfg.AllowedEmails)
@@ -69,17 +71,18 @@ func newHandlers(cfg Config, log *slog.Logger, pool *pgxpool.Pool, tokens *servi
 		MaxAttempts:    cfg.LoginCodeMaxAttempts,
 		ResendInterval: cfg.LoginCodeResendInterval,
 	}
-	oauth := service.NewOAuth(q, tokens, httpx.NewExternalClient("oauth", oauthCallTimeout, log), service.OAuthSettings{
-		Providers:   cfg.OAuthProviders,
-		RedirectURI: cfg.OAuthRedirectURI,
-		Secret:      cfg.JWTSecret,
-		CookieTTL:   cfg.OAuthCookieTTL,
-		Allowed:     allowed,
+	oauthClient := oauth.NewClient(httpx.NewExternalClient("oauth", oauthCallTimeout, log), oauth.Settings{
+		Providers:    cfg.OAuthProviders,
+		RedirectURI:  cfg.OAuthRedirectURI,
+		CookieSecret: cfg.JWTSecret,
+		CookieTTL:    cfg.OAuthCookieTTL,
 	})
+	login := service.NewLogin(q, tokens, sender, codes, allowed)
+	oauthLogin := service.NewOAuthLogin(q, oauthClient, login)
 	return handlers{
 		owner:   handler.NewOwner(service.NewOwner(tx, q, allowed)),
 		service: handler.NewService(service.NewService(q)),
-		auth:    handler.NewAuth(service.NewAuth(q, tokens, sender, codes, allowed), oauth, cfg.TokenTTL, cfg.OAuthCookieTTL),
+		auth:    handler.NewAuth(login, oauthLogin, service.NewProfile(q), cfg.TokenTTL, cfg.OAuthCookieTTL),
 		context: handler.NewContext(service.NewContext(q)),
 	}
 }

@@ -25,8 +25,10 @@ import (
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/testutil"
 	"system1/platform/s1-owners/handler"
+	"system1/platform/s1-owners/oauth"
 	"system1/platform/s1-owners/service"
 	"system1/platform/s1-owners/store/sqlc"
+	"system1/platform/s1-owners/token"
 )
 
 const (
@@ -147,42 +149,43 @@ func (f *fakeAuth) UpdateOwner(_ context.Context, arg sqlc.UpdateOwnerParams) (s
 	}, nil
 }
 
-func newTokens(t *testing.T, privateKey string, ttl time.Duration) *service.Tokens {
+func newTokens(t *testing.T, privateKey string, ttl time.Duration) *token.Issuer {
 	t.Helper()
-	tokens, err := service.NewTokens(privateKey, ttl)
+	tokens, err := token.NewIssuer(privateKey, ttl)
 	require.NoError(t, err)
 	return tokens
 }
 
-func setupAuth(t *testing.T, q *fakeAuth) (*echo.Echo, *service.Tokens) {
+func setupAuth(t *testing.T, q *fakeAuth) (*echo.Echo, *token.Issuer) {
 	t.Helper()
 	return setupAuthWithSender(t, q, &fakeSender{})
 }
 
-func setupAuthWithSender(t *testing.T, q *fakeAuth, sender *fakeSender) (*echo.Echo, *service.Tokens) {
+func setupAuthWithSender(t *testing.T, q *fakeAuth, sender *fakeSender) (*echo.Echo, *token.Issuer) {
 	t.Helper()
-	return setupAuthFull(t, q, sender, service.OAuthProviders{})
+	return setupAuthFull(t, q, sender, oauth.Providers{})
 }
 
-func setupAuthFull(t *testing.T, q *fakeAuth, sender *fakeSender, providers service.OAuthProviders) (*echo.Echo, *service.Tokens) {
+func setupAuthFull(t *testing.T, q *fakeAuth, sender *fakeSender, providers oauth.Providers) (*echo.Echo, *token.Issuer) {
 	t.Helper()
 	return setupAuthAllowed(t, q, sender, providers, nil)
 }
 
-func setupAuthAllowed(t *testing.T, q *fakeAuth, sender *fakeSender, providers service.OAuthProviders, allowed []string) (*echo.Echo, *service.Tokens) {
+func setupAuthAllowed(t *testing.T, q *fakeAuth, sender *fakeSender, providers oauth.Providers, allowed []string) (*echo.Echo, *token.Issuer) {
 	t.Helper()
 	tokens := newTokens(t, testPrivateKey, testTokenTTL)
 	e := httpx.New(testutil.DiscardLog())
 	requireUser := auth.RequireUser(tokens.PublicKey())
 	codes := service.CodeSettings{TTL: testCodeTTL, MaxAttempts: testMaxAttempts, ResendInterval: testResend}
-	oauth := service.NewOAuth(q, tokens, httpx.NewExternalClient("oauth", time.Second, testutil.DiscardLog()), service.OAuthSettings{
-		Providers:   providers,
-		RedirectURI: testRedirectURI,
-		Secret:      testSecret,
-		CookieTTL:   testOAuthCookieTTL,
-		Allowed:     service.NewAllowedEmails(allowed),
+	oauthClient := oauth.NewClient(httpx.NewExternalClient("oauth", time.Second, testutil.DiscardLog()), oauth.Settings{
+		Providers:    providers,
+		RedirectURI:  testRedirectURI,
+		CookieSecret: testSecret,
+		CookieTTL:    testOAuthCookieTTL,
 	})
-	authHandler := handler.NewAuth(service.NewAuth(q, tokens, sender, codes, service.NewAllowedEmails(allowed)), oauth, testTokenTTL, testOAuthCookieTTL)
+	login := service.NewLogin(q, tokens, sender, codes, service.NewAllowedEmails(allowed))
+	oauthLogin := service.NewOAuthLogin(q, oauthClient, login)
+	authHandler := handler.NewAuth(login, oauthLogin, service.NewProfile(q), testTokenTTL, testOAuthCookieTTL)
 	ownersroutes.RouteAuthAPI(e, authHandler, handler.OnlyFor(mePath, requireUser))
 	ownersroutes.RouteContextAPI(e, handler.NewContext(service.NewContext(q)), requireUser)
 	return e, tokens
@@ -300,7 +303,7 @@ func TestLoginOwnerCreatedConcurrently(t *testing.T) {
 func TestLoginAllowedEmail(t *testing.T) {
 	q := &fakeAuth{owner: newAuthOwner("classic"), byEmailErrs: []error{pgx.ErrNoRows}}
 	validCode(q)
-	e, _ := setupAuthAllowed(t, q, &fakeSender{}, service.OAuthProviders{}, []string{"petr@example.com", " Ivan@Example.com"})
+	e, _ := setupAuthAllowed(t, q, &fakeSender{}, oauth.Providers{}, []string{"petr@example.com", " Ivan@Example.com"})
 
 	rec := testutil.Do(t, e, http.MethodPost, loginPath,
 		ownersapi.LoginRequest{Email: "ivan@example.com", Code: testCode})
@@ -322,7 +325,7 @@ func TestLoginEmailNotAllowed(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			validCode(tt.q)
-			e, _ := setupAuthAllowed(t, tt.q, &fakeSender{}, service.OAuthProviders{}, []string{"petr@example.com"})
+			e, _ := setupAuthAllowed(t, tt.q, &fakeSender{}, oauth.Providers{}, []string{"petr@example.com"})
 
 			rec := testutil.Do(t, e, http.MethodPost, loginPath,
 				ownersapi.LoginRequest{Email: "ivan@example.com", Code: testCode})
@@ -448,7 +451,7 @@ func TestSendCode(t *testing.T) {
 
 func TestSendCodeAllowedEmail(t *testing.T) {
 	sender := &fakeSender{}
-	e, _ := setupAuthAllowed(t, &fakeAuth{saved: 1}, sender, service.OAuthProviders{}, []string{" Ivan@Example.com", "petr@example.com"})
+	e, _ := setupAuthAllowed(t, &fakeAuth{saved: 1}, sender, oauth.Providers{}, []string{" Ivan@Example.com", "petr@example.com"})
 
 	rec := testutil.Do(t, e, http.MethodPost, codePath, ownersapi.SendCodeRequest{Email: "IVAN@example.com"})
 
@@ -459,7 +462,7 @@ func TestSendCodeAllowedEmail(t *testing.T) {
 func TestSendCodeEmailNotAllowed(t *testing.T) {
 	q := &fakeAuth{saved: 1}
 	sender := &fakeSender{}
-	e, _ := setupAuthAllowed(t, q, sender, service.OAuthProviders{}, []string{"petr@example.com"})
+	e, _ := setupAuthAllowed(t, q, sender, oauth.Providers{}, []string{"petr@example.com"})
 
 	rec := testutil.Do(t, e, http.MethodPost, codePath, ownersapi.SendCodeRequest{Email: "ivan@example.com"})
 

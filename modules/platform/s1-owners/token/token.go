@@ -1,4 +1,4 @@
-package service
+package token
 
 import (
 	"crypto/ed25519"
@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 )
 
-type Tokens struct {
+type Issuer struct {
 	key ed25519.PrivateKey
 	ttl time.Duration
 }
@@ -21,7 +21,7 @@ type claims struct {
 	Role string `json:"role"`
 }
 
-func NewTokens(privateKey string, ttl time.Duration) (*Tokens, error) {
+func NewIssuer(privateKey string, ttl time.Duration) (*Issuer, error) {
 	seed, err := base64.StdEncoding.DecodeString(privateKey)
 	if err != nil {
 		return nil, errors.New("jwt private key must be base64")
@@ -29,24 +29,24 @@ func NewTokens(privateKey string, ttl time.Duration) (*Tokens, error) {
 	if len(seed) != ed25519.SeedSize {
 		return nil, fmt.Errorf("jwt private key must be %d bytes, got %d", ed25519.SeedSize, len(seed))
 	}
-	return &Tokens{key: ed25519.NewKeyFromSeed(seed), ttl: ttl}, nil
+	return &Issuer{key: ed25519.NewKeyFromSeed(seed), ttl: ttl}, nil
 }
 
-func (t *Tokens) PublicKey() ed25519.PublicKey {
-	return t.key.Public().(ed25519.PublicKey)
+func (i *Issuer) PublicKey() ed25519.PublicKey {
+	return i.key.Public().(ed25519.PublicKey)
 }
 
-func (t *Tokens) Issue(ownerID uuid.UUID, role string) (string, error) {
+func (i *Issuer) Issue(ownerID uuid.UUID, role string) (string, error) {
 	now := time.Now()
 	token := jwt.NewWithClaims(jwt.SigningMethodEdDSA, claims{
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   ownerID.String(),
 			IssuedAt:  jwt.NewNumericDate(now),
-			ExpiresAt: jwt.NewNumericDate(now.Add(t.ttl)),
+			ExpiresAt: jwt.NewNumericDate(now.Add(i.ttl)),
 		},
 		Role: role,
 	})
-	s, err := token.SignedString(t.key)
+	s, err := token.SignedString(i.key)
 	if err != nil {
 		return "", fmt.Errorf("sign token: %w", err)
 	}

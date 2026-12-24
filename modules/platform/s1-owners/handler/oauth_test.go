@@ -17,7 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"system1/platform/internal/auth"
-	"system1/platform/s1-owners/service"
+	"system1/platform/s1-owners/oauth"
 	"system1/platform/s1-owners/store/sqlc"
 )
 
@@ -99,14 +99,14 @@ func newFakeProvider(t *testing.T, userInfo map[string]any) *fakeProvider {
 }
 
 // providers возвращает двух провайдеров на этом фейке: в стиле Яндекс ID и в стиле VK ID.
-func (p *fakeProvider) providers() service.OAuthProviders {
-	return service.OAuthProviders{
+func (p *fakeProvider) providers() oauth.Providers {
+	return oauth.Providers{
 		headerProvider: {
 			ClientID:       "hdr-client",
 			AuthURL:        "https://id.hdr.example/authorize",
 			TokenURL:       p.srv.URL + "/token",
 			UserInfoURL:    p.srv.URL + "/info?format=json",
-			UserInfoMethod: service.UserInfoHeader,
+			UserInfoMethod: oauth.UserInfoHeader,
 			EmailPath:      "default_email",
 			FirstNamePath:  "first_name",
 			LastNamePath:   "last_name",
@@ -116,7 +116,7 @@ func (p *fakeProvider) providers() service.OAuthProviders {
 			AuthURL:              "https://id.frm.example/authorize",
 			TokenURL:             p.srv.URL + "/token",
 			UserInfoURL:          p.srv.URL + "/info",
-			UserInfoMethod:       service.UserInfoForm,
+			UserInfoMethod:       oauth.UserInfoForm,
 			Scope:                "email",
 			EmailPath:            "user.email",
 			FirstNamePath:        "user.first_name",
