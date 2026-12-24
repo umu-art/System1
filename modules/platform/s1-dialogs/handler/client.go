@@ -21,12 +21,8 @@ func NewClient(svc *service.Client) *Client {
 }
 
 func (h *Client) CreateClient(c echo.Context) error {
-	var req dialogsapi.CreateClientRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
-		return err
-	}
-	req.DisplayName = strings.TrimSpace(req.DisplayName)
-	if err := checkClient(req.DisplayName, req.Language, req.Phone, req.Email); err != nil {
+	req, err := readCreateClientRequest(c)
+	if err != nil {
 		return err
 	}
 	dto, err := h.svc.Create(c.Request().Context(), req)
@@ -34,6 +30,18 @@ func (h *Client) CreateClient(c echo.Context) error {
 		return err
 	}
 	return c.JSON(http.StatusCreated, dto)
+}
+
+func readCreateClientRequest(c echo.Context) (dialogsapi.CreateClientRequest, error) {
+	var req dialogsapi.CreateClientRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return dialogsapi.CreateClientRequest{}, err
+	}
+	req.DisplayName = strings.TrimSpace(req.DisplayName)
+	if err := checkClient(req.DisplayName, req.Language, req.Phone, req.Email); err != nil {
+		return dialogsapi.CreateClientRequest{}, err
+	}
+	return req, nil
 }
 
 func (h *Client) UpdateClient(c echo.Context) error {

@@ -33,14 +33,14 @@ func (s *Dialog) Create(ctx context.Context, clientID, serviceID uuid.UUID, typ 
 		return dialogsapi.DialogDto{}, fmt.Errorf("check client: %w", err)
 	}
 	if !exists {
-		return dialogsapi.DialogDto{}, apperr.NotFound("client not found")
+		return dialogsapi.DialogDto{}, apperr.Unprocessable("client not found")
 	}
 	exists, err = s.q.ServiceExists(ctx, serviceID)
 	if err != nil {
 		return dialogsapi.DialogDto{}, fmt.Errorf("check service: %w", err)
 	}
 	if !exists {
-		return dialogsapi.DialogDto{}, apperr.NotFound("service not found")
+		return dialogsapi.DialogDto{}, apperr.Unprocessable("service not found")
 	}
 
 	var (

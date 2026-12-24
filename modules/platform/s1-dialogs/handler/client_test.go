@@ -91,7 +91,7 @@ func TestUpdateClient(t *testing.T) {
 	}
 	id := d.q.client.ID
 
-	rec := testutil.Do(t, d.server(), http.MethodPut, "/api/dialogs/client", map[string]any{
+	rec := testutil.Do(t, d.server(), http.MethodPut, "/internal/dialogs/client", map[string]any{
 		"clientId":    id.String(),
 		"displayName": "  Мария  ",
 		"language":    "en",
@@ -111,7 +111,7 @@ func TestUpdateClient(t *testing.T) {
 func TestUpdateClientNotFound(t *testing.T) {
 	d := newDeps()
 
-	rec := testutil.Do(t, d.server(), http.MethodPut, "/api/dialogs/client", map[string]any{
+	rec := testutil.Do(t, d.server(), http.MethodPut, "/internal/dialogs/client", map[string]any{
 		"clientId":    uuid.NewString(),
 		"displayName": "Маша",
 	})
@@ -135,7 +135,7 @@ func TestUpdateClientInvalid(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			d := newDeps()
 
-			rec := testutil.Do(t, d.server(), http.MethodPut, "/api/dialogs/client", body)
+			rec := testutil.Do(t, d.server(), http.MethodPut, "/internal/dialogs/client", body)
 
 			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 			require.Zero(t, d.q.calls)
@@ -147,7 +147,7 @@ func TestUpdateClientDBError(t *testing.T) {
 	d := newDeps()
 	d.q.err = errors.New("connection refused")
 
-	rec := testutil.Do(t, d.server(), http.MethodPut, "/api/dialogs/client", map[string]any{
+	rec := testutil.Do(t, d.server(), http.MethodPut, "/internal/dialogs/client", map[string]any{
 		"clientId":    uuid.NewString(),
 		"displayName": "Маша",
 	})

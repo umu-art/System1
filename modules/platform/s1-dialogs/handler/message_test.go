@@ -271,14 +271,14 @@ func withInbound(d *deps, status string) *sqlc.DialogsMessage {
 
 func takeMessage(t *testing.T, d *deps, body map[string]any) int {
 	t.Helper()
-	return testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/message/take", body).Code
+	return testutil.Do(t, d.server(), http.MethodPost, "/internal/dialogs/message/take", body).Code
 }
 
 func TestTakeMessage(t *testing.T) {
 	d := newDeps()
 	msg := withInbound(d, "pending")
 
-	rec := testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/message/take", map[string]any{"messageId": msg.ID})
+	rec := testutil.Do(t, d.server(), http.MethodPost, "/internal/dialogs/message/take", map[string]any{"messageId": msg.ID})
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	got := testutil.DecodeJSON[dialogsapi.MessageDto](t, rec)
@@ -394,7 +394,7 @@ func TestMarkMessageProcessedDBError(t *testing.T) {
 
 func reportDelivery(t *testing.T, d *deps, body map[string]any) int {
 	t.Helper()
-	return testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/message/delivery", body).Code
+	return testutil.Do(t, d.server(), http.MethodPost, "/internal/dialogs/message/delivery", body).Code
 }
 
 func TestReportMessageDeliverySent(t *testing.T) {
@@ -402,7 +402,7 @@ func TestReportMessageDeliverySent(t *testing.T) {
 	d := newDeps()
 	d.q.deliveryRows = 1
 
-	rec := testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/message/delivery",
+	rec := testutil.Do(t, d.server(), http.MethodPost, "/internal/dialogs/message/delivery",
 		map[string]any{"messageId": id.String(), "result": "sent", "externalId": "4522"})
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())

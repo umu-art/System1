@@ -24,28 +24,36 @@ func NewDialog(svc *service.Dialog) *Dialog {
 }
 
 func (h *Dialog) CreateDialog(c echo.Context) error {
-	var req dialogsapi.CreateDialogRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
-		return err
-	}
-	clientID, err := parseUUID("clientId", req.ClientId)
+	clientID, serviceID, typ, err := readCreateDialogRequest(c)
 	if err != nil {
 		return err
 	}
-	serviceID, err := parseUUID("serviceId", req.ServiceId)
-	if err != nil {
-		return err
-	}
-	switch req.Type {
-	case dialogsapi.DIALOGTYPE_PRIVATE, dialogsapi.DIALOGTYPE_GROUP:
-	default:
-		return apperr.Invalid("type must be private or group")
-	}
-	dto, err := h.svc.Create(c.Request().Context(), clientID, serviceID, req.Type)
+	dto, err := h.svc.Create(c.Request().Context(), clientID, serviceID, typ)
 	if err != nil {
 		return err
 	}
 	return c.JSON(http.StatusCreated, dto)
+}
+
+func readCreateDialogRequest(c echo.Context) (clientID, serviceID uuid.UUID, typ dialogsapi.DialogType, err error) {
+	var req dialogsapi.CreateDialogRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return uuid.Nil, uuid.Nil, "", err
+	}
+	clientID, err = parseUUID("clientId", req.ClientId)
+	if err != nil {
+		return uuid.Nil, uuid.Nil, "", err
+	}
+	serviceID, err = parseUUID("serviceId", req.ServiceId)
+	if err != nil {
+		return uuid.Nil, uuid.Nil, "", err
+	}
+	switch req.Type {
+	case dialogsapi.DIALOGTYPE_PRIVATE, dialogsapi.DIALOGTYPE_GROUP:
+	default:
+		return uuid.Nil, uuid.Nil, "", apperr.Invalid("type must be private or group")
+	}
+	return clientID, serviceID, req.Type, nil
 }
 
 func (h *Dialog) GetDialog(c echo.Context) error {

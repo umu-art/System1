@@ -190,6 +190,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DialogDto'
+        '422':
+          description: Клиента или сервиса нет.
     get:
       tags:
         - dialog
@@ -493,6 +495,205 @@ paths:
       tags:
         - message
       operationId: markMessageProcessed
+      summary: Отметить сообщение клиента обработанным
+      description: Движок сообщает, что сценарий по сообщению дошёл до терминального состояния. Повторный вызов ничего не меняет.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessageRequest'
+      responses:
+        '200':
+          description: Сообщение отмечено обработанным
+        '404':
+          description: Сообщения нет или это не сообщение клиента.
+
+  # ---------- Внутренние методы ----------
+  /internal/dialogs/client:
+    post:
+      tags:
+        - internal
+      operationId: internalCreateClient
+      summary: Создать клиента
+      description: Заводит в системе нового клиента — человека, который написал боту сервиса.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateClientRequest'
+      responses:
+        '201':
+          description: Клиент создан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientDto'
+    put:
+      tags:
+        - internal
+      operationId: internalUpdateClient
+      summary: Синхронизировать данные клиента с платформой
+      description: Обновляет данные клиента.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateClientRequest'
+      responses:
+        '200':
+          description: Данные клиента обновлены
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientDto'
+
+  /internal/dialogs/dialog:
+    post:
+      tags:
+        - internal
+      operationId: internalCreateDialog
+      summary: Создать диалог с клиентом
+      description: Создаёт диалог клиента с сервисом в одном канале. В этом диалоге хранятся сообщения клиента и ответы сервиса.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDialogRequest'
+      responses:
+        '201':
+          description: Диалог создан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DialogDto'
+        '422':
+          description: Клиента или сервиса нет.
+
+  /internal/dialogs/dialog/client-blocked:
+    post:
+      tags:
+        - internal
+      operationId: internalMarkDialogClientBlocked
+      summary: Отметить, что клиент заблокировал бота
+      description: Сообщает, что клиент заблокировал бота и отправлять сообщения в этот диалог больше нельзя.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DialogRequest'
+      responses:
+        '200':
+          description: Статус диалога изменён
+
+  /internal/dialogs/dialog/client-unblocked:
+    post:
+      tags:
+        - internal
+      operationId: internalMarkDialogClientUnblocked
+      summary: Отметить, что клиент разблокировал бота
+      description: Сообщает, что клиент разблокировал бота и в диалог снова можно отправлять сообщения.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DialogRequest'
+      responses:
+        '200':
+          description: Статус диалога изменён
+
+  /internal/dialogs/dialog/remove-batch:
+    post:
+      tags:
+        - internal
+      operationId: internalRemoveDialogs
+      summary: Удалить диалоги удалённого канала
+      description: Удаляет сразу несколько диалогов, когда шлюз каналов удаляет канал, к которому они относятся. Удаление мягкое. Повторный вызов с уже удалёнными диалогами считается успешным, поэтому шлюз может безопасно повторять запрос.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RemoveDialogsRequest'
+      responses:
+        '200':
+          description: Диалоги удалены
+
+  /internal/dialogs/message:
+    post:
+      tags:
+        - internal
+      operationId: internalCreateMessage
+      summary: Сохранить сообщение диалога
+      description: Сохраняет сообщение в диалоге — входящее от клиента (его передаёт шлюз каналов) или ответ сервиса (его передаёт движок).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMessageRequest'
+      responses:
+        '201':
+          description: Сообщение сохранено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageDto'
+
+  /internal/dialogs/message/delivery:
+    post:
+      tags:
+        - internal
+      operationId: internalReportMessageDelivery
+      summary: Сообщить результат отправки ответа
+      description: Шлюз каналов сообщает, удалось ли доставить ответ сервиса на платформу.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessageDeliveryRequest'
+      responses:
+        '200':
+          description: Результат отправки сохранён
+
+  /internal/dialogs/message/take:
+    post:
+      tags:
+        - internal
+      operationId: internalTakeMessage
+      summary: Взять сообщение клиента в обработку
+      description: Движок берёт сообщение клиента, ID которого получил из RabbitMQ. Одно сообщение отдаётся только одному обработчику, сообщения одного клиента в диалоге — по порядку.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessageRequest'
+      responses:
+        '200':
+          description: Сообщение взято в обработку. Ответ содержит serviceId диалога.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageDto'
+        '404':
+          description: Сообщения нет, это не сообщение клиента или его диалог удалён. Обрабатывать не нужно.
+        '409':
+          description: Сообщение уже взято в обработку или обработано. Обрабатывать не нужно.
+        '423':
+          description: У этого клиента в диалоге есть более раннее необработанное сообщение. Повторить позже.
+
+  /internal/dialogs/message/processed:
+    post:
+      tags:
+        - internal
+      operationId: internalMarkMessageProcessed
       summary: Отметить сообщение клиента обработанным
       description: Движок сообщает, что сценарий по сообщению дошёл до терминального состояния. Повторный вызов ничего не меняет.
       requestBody:

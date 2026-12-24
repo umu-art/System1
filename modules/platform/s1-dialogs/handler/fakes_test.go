@@ -385,9 +385,13 @@ func (d *deps) server() *echo.Echo {
 	log := slog.New(slog.DiscardHandler)
 	e := httpx.New(log)
 	tx := fakeTx(d.q)
-	dialogsroutes.RouteClientAPI(e, handler.NewClient(service.NewClient(d.q)))
-	dialogsroutes.RouteDialogAPI(e, handler.NewDialog(service.NewDialog(tx, d.q)))
-	dialogsroutes.RouteMessageAPI(e, handler.NewMessage(service.NewMessage(tx, d.q, d.publisher, log)))
+	client := service.NewClient(d.q)
+	dialog := service.NewDialog(tx, d.q)
+	message := service.NewMessage(tx, d.q, d.publisher, log)
+	dialogsroutes.RouteClientAPI(e, handler.NewClient(client))
+	dialogsroutes.RouteDialogAPI(e, handler.NewDialog(dialog))
+	dialogsroutes.RouteMessageAPI(e, handler.NewMessage(message))
+	dialogsroutes.RouteInternalAPI(e, handler.NewInternal(client, dialog, message))
 	return e
 }
 

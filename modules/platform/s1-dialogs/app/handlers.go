@@ -8,15 +8,20 @@ import (
 )
 
 type handlers struct {
-	client  *handler.Client
-	dialog  *handler.Dialog
-	message *handler.Message
+	client   *handler.Client
+	dialog   *handler.Dialog
+	message  *handler.Message
+	internal *handler.Internal
 }
 
 func newHandlers(log *slog.Logger, db database, publisher service.Publisher) handlers {
+	client := service.NewClient(db.queries)
+	dialog := service.NewDialog(db.tx, db.queries)
+	message := service.NewMessage(db.tx, db.queries, publisher, log)
 	return handlers{
-		client:  handler.NewClient(service.NewClient(db.queries)),
-		dialog:  handler.NewDialog(service.NewDialog(db.tx, db.queries)),
-		message: handler.NewMessage(service.NewMessage(db.tx, db.queries, publisher, log)),
+		client:   handler.NewClient(client),
+		dialog:   handler.NewDialog(dialog),
+		message:  handler.NewMessage(message),
+		internal: handler.NewInternal(client, dialog, message),
 	}
 }

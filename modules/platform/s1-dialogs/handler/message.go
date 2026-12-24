@@ -23,11 +23,7 @@ func NewMessage(svc *service.Message) *Message {
 }
 
 func (h *Message) CreateMessage(c echo.Context) error {
-	var req dialogsapi.CreateMessageRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
-		return err
-	}
-	in, err := messageInput(req)
+	in, err := readCreateMessageRequest(c)
 	if err != nil {
 		return err
 	}
@@ -38,7 +34,11 @@ func (h *Message) CreateMessage(c echo.Context) error {
 	return c.JSON(http.StatusCreated, dto)
 }
 
-func messageInput(req dialogsapi.CreateMessageRequest) (service.MessageInput, error) {
+func readCreateMessageRequest(c echo.Context) (service.MessageInput, error) {
+	var req dialogsapi.CreateMessageRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return service.MessageInput{}, err
+	}
 	dialogID, err := parseUUID("dialogId", req.DialogId)
 	if err != nil {
 		return service.MessageInput{}, err
@@ -214,11 +214,7 @@ func (h *Message) TakeMessage(c echo.Context) error {
 }
 
 func (h *Message) MarkMessageProcessed(c echo.Context) error {
-	var req dialogsapi.MessageRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
-		return err
-	}
-	id, err := parseUUID("messageId", req.MessageId)
+	id, err := readMessageID(c)
 	if err != nil {
 		return err
 	}
@@ -226,4 +222,12 @@ func (h *Message) MarkMessageProcessed(c echo.Context) error {
 		return err
 	}
 	return c.NoContent(http.StatusOK)
+}
+
+func readMessageID(c echo.Context) (uuid.UUID, error) {
+	var req dialogsapi.MessageRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return uuid.Nil, err
+	}
+	return parseUUID("messageId", req.MessageId)
 }

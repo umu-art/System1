@@ -68,7 +68,7 @@ func TestCreateDialogNotFound(t *testing.T) {
 
 		code, body := postDialog(t, d, privateDialog(uuid.New(), serviceID))
 
-		require.Equal(t, http.StatusNotFound, code, body)
+		require.Equal(t, http.StatusUnprocessableEntity, code, body)
 		require.Nil(t, d.q.newDialog)
 	})
 	t.Run("нет сервиса", func(t *testing.T) {
@@ -78,7 +78,7 @@ func TestCreateDialogNotFound(t *testing.T) {
 
 		code, body := postDialog(t, d, privateDialog(clientID, serviceID))
 
-		require.Equal(t, http.StatusNotFound, code, body)
+		require.Equal(t, http.StatusUnprocessableEntity, code, body)
 		require.Nil(t, d.q.newDialog)
 	})
 }
@@ -122,14 +122,14 @@ func TestCreateDialogDBError(t *testing.T) {
 
 func removeDialogs(t *testing.T, d *deps, ids any) int {
 	t.Helper()
-	return testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/dialog/remove-batch", map[string]any{"dialogIds": ids}).Code
+	return testutil.Do(t, d.server(), http.MethodPost, "/internal/dialogs/dialog/remove-batch", map[string]any{"dialogIds": ids}).Code
 }
 
 func TestRemoveDialogs(t *testing.T) {
 	a, b := uuid.New(), uuid.New()
 	d := newDeps()
 
-	rec := testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/dialog/remove-batch",
+	rec := testutil.Do(t, d.server(), http.MethodPost, "/internal/dialogs/dialog/remove-batch",
 		map[string]any{"dialogIds": []string{a.String(), b.String()}})
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -399,7 +399,7 @@ func TestMarkDialogClientBlocked(t *testing.T) {
 			d := newDeps()
 			d.q.dialog = &sqlc.DialogsDialog{ID: uuid.New(), ServiceID: uuid.New(), Status: status}
 
-			code, body := postDialogRequest(t, d, "/api/dialogs/dialog/client-blocked", map[string]any{"dialogId": d.q.dialog.ID})
+			code, body := postDialogRequest(t, d, "/internal/dialogs/dialog/client-blocked", map[string]any{"dialogId": d.q.dialog.ID})
 
 			require.Equal(t, http.StatusOK, code, body)
 			require.Empty(t, body)
@@ -409,7 +409,7 @@ func TestMarkDialogClientBlocked(t *testing.T) {
 }
 
 func TestMarkDialogNotFound(t *testing.T) {
-	for _, path := range []string{"/api/dialogs/dialog/client-blocked", "/api/dialogs/dialog/client-unblocked"} {
+	for _, path := range []string{"/internal/dialogs/dialog/client-blocked", "/internal/dialogs/dialog/client-unblocked"} {
 		for name, removed := range map[string]bool{"нет диалога": false, "диалог удалён": true} {
 			t.Run(path+" "+name, func(t *testing.T) {
 				d := newDeps()
@@ -429,7 +429,7 @@ func TestMarkDialogNotFound(t *testing.T) {
 }
 
 func TestMarkDialogInvalid(t *testing.T) {
-	for _, path := range []string{"/api/dialogs/dialog/client-blocked", "/api/dialogs/dialog/client-unblocked"} {
+	for _, path := range []string{"/internal/dialogs/dialog/client-blocked", "/internal/dialogs/dialog/client-unblocked"} {
 		for name, body := range map[string]any{
 			"нет dialogId":     map[string]any{},
 			"dialogId не uuid": map[string]any{"dialogId": "abc"},
@@ -448,7 +448,7 @@ func TestMarkDialogInvalid(t *testing.T) {
 }
 
 func TestMarkDialogDBError(t *testing.T) {
-	for _, path := range []string{"/api/dialogs/dialog/client-blocked", "/api/dialogs/dialog/client-unblocked"} {
+	for _, path := range []string{"/internal/dialogs/dialog/client-blocked", "/internal/dialogs/dialog/client-unblocked"} {
 		t.Run(path, func(t *testing.T) {
 			d := newDeps()
 			d.q.err = errors.New("connection refused")
@@ -466,7 +466,7 @@ func TestMarkDialogClientUnblocked(t *testing.T) {
 			d := newDeps()
 			d.q.dialog = &sqlc.DialogsDialog{ID: uuid.New(), ServiceID: uuid.New(), Status: status}
 
-			code, body := postDialogRequest(t, d, "/api/dialogs/dialog/client-unblocked", map[string]any{"dialogId": d.q.dialog.ID})
+			code, body := postDialogRequest(t, d, "/internal/dialogs/dialog/client-unblocked", map[string]any{"dialogId": d.q.dialog.ID})
 
 			require.Equal(t, http.StatusOK, code, body)
 			require.Empty(t, body)
