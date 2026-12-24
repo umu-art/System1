@@ -51,6 +51,12 @@ set removed = true,
 where id = any (@ids::uuid[])
   and not removed;
 
+-- name: GetDialogByID :one
+select *
+from dialogs.dialogs
+where id = @id
+  and not removed;
+
 -- name: GetDialog :one
 select *
 from dialogs.dialogs

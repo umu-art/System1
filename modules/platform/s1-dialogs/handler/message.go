@@ -9,25 +9,28 @@ import (
 	"github.com/labstack/echo/v4"
 
 	dialogsapi "s1_dialogs_api/models"
-	sharedaccess "system1/platform/internal/access"
 	"system1/platform/internal/apperr"
 	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
+	"system1/platform/s1-dialogs/access"
 	"system1/platform/s1-dialogs/service"
 )
 
 type Message struct {
-	access *sharedaccess.Checker
+	access *access.Checker
 	svc    *service.Message
 }
 
-func NewMessage(checker *sharedaccess.Checker, svc *service.Message) *Message {
+func NewMessage(checker *access.Checker, svc *service.Message) *Message {
 	return &Message{access: checker, svc: svc}
 }
 
 func (h *Message) CreateMessage(c echo.Context) error {
 	in, err := readCreateMessageRequest(c)
 	if err != nil {
+		return err
+	}
+	if err := h.access.CheckSendMessage(c.Request().Context(), auth.CurrentUser(c), in.DialogID); err != nil {
 		return err
 	}
 	dto, err := h.svc.Create(c.Request().Context(), in)
@@ -141,6 +144,9 @@ func (h *Message) GetMessage(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), serviceID); err != nil {
+		return err
+	}
 	dto, err := h.svc.Get(c.Request().Context(), id, serviceID)
 	if err != nil {
 		return err
@@ -163,6 +169,9 @@ func (h *Message) ListMessages(c echo.Context) error {
 	}
 	page, size, err := pageParams(c)
 	if err != nil {
+		return err
+	}
+	if err := h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), serviceID); err != nil {
 		return err
 	}
 	dto, err := h.svc.List(c.Request().Context(), serviceID, dialogID, page, size)

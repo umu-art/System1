@@ -13,7 +13,7 @@ import (
 const serviceNotFound = "service not found"
 
 func (c *Checker) CheckService(ctx context.Context, user User, serviceID uuid.UUID) error {
-	visible, err := c.canUserSeeService(ctx, user, serviceID)
+	visible, err := c.CanUserSeeService(ctx, user, serviceID)
 	if err != nil {
 		return err
 	}
@@ -24,7 +24,7 @@ func (c *Checker) CheckService(ctx context.Context, user User, serviceID uuid.UU
 }
 
 func (c *Checker) CheckServiceInBody(ctx context.Context, user User, serviceID uuid.UUID) error {
-	visible, err := c.canUserSeeService(ctx, user, serviceID)
+	visible, err := c.CanUserSeeService(ctx, user, serviceID)
 	if err != nil {
 		return err
 	}
@@ -34,7 +34,7 @@ func (c *Checker) CheckServiceInBody(ctx context.Context, user User, serviceID u
 	return nil
 }
 
-func (c *Checker) canUserSeeService(ctx context.Context, user User, serviceID uuid.UUID) (bool, error) {
+func (c *Checker) CanUserSeeService(ctx context.Context, user User, serviceID uuid.UUID) (bool, error) {
 	visible, err := c.q.CanUserSeeService(ctx, sqlc.CanUserSeeServiceParams{
 		ServiceID:         serviceID,
 		UserID:            user.ID,

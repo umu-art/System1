@@ -7,19 +7,19 @@ import (
 	"github.com/labstack/echo/v4"
 
 	dialogsapi "s1_dialogs_api/models"
-	sharedaccess "system1/platform/internal/access"
 	"system1/platform/internal/apperr"
 	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
+	"system1/platform/s1-dialogs/access"
 	"system1/platform/s1-dialogs/service"
 )
 
 type Dialog struct {
-	access *sharedaccess.Checker
+	access *access.Checker
 	svc    *service.Dialog
 }
 
-func NewDialog(checker *sharedaccess.Checker, svc *service.Dialog) *Dialog {
+func NewDialog(checker *access.Checker, svc *service.Dialog) *Dialog {
 	return &Dialog{access: checker, svc: svc}
 }
 
@@ -68,6 +68,9 @@ func (h *Dialog) GetDialog(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), serviceID); err != nil {
+		return err
+	}
 	dto, err := h.svc.Get(c.Request().Context(), id, serviceID)
 	if err != nil {
 		return err
@@ -82,6 +85,9 @@ func (h *Dialog) DeleteDialog(c echo.Context) error {
 	}
 	serviceID, err := httpx.QueryUUID(c, "serviceId")
 	if err != nil {
+		return err
+	}
+	if err := h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), serviceID); err != nil {
 		return err
 	}
 	if err := h.svc.Remove(c.Request().Context(), id, serviceID); err != nil {
@@ -115,6 +121,9 @@ func (h *Dialog) ListDialogs(c echo.Context) error {
 	}
 	page, size, err := pageParams(c)
 	if err != nil {
+		return err
+	}
+	if err := h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), serviceID); err != nil {
 		return err
 	}
 	dto, err := h.svc.List(c.Request().Context(), serviceID, clientID, status, page, size)

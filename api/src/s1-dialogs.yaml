@@ -61,6 +61,8 @@ paths:
                 $ref: '#/components/schemas/ServiceClientDto'
         '401':
           description: Токена нет, он неверный или истёк, или владелец удалён
+        '404':
+          description: Сервиса нет или клиент не относится к нему
 
   /api/dialogs/client/list:
     get:
@@ -115,6 +117,8 @@ paths:
                 $ref: '#/components/schemas/ServiceClientPageDto'
         '401':
           description: Токена нет, он неверный или истёк, или владелец удалён
+        '404':
+          description: Сервиса нет или он удалён
 
   /api/dialogs/client/block:
     post:
@@ -138,6 +142,8 @@ paths:
                 $ref: '#/components/schemas/ServiceClientDto'
         '401':
           description: Токена нет, он неверный или истёк, или владелец удалён
+        '422':
+          description: Сервиса нет или клиент не относится к нему
 
   /api/dialogs/client/unblock:
     post:
@@ -161,6 +167,8 @@ paths:
                 $ref: '#/components/schemas/ServiceClientDto'
         '401':
           description: Токена нет, он неверный или истёк, или владелец удалён
+        '422':
+          description: Сервиса нет или клиент не относится к нему
 
   # ---------- Диалоги ----------
   /api/dialogs/dialog:
@@ -219,6 +227,8 @@ paths:
                 $ref: '#/components/schemas/DialogDto'
         '401':
           description: Токена нет, он неверный или истёк, или владелец удалён
+        '404':
+          description: Сервиса или диалога нет
     delete:
       tags:
         - dialog
@@ -245,6 +255,8 @@ paths:
           description: Диалог удалён
         '401':
           description: Токена нет, он неверный или истёк, или владелец удалён
+        '404':
+          description: Сервиса или диалога нет
 
   /api/dialogs/dialog/list:
     get:
@@ -300,6 +312,8 @@ paths:
                 $ref: '#/components/schemas/DialogPageDto'
         '401':
           description: Токена нет, он неверный или истёк, или владелец удалён
+        '404':
+          description: Сервиса нет или клиент не относится к нему
 
   # ---------- Сообщения ----------
   /api/dialogs/message:
@@ -324,6 +338,8 @@ paths:
                 $ref: '#/components/schemas/MessageDto'
         '401':
           description: Токена нет, он неверный или истёк, или владелец удалён
+        '404':
+          description: Диалога нет или клиент в нём не участвует
     get:
       tags:
         - message
@@ -354,6 +370,8 @@ paths:
                 $ref: '#/components/schemas/MessageDto'
         '401':
           description: Токена нет, он неверный или истёк, или владелец удалён
+        '404':
+          description: Сервиса или сообщения нет
 
   /api/dialogs/message/list:
     get:
@@ -403,6 +421,8 @@ paths:
                 $ref: '#/components/schemas/MessagePageDto'
         '401':
           description: Токена нет, он неверный или истёк, или владелец удалён
+        '404':
+          description: Сервиса или диалога нет
 
   /api/dialogs/message/processed:
     post:

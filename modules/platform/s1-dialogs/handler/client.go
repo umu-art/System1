@@ -7,19 +7,19 @@ import (
 	"github.com/labstack/echo/v4"
 
 	dialogsapi "s1_dialogs_api/models"
-	sharedaccess "system1/platform/internal/access"
 	"system1/platform/internal/apperr"
 	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
+	"system1/platform/s1-dialogs/access"
 	"system1/platform/s1-dialogs/service"
 )
 
 type Client struct {
-	access *sharedaccess.Checker
+	access *access.Checker
 	svc    *service.Client
 }
 
-func NewClient(checker *sharedaccess.Checker, svc *service.Client) *Client {
+func NewClient(checker *access.Checker, svc *service.Client) *Client {
 	return &Client{access: checker, svc: svc}
 }
 
@@ -59,6 +59,9 @@ func (h *Client) GetClient(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), serviceID); err != nil {
+		return err
+	}
 	dto, err := h.svc.Get(c.Request().Context(), clientID, serviceID)
 	if err != nil {
 		return err
@@ -81,6 +84,9 @@ func (h *Client) ListClients(c echo.Context) error {
 	}
 	page, size, err := pageParams(c)
 	if err != nil {
+		return err
+	}
+	if err := h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), serviceID); err != nil {
 		return err
 	}
 	dto, err := h.svc.List(c.Request().Context(), serviceID, blocked, restricted, page, size)
@@ -109,6 +115,9 @@ func (h *Client) setBlocked(c echo.Context, blocked bool) error {
 	}
 	serviceID, err := parseUUID("serviceId", req.ServiceId)
 	if err != nil {
+		return err
+	}
+	if err := h.access.CheckServiceInBody(c.Request().Context(), auth.CurrentUser(c), serviceID); err != nil {
 		return err
 	}
 	dto, err := h.svc.SetBlocked(c.Request().Context(), clientID, serviceID, blocked)

@@ -251,6 +251,7 @@ func TestGetDialogDBError(t *testing.T) {
 func TestListDialogs(t *testing.T) {
 	d := newDeps()
 	serviceID, clientID := uuid.New(), uuid.New()
+	d.q.serviceClient = &sqlc.GetServiceClientRow{ClientID: clientID, ServiceID: serviceID}
 	d.q.dialogs = []sqlc.ListDialogsRow{
 		{ID: uuid.New(), ServiceID: serviceID, Type: "private", Status: "active", Created: created, ClientIds: []uuid.UUID{clientID}},
 	}
@@ -281,6 +282,18 @@ func TestListDialogs(t *testing.T) {
 		Size:      10,
 	}, *d.q.listDialogs)
 	require.Equal(t, sqlc.CountDialogsParams{ServiceID: serviceID, Status: ptr("active"), ClientID: &clientID}, *d.q.countDialogs)
+}
+
+func TestListDialogsClientOfAnotherService(t *testing.T) {
+	d := newDeps()
+	clientID := uuid.New()
+	d.q.serviceClient = &sqlc.GetServiceClientRow{ClientID: clientID, ServiceID: uuid.New()}
+
+	rec := testutil.Do(t, d.server(t), http.MethodGet,
+		"/api/dialogs/dialog/list?serviceId="+uuid.NewString()+"&clientId="+clientID.String(), nil)
+
+	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+	require.Nil(t, d.q.listDialogs)
 }
 
 func TestListDialogsDefaults(t *testing.T) {

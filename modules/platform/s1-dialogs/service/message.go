@@ -301,6 +301,11 @@ func (s *Message) Get(ctx context.Context, id, serviceID uuid.UUID) (dialogsapi.
 
 // List возвращает страницу сообщений неудалённых диалогов сервиса, новые первыми.
 func (s *Message) List(ctx context.Context, serviceID uuid.UUID, dialogID *uuid.UUID, page, size int32) (dialogsapi.MessagePageDto, error) {
+	if dialogID != nil {
+		if _, err := s.q.GetDialog(ctx, sqlc.GetDialogParams{ID: *dialogID, ServiceID: serviceID}); err != nil {
+			return dialogsapi.MessagePageDto{}, fmt.Errorf("get dialog: %w", pg.MapErr(err))
+		}
+	}
 	rows, err := s.q.ListMessages(ctx, sqlc.ListMessagesParams{
 		ServiceID: serviceID,
 		DialogID:  dialogID,

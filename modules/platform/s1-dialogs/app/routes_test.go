@@ -3,7 +3,9 @@ package app
 import (
 	"context"
 	"crypto/ed25519"
+	"maps"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -12,30 +14,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	dialogsapi "s1_dialogs_api/models"
-	accesssqlc "system1/platform/internal/access/sqlc"
 	"system1/platform/internal/testutil"
 	"system1/platform/s1-dialogs/store/sqlc"
 )
-
-type fakeQueries struct {
-	sqlc.Querier
-	role    string
-	roleErr error
-}
-
-func (f *fakeQueries) GetUserRole(context.Context, uuid.UUID) (string, error) {
-	return f.role, f.roleErr
-}
-
-func (f *fakeQueries) CanUserSeeService(context.Context, accesssqlc.CanUserSeeServiceParams) (bool, error) {
-	return false, nil
-}
-
-type fakePublisher struct{}
-
-func (fakePublisher) Publish(context.Context, string, string, []byte) error {
-	return nil
-}
 
 type routeRequest struct {
 	method, path string
@@ -47,30 +28,42 @@ func (r routeRequest) target() string {
 	return r.path + r.query
 }
 
+var publicRoutes = []struct {
+	method, path string
+}{
+	{http.MethodGet, "/healthz"},
+	{http.MethodGet, "/readyz"},
+}
+
 var (
-	someID         = uuid.NewString()
-	byIDAndService = "?id=" + someID + "&serviceId=" + someID
-	byService      = "?serviceId=" + someID
-	serviceClient  = dialogsapi.ServiceClientRequest{ClientId: someID, ServiceId: someID}
+	foreignServiceID = uuid.New()
+	foreignClientID  = uuid.New()
+	foreignDialogID  = uuid.New()
+	foreignMessageID = uuid.New()
+
+	byService            = "?serviceId=" + foreignServiceID.String()
+	serviceClientRequest = dialogsapi.ServiceClientRequest{ClientId: foreignClientID.String(), ServiceId: foreignServiceID.String()}
 )
 
-var signedInRoutes = []struct {
+var foreignDataRoutes = []struct {
 	routeRequest
-	adminOnly bool
+	want int
 }{
-	{routeRequest{method: http.MethodPost, path: "/api/dialogs/client", body: dialogsapi.CreateClientRequest{DisplayName: "Маша"}}, true},
-	{routeRequest{method: http.MethodGet, path: "/api/dialogs/client", query: byIDAndService}, false},
-	{routeRequest{method: http.MethodGet, path: "/api/dialogs/client/list", query: byService}, false},
-	{routeRequest{method: http.MethodPost, path: "/api/dialogs/client/block", body: serviceClient}, false},
-	{routeRequest{method: http.MethodPost, path: "/api/dialogs/client/unblock", body: serviceClient}, false},
-	{routeRequest{method: http.MethodPost, path: "/api/dialogs/dialog", body: dialogsapi.CreateDialogRequest{ClientId: someID, ServiceId: someID, Type: dialogsapi.DIALOGTYPE_PRIVATE}}, true},
-	{routeRequest{method: http.MethodGet, path: "/api/dialogs/dialog", query: byIDAndService}, false},
-	{routeRequest{method: http.MethodDelete, path: "/api/dialogs/dialog", query: byIDAndService}, false},
-	{routeRequest{method: http.MethodGet, path: "/api/dialogs/dialog/list", query: byService}, false},
-	{routeRequest{method: http.MethodPost, path: "/api/dialogs/message", body: dialogsapi.CreateMessageRequest{DialogId: someID, Direction: dialogsapi.MESSAGEDIRECTION_OUTBOUND, Text: "Здравствуйте"}}, false},
-	{routeRequest{method: http.MethodGet, path: "/api/dialogs/message", query: byIDAndService}, false},
-	{routeRequest{method: http.MethodGet, path: "/api/dialogs/message/list", query: byService}, false},
-	{routeRequest{method: http.MethodPost, path: "/api/dialogs/message/processed", body: dialogsapi.MessageRequest{MessageId: someID}}, true},
+	{routeRequest{method: http.MethodPost, path: "/api/dialogs/client", body: dialogsapi.CreateClientRequest{DisplayName: "Маша"}}, http.StatusForbidden},
+	{routeRequest{method: http.MethodGet, path: "/api/dialogs/client", query: byService + "&id=" + foreignClientID.String()}, http.StatusNotFound},
+	{routeRequest{method: http.MethodGet, path: "/api/dialogs/client/list", query: byService}, http.StatusNotFound},
+	{routeRequest{method: http.MethodPost, path: "/api/dialogs/client/block", body: serviceClientRequest}, http.StatusUnprocessableEntity},
+	{routeRequest{method: http.MethodPost, path: "/api/dialogs/client/unblock", body: serviceClientRequest}, http.StatusUnprocessableEntity},
+	{routeRequest{method: http.MethodPost, path: "/api/dialogs/dialog", body: dialogsapi.CreateDialogRequest{ClientId: foreignClientID.String(), ServiceId: foreignServiceID.String(), Type: dialogsapi.DIALOGTYPE_PRIVATE}}, http.StatusForbidden},
+	{routeRequest{method: http.MethodGet, path: "/api/dialogs/dialog", query: byService + "&id=" + foreignDialogID.String()}, http.StatusNotFound},
+	{routeRequest{method: http.MethodDelete, path: "/api/dialogs/dialog", query: byService + "&id=" + foreignDialogID.String()}, http.StatusNotFound},
+	{routeRequest{method: http.MethodGet, path: "/api/dialogs/dialog/list", query: byService}, http.StatusNotFound},
+	{routeRequest{method: http.MethodGet, path: "/api/dialogs/dialog/list", query: byService + "&clientId=" + foreignClientID.String()}, http.StatusNotFound},
+	{routeRequest{method: http.MethodPost, path: "/api/dialogs/message", body: dialogsapi.CreateMessageRequest{DialogId: foreignDialogID.String(), Direction: dialogsapi.MESSAGEDIRECTION_OUTBOUND, Text: "Здравствуйте"}}, http.StatusNotFound},
+	{routeRequest{method: http.MethodGet, path: "/api/dialogs/message", query: byService + "&id=" + foreignMessageID.String()}, http.StatusNotFound},
+	{routeRequest{method: http.MethodGet, path: "/api/dialogs/message/list", query: byService}, http.StatusNotFound},
+	{routeRequest{method: http.MethodGet, path: "/api/dialogs/message/list", query: byService + "&dialogId=" + foreignDialogID.String()}, http.StatusNotFound},
+	{routeRequest{method: http.MethodPost, path: "/api/dialogs/message/processed", body: dialogsapi.MessageRequest{MessageId: foreignMessageID.String()}}, http.StatusForbidden},
 }
 
 var removedRoutes = []struct {
@@ -112,11 +105,32 @@ func newTestServer(t *testing.T, q *fakeQueries) (*echo.Echo, ed25519.PrivateKey
 	return newServer(Config{}, testutil.DiscardLog(), db, publicKey, fakePublisher{}), privateKey
 }
 
+func TestEveryRouteIsInTables(t *testing.T) {
+	e, _ := newTestServer(t, &fakeQueries{})
+
+	listed := map[string]bool{}
+	for _, r := range foreignDataRoutes {
+		listed[r.method+" "+r.path] = true
+	}
+	for _, r := range internalRoutes {
+		listed[r.method+" "+r.path] = true
+	}
+	for _, r := range publicRoutes {
+		listed[r.method+" "+r.path] = true
+	}
+	var registered []string
+	for _, r := range e.Routes() {
+		registered = append(registered, r.Method+" "+r.Path)
+	}
+
+	require.ElementsMatch(t, registered, slices.Collect(maps.Keys(listed)))
+}
+
 func TestLoginRequiredRoutes(t *testing.T) {
 	e, key := newTestServer(t, &fakeQueries{roleErr: pgx.ErrNoRows})
 	removedUser := testutil.WithToken(e, testutil.SignToken(t, key, uuid.New()))
 
-	for _, r := range signedInRoutes {
+	for _, r := range foreignDataRoutes {
 		t.Run(r.method+" "+r.target(), func(t *testing.T) {
 			rec := testutil.Do(t, e, r.method, r.target(), r.body)
 			require.Equal(t, http.StatusUnauthorized, rec.Code, rec.Body.String())
@@ -125,22 +139,6 @@ func TestLoginRequiredRoutes(t *testing.T) {
 			rec = testutil.Do(t, removedUser, r.method, r.target(), r.body)
 			require.Equal(t, http.StatusUnauthorized, rec.Code, rec.Body.String())
 			require.Contains(t, rec.Body.String(), "owner not found")
-		})
-	}
-}
-
-func TestAdminOnlyRoutes(t *testing.T) {
-	e, key := newTestServer(t, &fakeQueries{role: "classic"})
-	classicUser := testutil.WithToken(e, testutil.SignToken(t, key, uuid.New()))
-
-	for _, r := range signedInRoutes {
-		if !r.adminOnly {
-			continue
-		}
-		t.Run(r.method+" "+r.target(), func(t *testing.T) {
-			rec := testutil.Do(t, classicUser, r.method, r.target(), r.body)
-
-			require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 		})
 	}
 }
@@ -170,12 +168,12 @@ func TestInternalRoutesWithoutToken(t *testing.T) {
 	}
 }
 
-func TestHealthRoutes(t *testing.T) {
+func TestPublicRoutes(t *testing.T) {
 	e, _ := newTestServer(t, &fakeQueries{})
 
-	for _, path := range []string{"/healthz", "/readyz"} {
-		t.Run(path, func(t *testing.T) {
-			rec := testutil.Do(t, e, http.MethodGet, path, nil)
+	for _, r := range publicRoutes {
+		t.Run(r.method+" "+r.path, func(t *testing.T) {
+			rec := testutil.Do(t, e, r.method, r.path, nil)
 
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		})

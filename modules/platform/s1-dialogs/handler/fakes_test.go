@@ -13,11 +13,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	dialogsroutes "s1_dialogs_api/handlers"
-	"system1/platform/internal/access"
+	sharedaccess "system1/platform/internal/access"
 	accesssqlc "system1/platform/internal/access/sqlc"
 	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/testutil"
+	"system1/platform/s1-dialogs/access"
 	"system1/platform/s1-dialogs/handler"
 	"system1/platform/s1-dialogs/service"
 	"system1/platform/s1-dialogs/store/sqlc"
@@ -28,9 +29,10 @@ var created = time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)
 // fakeQueries подменяет базу: отдаёт заданные строки, запоминает параметры записей, err возвращает каждый запрос.
 type fakeQueries struct {
 	sqlc.Querier
-	err   error
-	calls int
-	role  string
+	err            error
+	calls          int
+	role           string
+	serviceVisible bool
 
 	serviceClient  *sqlc.GetServiceClientRow
 	newClient      *sqlc.CreateClientParams
@@ -74,7 +76,7 @@ func (f *fakeQueries) GetUserRole(context.Context, uuid.UUID) (string, error) {
 }
 
 func (f *fakeQueries) CanUserSeeService(context.Context, accesssqlc.CanUserSeeServiceParams) (bool, error) {
-	return true, nil
+	return f.serviceVisible, nil
 }
 
 func (f *fakeQueries) call() error {
@@ -167,6 +169,16 @@ func (f *fakeQueries) FindPrivateDialog(_ context.Context, _ sqlc.FindPrivateDia
 		return sqlc.DialogsDialog{}, err
 	}
 	if f.dialog == nil {
+		return sqlc.DialogsDialog{}, pgx.ErrNoRows
+	}
+	return *f.dialog, nil
+}
+
+func (f *fakeQueries) GetDialogByID(_ context.Context, id uuid.UUID) (sqlc.DialogsDialog, error) {
+	if err := f.call(); err != nil {
+		return sqlc.DialogsDialog{}, err
+	}
+	if f.dialog == nil || f.dialog.ID != id {
 		return sqlc.DialogsDialog{}, pgx.ErrNoRows
 	}
 	return *f.dialog, nil
@@ -393,7 +405,7 @@ type deps struct {
 }
 
 func newDeps() *deps {
-	return &deps{q: &fakeQueries{role: "admin"}, publisher: &fakePublisher{}}
+	return &deps{q: &fakeQueries{role: "admin", serviceVisible: true}, publisher: &fakePublisher{}}
 }
 
 // server собирает Echo со всеми маршрутами dialogs поверх фейков.
@@ -402,8 +414,8 @@ func (d *deps) server(t testing.TB) http.Handler {
 	e := httpx.New(log)
 	publicKey, privateKey, err := ed25519.GenerateKey(nil)
 	require.NoError(t, err)
-	requireUser := auth.RequireActiveUser(publicKey, access.NewUsers(d.q))
-	checker := access.NewChecker(d.q)
+	requireUser := auth.RequireActiveUser(publicKey, sharedaccess.NewUsers(d.q))
+	checker := access.NewChecker(sharedaccess.NewChecker(d.q), d.q)
 	tx := fakeTx(d.q)
 	client := service.NewClient(d.q)
 	dialog := service.NewDialog(tx, d.q)

@@ -60,6 +60,17 @@ func TestCreateMessageInbound(t *testing.T) {
 	require.Equal(t, []published{{queue: "s1.dialogs.inbound", body: `{"messageId":"` + got.Id + `"}`}}, d.publisher.msgs)
 }
 
+func TestCreateMessageInboundByOwner(t *testing.T) {
+	d := newDeps()
+	d.q.role = "classic"
+	clientID, dialogID := withDialog(d)
+
+	code, got := postMessage(t, d, inbound(clientID, dialogID))
+
+	require.Equal(t, http.StatusCreated, code)
+	require.Equal(t, clientID.String(), got.ClientId)
+}
+
 func TestCreateMessageOnlyFiles(t *testing.T) {
 	d := newDeps()
 	clientID, dialogID := withDialog(d)
@@ -216,6 +227,25 @@ func TestCreateMessageNotFound(t *testing.T) {
 		require.Nil(t, d.q.newMessage)
 		require.Empty(t, d.publisher.msgs)
 	})
+}
+
+func TestCreateMessageForeignDialogLooksMissing(t *testing.T) {
+	d := newDeps()
+	d.q.role = "classic"
+	d.q.serviceVisible = false
+	_, foreignDialogID := withDialog(d)
+	server := d.server(t)
+
+	foreign := testutil.Do(t, server, http.MethodPost, "/api/dialogs/message",
+		map[string]any{"dialogId": foreignDialogID, "direction": "outbound", "text": "Ответ"})
+	missing := testutil.Do(t, server, http.MethodPost, "/api/dialogs/message",
+		map[string]any{"dialogId": uuid.New(), "direction": "outbound", "text": "Ответ"})
+
+	require.Equal(t, http.StatusNotFound, foreign.Code, foreign.Body.String())
+	require.Equal(t, http.StatusNotFound, missing.Code, missing.Body.String())
+	require.Equal(t, missing.Body.String(), foreign.Body.String())
+	require.Nil(t, d.q.newMessage)
+	require.Empty(t, d.publisher.msgs)
 }
 
 func TestCreateMessageInvalid(t *testing.T) {
@@ -532,6 +562,7 @@ func TestGetMessageDBError(t *testing.T) {
 func TestListMessages(t *testing.T) {
 	d := newDeps()
 	serviceID, dialogID := uuid.New(), uuid.New()
+	d.q.dialog = &sqlc.DialogsDialog{ID: dialogID, ServiceID: serviceID}
 	d.q.messages = []sqlc.DialogsMessage{{
 		ID:             uuid.New(),
 		DialogID:       dialogID,
@@ -561,6 +592,17 @@ func TestListMessages(t *testing.T) {
 	}, testutil.DecodeJSON[dialogsapi.MessagePageDto](t, rec))
 	require.Equal(t, sqlc.ListMessagesParams{ServiceID: serviceID, DialogID: &dialogID, Skip: 6, Size: 2}, *d.q.listMessages)
 	require.Equal(t, sqlc.CountMessagesParams{ServiceID: serviceID, DialogID: &dialogID}, *d.q.countMessages)
+}
+
+func TestListMessagesDialogOfAnotherService(t *testing.T) {
+	d := newDeps()
+	_, dialogID := withDialog(d)
+
+	rec := testutil.Do(t, d.server(t), http.MethodGet,
+		"/api/dialogs/message/list?serviceId="+uuid.NewString()+"&dialogId="+dialogID.String(), nil)
+
+	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+	require.Nil(t, d.q.listMessages)
 }
 
 func TestListMessagesDefaults(t *testing.T) {

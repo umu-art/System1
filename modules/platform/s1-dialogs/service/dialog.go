@@ -91,6 +91,11 @@ func (s *Dialog) Get(ctx context.Context, id, serviceID uuid.UUID) (dialogsapi.D
 
 // List возвращает страницу неудалённых диалогов сервиса, сначала со свежими сообщениями, диалоги без сообщений в конце.
 func (s *Dialog) List(ctx context.Context, serviceID uuid.UUID, clientID *uuid.UUID, status *dialogsapi.DialogStatus, page, size int32) (dialogsapi.DialogPageDto, error) {
+	if clientID != nil {
+		if _, err := s.q.GetServiceClient(ctx, sqlc.GetServiceClientParams{ClientID: *clientID, ServiceID: serviceID}); err != nil {
+			return dialogsapi.DialogPageDto{}, fmt.Errorf("get service client: %w", pg.MapErr(err))
+		}
+	}
 	var st *string
 	if status != nil {
 		v := string(*status)
