@@ -11,6 +11,7 @@ import (
 	dialogsapi "s1_dialogs_api/models"
 	"system1/platform/internal/apperr"
 	"system1/platform/internal/pg"
+	"system1/platform/s1-dialogs/access"
 	"system1/platform/s1-dialogs/store/sqlc"
 )
 
@@ -33,19 +34,20 @@ func (s *Dialog) Create(ctx context.Context, clientID, serviceID uuid.UUID, typ 
 		return dialogsapi.DialogDto{}, fmt.Errorf("check client: %w", err)
 	}
 	if !exists {
-		return dialogsapi.DialogDto{}, apperr.NotFound("client not found")
+		return dialogsapi.DialogDto{}, apperr.Unprocessable("client not found")
 	}
 	exists, err = s.q.ServiceExists(ctx, serviceID)
 	if err != nil {
 		return dialogsapi.DialogDto{}, fmt.Errorf("check service: %w", err)
 	}
 	if !exists {
-		return dialogsapi.DialogDto{}, apperr.NotFound("service not found")
+		return dialogsapi.DialogDto{}, apperr.Unprocessable("service not found")
 	}
 
 	var (
 		dialog    sqlc.DialogsDialog
 		clientIDs []uuid.UUID
+		state     access.SendState
 	)
 	err = s.tx(ctx, func(q sqlc.Querier) error {
 		sc := sqlc.CreateServiceClientParams{ServiceID: serviceID, ClientID: clientID}
@@ -68,12 +70,13 @@ func (s *Dialog) Create(ctx context.Context, clientID, serviceID uuid.UUID, typ 
 		if clientIDs, err = q.ListDialogClientIDs(ctx, dialog.ID); err != nil {
 			return fmt.Errorf("list dialog clients: %w", err)
 		}
-		return nil
+		state, err = access.ReadSendState(ctx, q, dialog)
+		return err
 	})
 	if err != nil {
 		return dialogsapi.DialogDto{}, pg.MapErr(err)
 	}
-	return dialogDto(dialog, clientIDs), nil
+	return dialogDto(dialog, clientIDs, state), nil
 }
 
 // Get возвращает неудалённый диалог сервиса.
@@ -86,11 +89,20 @@ func (s *Dialog) Get(ctx context.Context, id, serviceID uuid.UUID) (dialogsapi.D
 	if err != nil {
 		return dialogsapi.DialogDto{}, fmt.Errorf("list dialog clients: %w", err)
 	}
-	return dialogDto(dialog, clientIDs), nil
+	state, err := access.ReadSendState(ctx, s.q, dialog)
+	if err != nil {
+		return dialogsapi.DialogDto{}, err
+	}
+	return dialogDto(dialog, clientIDs, state), nil
 }
 
 // List возвращает страницу неудалённых диалогов сервиса, сначала со свежими сообщениями, диалоги без сообщений в конце.
 func (s *Dialog) List(ctx context.Context, serviceID uuid.UUID, clientID *uuid.UUID, status *dialogsapi.DialogStatus, page, size int32) (dialogsapi.DialogPageDto, error) {
+	if clientID != nil {
+		if _, err := s.q.GetServiceClient(ctx, sqlc.GetServiceClientParams{ClientID: *clientID, ServiceID: serviceID}); err != nil {
+			return dialogsapi.DialogPageDto{}, fmt.Errorf("get service client: %w", pg.MapErr(err))
+		}
+	}
 	var st *string
 	if status != nil {
 		v := string(*status)
@@ -121,7 +133,11 @@ func (s *Dialog) List(ctx context.Context, serviceID uuid.UUID, clientID *uuid.U
 			Status:        row.Status,
 			LastMessageAt: row.LastMessageAt,
 			Removed:       row.Removed,
-		}, row.ClientIds)
+		}, row.ClientIds, access.SendState{
+			DialogStatus:        row.Status,
+			HasBlockedClient:    row.HasBlockedClient,
+			HasRestrictedClient: row.HasRestrictedClient,
+		})
 	}
 	return dialogsapi.DialogPageDto{Items: items, Page: page, Size: size, Total: int32(total)}, nil
 }
@@ -172,18 +188,21 @@ func (s *Dialog) createPrivate(ctx context.Context, q sqlc.Querier, clientID, se
 	return dialog, nil
 }
 
-func dialogDto(row sqlc.DialogsDialog, clientIDs []uuid.UUID) dialogsapi.DialogDto {
+func dialogDto(row sqlc.DialogsDialog, clientIDs []uuid.UUID, state access.SendState) dialogsapi.DialogDto {
 	ids := make([]string, len(clientIDs))
 	for i, id := range clientIDs {
 		ids[i] = id.String()
 	}
+	canSend, restriction := access.CanSendMessage(state)
 	return dialogsapi.DialogDto{
-		Id:            row.ID.String(),
-		ServiceId:     row.ServiceID.String(),
-		ClientIds:     ids,
-		Type:          dialogsapi.DialogType(row.Type),
-		Status:        dialogsapi.DialogStatus(row.Status),
-		LastMessageAt: deref(row.LastMessageAt),
-		Created:       row.Created,
+		Id:              row.ID.String(),
+		ServiceId:       row.ServiceID.String(),
+		ClientIds:       ids,
+		Type:            dialogsapi.DialogType(row.Type),
+		Status:          dialogsapi.DialogStatus(row.Status),
+		CanSendMessage:  canSend,
+		SendRestriction: restriction,
+		LastMessageAt:   deref(row.LastMessageAt),
+		Created:         row.Created,
 	}
 }
