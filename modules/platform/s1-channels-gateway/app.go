@@ -12,6 +12,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	gatewayapi "s1_channels_gateway_api/models"
+	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/logx"
 	"system1/platform/internal/mq"
@@ -46,6 +47,10 @@ func run() error {
 		return err
 	}
 	box, err := secret.New(cfg.TokenKey)
+	if err != nil {
+		return fmt.Errorf("load config: %w", err)
+	}
+	publicKey, err := auth.ParsePublicKey(cfg.JWTPublicKey)
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
@@ -93,7 +98,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	e := newServer(cfg, log, pool, channelService, ingress.NewWebhook(pool, inboxQueue, adapters, inbox.Wake, log))
+	e := newServer(cfg, log, pool, publicKey, channelService, ingress.NewWebhook(pool, inboxQueue, adapters, inbox.Wake, log))
 
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {

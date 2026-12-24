@@ -2,6 +2,8 @@ package auth
 
 import (
 	"crypto/ed25519"
+	"encoding/base64"
+	"errors"
 	"fmt"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -14,6 +16,18 @@ import (
 const CookieName = "s1_token"
 
 const userIDKey = "userID"
+
+// ParsePublicKey читает публичный ключ длиной 32 байта в кодировке base64.
+func ParsePublicKey(value string) (ed25519.PublicKey, error) {
+	key, err := base64.StdEncoding.DecodeString(value)
+	if err != nil {
+		return nil, errors.New("jwt public key must be base64")
+	}
+	if len(key) != ed25519.PublicKeySize {
+		return nil, fmt.Errorf("jwt public key must be %d bytes, got %d", ed25519.PublicKeySize, len(key))
+	}
+	return key, nil
+}
 
 // Parse проверяет подпись и срок жизни токена и возвращает id пользователя.
 func Parse(key ed25519.PublicKey, token string) (uuid.UUID, error) {
