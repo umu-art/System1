@@ -3,58 +3,118 @@ package app
 import (
 	"context"
 	"crypto/ed25519"
+	"maps"
 	"net/http"
-	"net/http/httptest"
+	"slices"
 	"testing"
-	"time"
 
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/labstack/echo/v4"
 	"github.com/stretchr/testify/require"
 
+	gatewayapi "s1_channels_gateway_api/models"
 	"system1/platform/internal/testutil"
+	"system1/platform/s1-channels-gateway/messenger"
+	"system1/platform/s1-channels-gateway/service"
 )
 
-func TestRoutesAuth(t *testing.T) {
-	public, private, err := ed25519.GenerateKey(nil)
-	require.NoError(t, err)
-	token, err := jwt.NewWithClaims(jwt.SigningMethodEdDSA, jwt.MapClaims{
-		"sub": uuid.NewString(),
-		"exp": time.Now().Add(time.Hour).Unix(),
-	}).SignedString(private)
-	require.NoError(t, err)
+type routeRequest struct {
+	method, path string
+	query        string
+	body         any
+}
 
-	const channel = "/api/channels-gateway/channel"
-	tests := []struct {
-		method string
-		target string
-		token  string
-		want   int
-	}{
-		{http.MethodPost, channel, "", http.StatusUnauthorized},
-		{http.MethodGet, channel, "", http.StatusUnauthorized},
-		{http.MethodPut, channel, "", http.StatusUnauthorized},
-		{http.MethodDelete, channel, "", http.StatusUnauthorized},
-		{http.MethodGet, channel + "/list", "", http.StatusUnauthorized},
-		{http.MethodGet, channel + "?id=x", token, http.StatusBadRequest},
+func (r routeRequest) target() string {
+	return r.path + r.query
+}
 
-		{http.MethodPost, "/api/channels-gateway/webhook", "", http.StatusBadRequest},
-		{http.MethodGet, "/healthz", "", http.StatusOK},
+var publicRoutes = []struct {
+	method, path string
+	want         int
+}{
+	{http.MethodGet, "/healthz", http.StatusOK},
+	{http.MethodGet, "/readyz", http.StatusOK},
+	{http.MethodPost, "/api/channels-gateway/webhook", http.StatusBadRequest},
+}
+
+const channelPath = "/api/channels-gateway/channel"
+
+var (
+	foreignServiceID = uuid.New()
+	foreignChannelID = uuid.New()
+
+	byChannel = "?id=" + foreignChannelID.String()
+)
+
+var foreignDataRoutes = []struct {
+	routeRequest
+	message string
+}{
+	{routeRequest{method: http.MethodPost, path: channelPath, body: gatewayapi.CreateChannelRequest{ServiceId: foreignServiceID.String(), Platform: gatewayapi.CHANNELPLATFORM_TELEGRAM, Token: "111:a"}}, "service not found"},
+	{routeRequest{method: http.MethodGet, path: channelPath, query: byChannel}, "channel not found"},
+	{routeRequest{method: http.MethodPut, path: channelPath, body: gatewayapi.UpdateChannelRequest{Id: foreignChannelID.String(), Token: "111:a"}}, "channel not found"},
+	{routeRequest{method: http.MethodDelete, path: channelPath, query: byChannel}, "channel not found"},
+	{routeRequest{method: http.MethodGet, path: channelPath + "/list", query: "?serviceId=" + foreignServiceID.String()}, "service not found"},
+}
+
+func newTestServer(t *testing.T, q *fakeQueries) (*echo.Echo, ed25519.PrivateKey) {
+	t.Helper()
+	publicKey, privateKey, err := ed25519.GenerateKey(nil)
+	require.NoError(t, err)
+	db := database{
+		queries:       q,
+		accessQueries: q,
+		ping:          func(context.Context) error { return nil },
 	}
-	db := database{ping: func(context.Context) error { return nil }}
-	e := newServer(Config{}, testutil.DiscardLog(), db, public, nil, nil)
+	channel, err := service.NewChannel(q, messenger.Adapters{}, nil, nil, service.ChannelConfig{PublicDomain: "gateway.test"})
+	require.NoError(t, err)
+	return newServer(Config{}, testutil.DiscardLog(), db, publicKey, channel, nil), privateKey
+}
 
-	for _, tt := range tests {
-		t.Run(tt.method+" "+tt.target, func(t *testing.T) {
-			req := httptest.NewRequestWithContext(t.Context(), tt.method, tt.target, nil)
-			if tt.token != "" {
-				req.AddCookie(&http.Cookie{Name: "s1_token", Value: tt.token})
-			}
-			rec := httptest.NewRecorder()
+func TestEveryRouteIsInTables(t *testing.T) {
+	e, _ := newTestServer(t, &fakeQueries{})
 
-			e.ServeHTTP(rec, req)
+	listed := map[string]bool{}
+	for _, r := range foreignDataRoutes {
+		listed[r.method+" "+r.path] = true
+	}
+	for _, r := range publicRoutes {
+		listed[r.method+" "+r.path] = true
+	}
+	var registered []string
+	for _, r := range e.Routes() {
+		registered = append(registered, r.Method+" "+r.Path)
+	}
 
-			require.Equal(t, tt.want, rec.Code, rec.Body.String())
+	require.ElementsMatch(t, registered, slices.Collect(maps.Keys(listed)))
+}
+
+func TestLoginRequiredRoutes(t *testing.T) {
+	e, key := newTestServer(t, &fakeQueries{roleErr: pgx.ErrNoRows})
+	removedUser := testutil.WithToken(e, testutil.SignToken(t, key, uuid.New()))
+
+	for _, r := range foreignDataRoutes {
+		t.Run(r.method+" "+r.target(), func(t *testing.T) {
+			rec := testutil.Do(t, e, r.method, r.target(), r.body)
+			require.Equal(t, http.StatusUnauthorized, rec.Code, rec.Body.String())
+			require.Contains(t, rec.Body.String(), "token required")
+
+			rec = testutil.Do(t, removedUser, r.method, r.target(), r.body)
+			require.Equal(t, http.StatusUnauthorized, rec.Code, rec.Body.String())
+			require.Contains(t, rec.Body.String(), "owner not found")
+		})
+	}
+}
+
+func TestPublicRoutes(t *testing.T) {
+	e, _ := newTestServer(t, &fakeQueries{})
+
+	for _, r := range publicRoutes {
+		t.Run(r.method+" "+r.path, func(t *testing.T) {
+			rec := testutil.Do(t, e, r.method, r.path, nil)
+
+			require.Equal(t, r.want, rec.Code, rec.Body.String())
 		})
 	}
 }
