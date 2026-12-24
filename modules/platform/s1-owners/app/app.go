@@ -84,7 +84,7 @@ func newHandlers(cfg Config, log *slog.Logger, pool *pgxpool.Pool, tokens *token
 	oauthLogin := service.NewOAuthLogin(q, oauthClient, login)
 	return handlers{
 		owner:   handler.NewOwner(service.NewOwner(tx, q, users)),
-		service: handler.NewService(service.NewService(q)),
+		service: handler.NewService(service.NewService(q, users)),
 		auth:    handler.NewAuth(login, oauthLogin, service.NewProfile(q), cfg.TokenTTL, cfg.OAuthCookieTTL),
 		context: handler.NewContext(service.NewContext(users)),
 	}

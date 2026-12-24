@@ -19,6 +19,7 @@ import (
 	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/testutil"
+	"system1/platform/s1-owners/access"
 	"system1/platform/s1-owners/handler"
 	"system1/platform/s1-owners/service"
 	"system1/platform/s1-owners/store/sqlc"
@@ -29,30 +30,48 @@ const servicePath = "/api/owners/service"
 // fakeQueries подменяет базу: отдаёт заданную строку или ошибку и запоминает аргументы запросов.
 type fakeQueries struct {
 	sqlc.Querier
-	row    sqlc.OwnersService
-	err    error
-	id     uuid.UUID
-	calls  int
-	create *sqlc.CreateServiceParams
-	update *sqlc.UpdateServiceParams
+	row         sqlc.OwnersService
+	err         error
+	id          uuid.UUID
+	calls       int
+	role        string
+	roleErr     error
+	roleUserIDs []uuid.UUID
+	create      *sqlc.CreateServiceParams
+	update      *sqlc.UpdateServiceParams
 	// removed — сколько сервисов «удаляет» RemoveService.
 	removed int64
 	list    *sqlc.ListServicesParams
 	rows    []sqlc.OwnersService
 	total   int64
 	// countOwner — ownerId, с которым вызван CountServices.
-	countOwner *uuid.UUID
+	countOwner           *uuid.UUID
+	ownerServicesVisible bool
+	visibilities         []serviceVisibility
 }
 
-func (f *fakeQueries) GetService(_ context.Context, id uuid.UUID) (sqlc.OwnersService, error) {
+type serviceVisibility struct {
+	userID            uuid.UUID
+	canSeeAllServices bool
+}
+
+func (f *fakeQueries) GetUserRole(_ context.Context, id uuid.UUID) (string, error) {
 	f.calls++
-	f.id = id
+	f.roleUserIDs = append(f.roleUserIDs, id)
+	return f.role, f.roleErr
+}
+
+func (f *fakeQueries) GetService(_ context.Context, arg sqlc.GetServiceParams) (sqlc.OwnersService, error) {
+	f.calls++
+	f.id = arg.ID
+	f.visibilities = append(f.visibilities, serviceVisibility{arg.UserID, arg.CanSeeAllServices})
 	return f.row, f.err
 }
 
 func (f *fakeQueries) CreateService(_ context.Context, arg sqlc.CreateServiceParams) (sqlc.OwnersService, error) {
 	f.calls++
 	f.create = &arg
+	f.visibilities = append(f.visibilities, serviceVisibility{arg.UserID, arg.CanSeeAllServices})
 	if f.err != nil {
 		return sqlc.OwnersService{}, f.err
 	}
@@ -68,6 +87,7 @@ func (f *fakeQueries) CreateService(_ context.Context, arg sqlc.CreateServicePar
 func (f *fakeQueries) UpdateService(_ context.Context, arg sqlc.UpdateServiceParams) (sqlc.OwnersService, error) {
 	f.calls++
 	f.update = &arg
+	f.visibilities = append(f.visibilities, serviceVisibility{arg.UserID, arg.CanSeeAllServices})
 	if f.err != nil {
 		return sqlc.OwnersService{}, f.err
 	}
@@ -77,20 +97,31 @@ func (f *fakeQueries) UpdateService(_ context.Context, arg sqlc.UpdateServicePar
 	return row, nil
 }
 
-func (f *fakeQueries) RemoveService(_ context.Context, id uuid.UUID) (int64, error) {
+func (f *fakeQueries) RemoveService(_ context.Context, arg sqlc.RemoveServiceParams) (int64, error) {
 	f.calls++
-	f.id = id
+	f.id = arg.ID
+	f.visibilities = append(f.visibilities, serviceVisibility{arg.UserID, arg.CanSeeAllServices})
 	return f.removed, f.err
 }
 
 func (f *fakeQueries) ListServices(_ context.Context, arg sqlc.ListServicesParams) ([]sqlc.OwnersService, error) {
 	f.calls++
 	f.list = &arg
+	f.visibilities = append(f.visibilities, serviceVisibility{arg.UserID, arg.CanSeeAllServices})
 	return f.rows, f.err
 }
 
-func (f *fakeQueries) CountServices(_ context.Context, ownerID *uuid.UUID) (int64, error) {
-	f.countOwner = ownerID
+func (f *fakeQueries) CanUserSeeOwnerServices(_ context.Context, arg sqlc.CanUserSeeOwnerServicesParams) (bool, error) {
+	f.calls++
+	f.id = arg.OwnerID
+	f.visibilities = append(f.visibilities, serviceVisibility{arg.UserID, arg.CanSeeAllServices})
+	return f.ownerServicesVisible, f.err
+}
+
+func (f *fakeQueries) CountServices(_ context.Context, arg sqlc.CountServicesParams) (int64, error) {
+	f.calls++
+	f.countOwner = arg.OwnerID
+	f.visibilities = append(f.visibilities, serviceVisibility{arg.UserID, arg.CanSeeAllServices})
 	return f.total, f.err
 }
 
@@ -98,7 +129,7 @@ func setupService(t *testing.T, q *fakeQueries) *echo.Echo {
 	t.Helper()
 	e := httpx.New(slog.New(slog.DiscardHandler))
 	requireUser := auth.RequireUser(newTokens(t, testPrivateKey, testTokenTTL).PublicKey())
-	ownersroutes.RouteServiceAPI(e, handler.NewService(service.NewService(q)), requireUser)
+	ownersroutes.RouteServiceAPI(e, handler.NewService(service.NewService(q, access.NewUsers(q))), requireUser)
 	return e
 }
 
@@ -182,8 +213,9 @@ func TestCreateService(t *testing.T) {
 	rec := sendAsSignedInUser(t, setupService(t, q), http.MethodPost, servicePath, req)
 
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
-	description := "Поздравления"
-	require.Equal(t, sqlc.CreateServiceParams{OwnerID: ownerID, Name: "Дед Мороз", Description: &description}, *q.create)
+	require.Equal(t, ownerID, q.create.OwnerID)
+	require.Equal(t, "Дед Мороз", q.create.Name)
+	require.Equal(t, ptr("Поздравления"), q.create.Description)
 	dto := testutil.DecodeJSON[ownersapi.ServiceDto](t, rec)
 	require.NotEmpty(t, dto.Id)
 	require.Equal(t, ownersapi.ServiceDto{
@@ -252,8 +284,9 @@ func TestUpdateService(t *testing.T) {
 	rec := sendAsSignedInUser(t, setupService(t, q), http.MethodPut, servicePath, req)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	newDescription := "Поздравления"
-	require.Equal(t, sqlc.UpdateServiceParams{ID: q.row.ID, Name: "Дед Мороз", Description: &newDescription}, *q.update)
+	require.Equal(t, q.row.ID, q.update.ID)
+	require.Equal(t, "Дед Мороз", q.update.Name)
+	require.Equal(t, ptr("Поздравления"), q.update.Description)
 	require.Equal(t, ownersapi.ServiceDto{
 		Id:          q.row.ID.String(),
 		OwnerId:     q.row.OwnerID.String(),
@@ -354,13 +387,16 @@ func TestListServices(t *testing.T) {
 		Name:    "Дед Мороз",
 		Created: time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC),
 	}
-	q := &fakeQueries{rows: []sqlc.OwnersService{row}, total: 41}
+	q := &fakeQueries{rows: []sqlc.OwnersService{row}, total: 41, ownerServicesVisible: true}
 
 	rec := sendAsSignedInUser(t, setupService(t, q), http.MethodGet,
 		servicePath+"/list?ownerId="+row.OwnerID.String()+"&page=2&size=10", nil)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	require.Equal(t, sqlc.ListServicesParams{OwnerID: &row.OwnerID, Skip: 20, Size: 10}, *q.list)
+	require.Equal(t, row.OwnerID, q.id)
+	require.Equal(t, &row.OwnerID, q.list.OwnerID)
+	require.EqualValues(t, 20, q.list.Skip)
+	require.EqualValues(t, 10, q.list.Size)
 	require.Equal(t, &row.OwnerID, q.countOwner)
 	require.Equal(t, ownersapi.ServicePageDto{
 		Items: []ownersapi.ServiceDto{{
@@ -381,7 +417,9 @@ func TestListServicesDefaults(t *testing.T) {
 	rec := sendAsSignedInUser(t, setupService(t, q), http.MethodGet, servicePath+"/list", nil)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	require.Equal(t, sqlc.ListServicesParams{Skip: 0, Size: 20}, *q.list)
+	require.Nil(t, q.list.OwnerID)
+	require.Zero(t, q.list.Skip)
+	require.EqualValues(t, 20, q.list.Size)
 	require.Nil(t, q.countOwner)
 	require.JSONEq(t, `{"items":[],"page":0,"size":20,"total":0}`, rec.Body.String())
 }
@@ -412,4 +450,65 @@ func TestListServicesDBError(t *testing.T) {
 
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 	require.NotContains(t, rec.Body.String(), "connection refused")
+}
+
+func TestListServicesOwnerNotFound(t *testing.T) {
+	q := &fakeQueries{ownerServicesVisible: false}
+
+	rec := sendAsSignedInUser(t, setupService(t, q), http.MethodGet, servicePath+"/list?ownerId="+uuid.NewString(), nil)
+
+	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+	require.Contains(t, rec.Body.String(), "owner not found")
+	require.Nil(t, q.list)
+}
+
+func serviceRequests(id, ownerID uuid.UUID) map[string]requestWithExpectedResult {
+	return map[string]requestWithExpectedResult{
+		"get":           {http.MethodGet, servicePath + "?id=" + id.String(), nil, http.StatusOK, 1},
+		"create":        {http.MethodPost, servicePath, ownersapi.CreateServiceRequest{OwnerId: ownerID.String(), Name: "Дед Мороз"}, http.StatusCreated, 1},
+		"update":        {http.MethodPut, servicePath, ownersapi.UpdateServiceRequest{Id: id.String(), Name: "Дед Мороз"}, http.StatusOK, 1},
+		"delete":        {http.MethodDelete, servicePath + "?id=" + id.String(), nil, http.StatusNoContent, 1},
+		"list":          {http.MethodGet, servicePath + "/list", nil, http.StatusOK, 2},
+		"list by owner": {http.MethodGet, servicePath + "/list?ownerId=" + ownerID.String(), nil, http.StatusOK, 3},
+	}
+}
+
+func TestServiceQueriesUseUserFromTokenAndRoleFromDatabase(t *testing.T) {
+	for _, tt := range []struct {
+		role, tokenRole   string
+		canSeeAllServices bool
+	}{
+		{"classic", "admin", false},
+		{"admin", "classic", true},
+	} {
+		for name, req := range serviceRequests(uuid.New(), uuid.New()) {
+			t.Run(tt.role+" "+name, func(t *testing.T) {
+				q := &fakeQueries{role: tt.role, removed: 1, ownerServicesVisible: true}
+				userID := uuid.New()
+				token := issueToken(t, userID, tt.tokenRole)
+
+				rec := doWithTokenBody(t, setupService(t, q), req.method, req.target, token, req.body)
+
+				require.Equal(t, req.status, rec.Code, rec.Body.String())
+				require.Equal(t, []uuid.UUID{userID}, q.roleUserIDs)
+				require.Len(t, q.visibilities, req.queries)
+				for _, visibility := range q.visibilities {
+					require.Equal(t, serviceVisibility{userID, tt.canSeeAllServices}, visibility)
+				}
+			})
+		}
+	}
+}
+
+func TestServiceRequestsByRemovedUserAreUnauthorized(t *testing.T) {
+	for name, req := range serviceRequests(uuid.New(), uuid.New()) {
+		t.Run(name, func(t *testing.T) {
+			q := &fakeQueries{roleErr: pgx.ErrNoRows, removed: 1, ownerServicesVisible: true}
+
+			rec := sendAsSignedInUser(t, setupService(t, q), req.method, req.target, req.body)
+
+			require.Equal(t, http.StatusUnauthorized, rec.Code, rec.Body.String())
+			require.Empty(t, q.visibilities)
+		})
+	}
 }

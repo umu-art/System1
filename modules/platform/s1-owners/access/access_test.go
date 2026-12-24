@@ -16,7 +16,6 @@ func TestUserPermissions(t *testing.T) {
 			user := access.User{User: sharedaccess.NewUser(uuid.New(), role)}
 
 			require.Equal(t, allowed, user.CanSeeAllOwners())
-			require.Equal(t, allowed, user.CanSeeAllServices())
 			require.Equal(t, allowed, user.CanCreateOwner())
 		})
 	}

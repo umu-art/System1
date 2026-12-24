@@ -31,9 +31,8 @@ const ownerPath = "/api/owners/owner"
 // fakeOwners подменяет базу владельцев: запоминает аргументы и отдаёт заданную строку или ошибку.
 type fakeOwners struct {
 	sqlc.Querier
-	err   error
-	calls int
-	// role и roleErr отдаёт GetUserRole.
+	err         error
+	calls       int
 	role        string
 	roleErr     error
 	roleUserIDs []uuid.UUID
@@ -155,8 +154,7 @@ func TestCreateOwner(t *testing.T) {
 	req := newOwnerRequest()
 	req.FirstName = "  Иван "
 	adminID := uuid.New()
-	token, err := newTokens(t, testPrivateKey, testTokenTTL).Issue(adminID, "classic")
-	require.NoError(t, err)
+	token := issueToken(t, adminID, "classic")
 
 	rec := doWithTokenBody(t, setupOwner(t, q), http.MethodPost, ownerPath, token, req)
 
@@ -174,10 +172,9 @@ func TestCreateOwner(t *testing.T) {
 	}, dto)
 }
 
-func TestCreateOwnerByClassicUser(t *testing.T) {
+func TestCreateOwnerByClassicUserIsForbidden(t *testing.T) {
 	q := &fakeOwners{role: "classic"}
-	token, err := newTokens(t, testPrivateKey, testTokenTTL).Issue(uuid.New(), "admin")
-	require.NoError(t, err)
+	token := issueToken(t, uuid.New(), "admin")
 
 	rec := doWithTokenBody(t, setupOwner(t, q), http.MethodPost, ownerPath, token, newOwnerRequest())
 
@@ -186,10 +183,9 @@ func TestCreateOwnerByClassicUser(t *testing.T) {
 	require.Nil(t, q.create)
 }
 
-func TestCreateOwnerByRemovedUser(t *testing.T) {
+func TestCreateOwnerByRemovedUserIsUnauthorized(t *testing.T) {
 	q := &fakeOwners{roleErr: pgx.ErrNoRows}
-	token, err := newTokens(t, testPrivateKey, testTokenTTL).Issue(uuid.New(), "admin")
-	require.NoError(t, err)
+	token := issueToken(t, uuid.New(), "admin")
 
 	rec := doWithTokenBody(t, setupOwner(t, q), http.MethodPost, ownerPath, token, newOwnerRequest())
 
@@ -444,15 +440,8 @@ func TestListOwnersInvalid(t *testing.T) {
 	}
 }
 
-type ownerRequest struct {
-	method, target string
-	body           any
-	status         int
-	queries        int
-}
-
-func ownerRequestsExceptCreate(id uuid.UUID) map[string]ownerRequest {
-	return map[string]ownerRequest{
+func ownerRequestsExceptCreate(id uuid.UUID) map[string]requestWithExpectedResult {
+	return map[string]requestWithExpectedResult{
 		"get":    {http.MethodGet, ownerPath + "?id=" + id.String(), nil, http.StatusOK, 1},
 		"update": {http.MethodPut, ownerPath, ownersapi.UpdateOwnerRequest{Id: id.String(), FirstName: "Пётр", LastName: "Иванов"}, http.StatusOK, 1},
 		"delete": {http.MethodDelete, ownerPath + "?id=" + id.String(), nil, http.StatusNoContent, 1},
@@ -472,8 +461,7 @@ func TestOwnerQueriesUseUserFromTokenAndRoleFromDatabase(t *testing.T) {
 			t.Run(tt.role+" "+name, func(t *testing.T) {
 				q := &fakeOwners{role: tt.role, row: newOwnerRow(), removed: 1}
 				userID := uuid.New()
-				token, err := newTokens(t, testPrivateKey, testTokenTTL).Issue(userID, tt.tokenRole)
-				require.NoError(t, err)
+				token := issueToken(t, userID, tt.tokenRole)
 
 				rec := doWithTokenBody(t, setupOwner(t, q), req.method, req.target, token, req.body)
 
@@ -488,7 +476,7 @@ func TestOwnerQueriesUseUserFromTokenAndRoleFromDatabase(t *testing.T) {
 	}
 }
 
-func TestOwnerRequestsByRemovedUser(t *testing.T) {
+func TestOwnerRequestsByRemovedUserAreUnauthorized(t *testing.T) {
 	for name, req := range ownerRequestsExceptCreate(uuid.New()) {
 		t.Run(name, func(t *testing.T) {
 			q := &fakeOwners{roleErr: pgx.ErrNoRows, removed: 1}
