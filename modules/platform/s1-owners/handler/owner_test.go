@@ -32,6 +32,7 @@ const ownerPath = "/api/owners/owner"
 // fakeOwners подменяет базу владельцев: запоминает аргументы и отдаёт заданную строку или ошибку.
 type fakeOwners struct {
 	sqlc.Querier
+	accessQueries
 	err         error
 	calls       int
 	role        string
@@ -138,7 +139,7 @@ func setupOwner(t *testing.T, q *fakeOwners) *echo.Echo {
 	t.Helper()
 	e := httpx.New(slog.New(slog.DiscardHandler))
 	requireUser := auth.RequireActiveUser(newTokens(t, testPrivateKey, testTokenTTL).PublicKey(), sharedaccess.NewUsers(q))
-	checker := access.NewChecker(sharedaccess.NewChecker(), q)
+	checker := access.NewChecker(sharedaccess.NewChecker(nil), q)
 	ownersroutes.RouteOwnerAPI(e, handler.NewOwner(checker, service.NewOwner(fakeTx(q), q)), requireUser)
 	return e
 }

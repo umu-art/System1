@@ -46,7 +46,7 @@ type handlers struct {
 }
 
 func newHandlers(cfg Config, log *slog.Logger, db database, tokens *token.Issuer) handlers {
-	checker := access.NewChecker(sharedaccess.NewChecker(), db.queries)
+	checker := access.NewChecker(sharedaccess.NewChecker(db.accessQueries), db.queries)
 	allowed := service.NewAllowedEmails(cfg.AllowedEmails)
 	log.Info("allowed emails", "allowed_emails.enabled", len(allowed) > 0, "allowed_emails.count", len(allowed))
 	sender := mail.NewSender(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUsername, cfg.SMTPPassword)
@@ -65,7 +65,7 @@ func newHandlers(cfg Config, log *slog.Logger, db database, tokens *token.Issuer
 	oauthLogin := service.NewOAuthLogin(db.queries, oauthClient, login)
 	return handlers{
 		owner:   handler.NewOwner(checker, service.NewOwner(db.tx, db.queries)),
-		service: handler.NewService(service.NewService(db.queries)),
+		service: handler.NewService(checker, service.NewService(db.queries)),
 		auth:    handler.NewAuth(login, oauthLogin, service.NewProfile(db.queries), cfg.TokenTTL, cfg.OAuthCookieTTL),
 		context: handler.NewContext(),
 	}

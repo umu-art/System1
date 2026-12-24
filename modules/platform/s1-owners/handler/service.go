@@ -14,17 +14,19 @@ import (
 	"system1/platform/internal/apperr"
 	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
+	"system1/platform/s1-owners/access"
 	"system1/platform/s1-owners/service"
 )
 
 const maxServiceNameLen = 1024
 
 type Service struct {
-	svc *service.Service
+	access *access.Checker
+	svc    *service.Service
 }
 
-func NewService(svc *service.Service) *Service {
-	return &Service{svc: svc}
+func NewService(checker *access.Checker, svc *service.Service) *Service {
+	return &Service{access: checker, svc: svc}
 }
 
 func (h *Service) GetService(c echo.Context) error {
@@ -32,7 +34,10 @@ func (h *Service) GetService(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	dto, err := h.svc.Get(c.Request().Context(), auth.CurrentUser(c), id)
+	if err := h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), id); err != nil {
+		return err
+	}
+	dto, err := h.svc.Get(c.Request().Context(), id)
 	if err != nil {
 		return err
 	}
@@ -52,7 +57,10 @@ func (h *Service) CreateService(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	dto, err := h.svc.Create(c.Request().Context(), auth.CurrentUser(c), ownerID, name, strings.TrimSpace(req.Description))
+	if err := h.access.CheckOwnerInBody(c.Request().Context(), auth.CurrentUser(c), ownerID); err != nil {
+		return err
+	}
+	dto, err := h.svc.Create(c.Request().Context(), ownerID, name, strings.TrimSpace(req.Description))
 	if err != nil {
 		return err
 	}
@@ -72,7 +80,10 @@ func (h *Service) UpdateService(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	dto, err := h.svc.Update(c.Request().Context(), auth.CurrentUser(c), id, name, strings.TrimSpace(req.Description))
+	if err := h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), id); err != nil {
+		return err
+	}
+	dto, err := h.svc.Update(c.Request().Context(), id, name, strings.TrimSpace(req.Description))
 	if err != nil {
 		return err
 	}
@@ -84,7 +95,10 @@ func (h *Service) DeleteService(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := h.svc.Delete(c.Request().Context(), auth.CurrentUser(c), id); err != nil {
+	if err := h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), id); err != nil {
+		return err
+	}
+	if err := h.svc.Delete(c.Request().Context(), id); err != nil {
 		return err
 	}
 	return c.NoContent(http.StatusNoContent)
@@ -103,7 +117,11 @@ func (h *Service) ListServices(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	dto, err := h.svc.List(c.Request().Context(), auth.CurrentUser(c), ownerID, page, size)
+	scope, err := h.access.ServiceListScope(c.Request().Context(), auth.CurrentUser(c), ownerID)
+	if err != nil {
+		return err
+	}
+	dto, err := h.svc.List(c.Request().Context(), scope, page, size)
 	if err != nil {
 		return err
 	}

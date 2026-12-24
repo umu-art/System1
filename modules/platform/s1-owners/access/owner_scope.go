@@ -1,6 +1,8 @@
 package access
 
 import (
+	"context"
+
 	"github.com/google/uuid"
 
 	sharedaccess "system1/platform/internal/access"
@@ -24,6 +26,16 @@ func OwnerListScope(user sharedaccess.User) OwnerScope {
 		return OwnerScope{all: true}
 	}
 	return OwnerScope{ownerID: user.ID}
+}
+
+func (c *Checker) ServiceListScope(ctx context.Context, user sharedaccess.User, ownerID *uuid.UUID) (OwnerScope, error) {
+	if ownerID == nil {
+		return OwnerListScope(user), nil
+	}
+	if err := c.CheckOwner(ctx, user, *ownerID); err != nil {
+		return OwnerScope{}, err
+	}
+	return OwnerScope{ownerID: *ownerID}, nil
 }
 
 func CanSeeAllOwners(user sharedaccess.User) bool {

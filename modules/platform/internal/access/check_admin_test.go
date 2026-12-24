@@ -11,7 +11,7 @@ import (
 )
 
 func TestCheckAdmin(t *testing.T) {
-	checker := access.NewChecker()
+	checker := access.NewChecker(nil)
 
 	require.NoError(t, checker.CheckAdmin(access.NewUser(uuid.New(), "admin")))
 

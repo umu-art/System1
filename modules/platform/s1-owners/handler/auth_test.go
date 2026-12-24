@@ -22,6 +22,7 @@ import (
 	ownersroutes "s1_owners_api/handlers"
 	ownersapi "s1_owners_api/models"
 	"system1/platform/internal/access"
+	accesssqlc "system1/platform/internal/access/sqlc"
 	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/testutil"
@@ -51,6 +52,7 @@ const (
 
 type fakeAuth struct {
 	sqlc.Querier
+	accessQueries
 	calls int
 	// codeHash и codeErr отдаёт UseLoginAttempt.
 	codeHash string
@@ -80,6 +82,9 @@ func (f *fakeAuth) SaveLoginCode(_ context.Context, arg sqlc.SaveLoginCodeParams
 	f.save = &arg
 	return f.saved, f.saveErr
 }
+
+// accessQueries даёт фейкам базы владельцев остальные методы запросов internal/access.
+type accessQueries = accesssqlc.Querier
 
 type fakeSender struct {
 	err   error
@@ -239,7 +244,6 @@ type requestWithExpectedResult struct {
 	method, target string
 	body           any
 	status         int
-	queries        int
 }
 
 func sendAsSignedInUser(t *testing.T, e *echo.Echo, method, target string, body any) *httptest.ResponseRecorder {

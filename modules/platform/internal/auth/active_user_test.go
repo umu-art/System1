@@ -15,12 +15,14 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"system1/platform/internal/access"
+	"system1/platform/internal/access/sqlc"
 	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/testutil"
 )
 
 type fakeUsers struct {
+	sqlc.Querier
 	role    string
 	err     error
 	userIDs []uuid.UUID

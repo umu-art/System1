@@ -1,7 +1,11 @@
 package access
 
-type Checker struct{}
+import "system1/platform/internal/access/sqlc"
 
-func NewChecker() *Checker {
-	return &Checker{}
+type Checker struct {
+	q sqlc.Querier
+}
+
+func NewChecker(q sqlc.Querier) *Checker {
+	return &Checker{q: q}
 }

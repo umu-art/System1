@@ -9,8 +9,8 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	ownersapi "s1_owners_api/models"
-	"system1/platform/internal/access"
 	"system1/platform/internal/apperr"
+	"system1/platform/s1-owners/access"
 	"system1/platform/s1-owners/store/sqlc"
 )
 
@@ -22,12 +22,8 @@ func NewService(q sqlc.Querier) *Service {
 	return &Service{q: q}
 }
 
-func (s *Service) Get(ctx context.Context, user access.User, id uuid.UUID) (ownersapi.ServiceDto, error) {
-	row, err := s.q.GetService(ctx, sqlc.GetServiceParams{
-		ID:                id,
-		UserID:            user.ID,
-		CanSeeAllServices: user.CanSeeAllServices(),
-	})
+func (s *Service) Get(ctx context.Context, id uuid.UUID) (ownersapi.ServiceDto, error) {
+	row, err := s.q.GetService(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ownersapi.ServiceDto{}, apperr.NotFound("service not found")
 	}
@@ -37,13 +33,11 @@ func (s *Service) Get(ctx context.Context, user access.User, id uuid.UUID) (owne
 	return serviceDto(row), nil
 }
 
-func (s *Service) Create(ctx context.Context, user access.User, ownerID uuid.UUID, name, description string) (ownersapi.ServiceDto, error) {
+func (s *Service) Create(ctx context.Context, ownerID uuid.UUID, name, description string) (ownersapi.ServiceDto, error) {
 	row, err := s.q.CreateService(ctx, sqlc.CreateServiceParams{
-		OwnerID:           ownerID,
-		UserID:            user.ID,
-		CanSeeAllServices: user.CanSeeAllServices(),
-		Name:              name,
-		Description:       nullable(description),
+		OwnerID:     ownerID,
+		Name:        name,
+		Description: nullable(description),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ownersapi.ServiceDto{}, apperr.Unprocessable("owner not found")
@@ -54,13 +48,11 @@ func (s *Service) Create(ctx context.Context, user access.User, ownerID uuid.UUI
 	return serviceDto(row), nil
 }
 
-func (s *Service) Update(ctx context.Context, user access.User, id uuid.UUID, name, description string) (ownersapi.ServiceDto, error) {
+func (s *Service) Update(ctx context.Context, id uuid.UUID, name, description string) (ownersapi.ServiceDto, error) {
 	row, err := s.q.UpdateService(ctx, sqlc.UpdateServiceParams{
-		ID:                id,
-		UserID:            user.ID,
-		CanSeeAllServices: user.CanSeeAllServices(),
-		Name:              name,
-		Description:       nullable(description),
+		ID:          id,
+		Name:        name,
+		Description: nullable(description),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ownersapi.ServiceDto{}, apperr.NotFound("service not found")
@@ -71,12 +63,8 @@ func (s *Service) Update(ctx context.Context, user access.User, id uuid.UUID, na
 	return serviceDto(row), nil
 }
 
-func (s *Service) Delete(ctx context.Context, user access.User, id uuid.UUID) error {
-	n, err := s.q.RemoveService(ctx, sqlc.RemoveServiceParams{
-		ID:                id,
-		UserID:            user.ID,
-		CanSeeAllServices: user.CanSeeAllServices(),
-	})
+func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
+	n, err := s.q.RemoveService(ctx, id)
 	if err != nil {
 		return fmt.Errorf("remove service: %w", err)
 	}
@@ -86,34 +74,19 @@ func (s *Service) Delete(ctx context.Context, user access.User, id uuid.UUID) er
 	return nil
 }
 
-func (s *Service) List(ctx context.Context, user access.User, ownerID *uuid.UUID, page, size int32) (ownersapi.ServicePageDto, error) {
-	if ownerID != nil {
-		visible, err := s.q.CanUserSeeOwnerServices(ctx, sqlc.CanUserSeeOwnerServicesParams{
-			OwnerID:           *ownerID,
-			UserID:            user.ID,
-			CanSeeAllServices: user.CanSeeAllServices(),
-		})
-		if err != nil {
-			return ownersapi.ServicePageDto{}, fmt.Errorf("check owner services access: %w", err)
-		}
-		if !visible {
-			return ownersapi.ServicePageDto{}, apperr.NotFound("owner not found")
-		}
-	}
+func (s *Service) List(ctx context.Context, scope access.OwnerScope, page, size int32) (ownersapi.ServicePageDto, error) {
 	rows, err := s.q.ListServices(ctx, sqlc.ListServicesParams{
-		OwnerID:           ownerID,
-		UserID:            user.ID,
-		CanSeeAllServices: user.CanSeeAllServices(),
-		Skip:              int64(page) * int64(size),
-		Size:              size,
+		AllOwners: scope.AllOwners(),
+		OwnerID:   scope.OwnerID(),
+		Skip:      int64(page) * int64(size),
+		Size:      size,
 	})
 	if err != nil {
 		return ownersapi.ServicePageDto{}, fmt.Errorf("list services: %w", err)
 	}
 	total, err := s.q.CountServices(ctx, sqlc.CountServicesParams{
-		OwnerID:           ownerID,
-		UserID:            user.ID,
-		CanSeeAllServices: user.CanSeeAllServices(),
+		AllOwners: scope.AllOwners(),
+		OwnerID:   scope.OwnerID(),
 	})
 	if err != nil {
 		return ownersapi.ServicePageDto{}, fmt.Errorf("count services: %w", err)
