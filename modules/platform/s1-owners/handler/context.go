@@ -5,6 +5,7 @@ import (
 
 	"github.com/labstack/echo/v4"
 
+	"system1/platform/internal/auth"
 	"system1/platform/s1-owners/service"
 )
 
@@ -17,7 +18,7 @@ func NewContext(svc *service.Context) *Context {
 }
 
 func (h *Context) GetContext(c echo.Context) error {
-	dto, err := h.svc.Get(c.Request().Context(), currentOwner(c))
+	dto, err := h.svc.Get(c.Request().Context(), auth.UserID(c))
 	if err != nil {
 		return err
 	}

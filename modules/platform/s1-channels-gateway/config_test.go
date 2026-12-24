@@ -17,6 +17,7 @@ func setRequiredEnv(t *testing.T) {
 		"FILES_URL":             "http://files",
 		"RABBITMQ_URL":          "amqp://localhost",
 		"CHANNEL_TOKEN_KEY":     "key",
+		"JWT_PUBLIC_KEY":        "key",
 		"INBOX_WORKERS":         "1",
 		"OUTBOX_WORKERS":        "1",
 		"PUBLIC_DOMAIN":         "gateway.test",

@@ -1,15 +1,18 @@
 -- name: GetChannel :one
-select id,
-       created,
-       updated,
-       service_id,
-       platform,
-       external_bot_id,
-       bot_username,
-       status
-from channels_gateway.channels
-where id = @id
-  and not removed;
+select c.id,
+       c.created,
+       c.updated,
+       c.service_id,
+       c.platform,
+       c.external_bot_id,
+       c.bot_username,
+       c.status
+from channels_gateway.channels c
+         join owners.services s on s.id = c.service_id
+where c.id = @id
+  and not c.removed
+  and s.owner_id = @user_id
+  and not s.removed;
 
 -- name: ListChannels :many
 select id,
@@ -34,8 +37,8 @@ where service_id = @service_id
   and not removed
   and (sqlc.narg('status')::varchar is null or status = sqlc.narg('status'));
 
--- name: ServiceExists :one
-select exists(select 1 from owners.services where id = @id and not removed);
+-- name: ServiceOwned :one
+select exists(select 1 from owners.services where id = @id and owner_id = @user_id and not removed);
 
 -- name: BotConnected :one
 select exists(select 1
@@ -73,8 +76,17 @@ returning id,
     bot_username,
     status;
 
--- name: GetChannelBot :one
-select platform, external_bot_id, token, secret
+-- name: GetOwnedChannelBot :one
+select c.platform, c.external_bot_id, c.token, c.secret
+from channels_gateway.channels c
+         join owners.services s on s.id = c.service_id
+where c.id = @id
+  and not c.removed
+  and s.owner_id = @user_id
+  and not s.removed;
+
+-- name: GetSweepChannelBot :one
+select platform, token
 from channels_gateway.channels
 where id = @id
   and not removed;

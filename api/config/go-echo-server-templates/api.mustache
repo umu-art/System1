@@ -11,8 +11,8 @@ type {{classname}} interface {
 {{/operation}}
 }{{/operations}}
 
-func Route{{classname}}(e *echo.Echo, handler {{classname}}) {
+func Route{{classname}}(e *echo.Echo, handler {{classname}}, middleware ...echo.MiddlewareFunc) {
 {{#operations}}{{#operation}}
-    e.{{httpMethod.toUpperCase}}("{{{basePathWithoutHost}}}{{{path}}}", handler.{{operationId}})
+    e.{{httpMethod.toUpperCase}}("{{{basePathWithoutHost}}}{{{path}}}", handler.{{operationId}}, middleware...)
 {{/operation}}{{/operations}}
 }

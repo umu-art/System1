@@ -26,6 +26,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ChannelDto'
+        '401':
+          description: Токена нет, он неверный или истёк
+        '404':
+          description: Сервиса нет
     get:
       tags:
         - channel
@@ -47,6 +51,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ChannelDto'
+        '401':
+          description: Токена нет, он неверный или истёк
+        '404':
+          description: Канала нет
     put:
       tags:
         - channel
@@ -66,6 +74,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ChannelDto'
+        '401':
+          description: Токена нет, он неверный или истёк
+        '404':
+          description: Канала нет
     delete:
       tags:
         - channel
@@ -83,6 +95,10 @@ paths:
       responses:
         '204':
           description: Канал удалён, шлюз больше не получает сообщения бота
+        '401':
+          description: Токена нет, он неверный или истёк
+        '404':
+          description: Канала нет
 
   /api/channels-gateway/channel/list:
     get:
@@ -129,6 +145,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ChannelPageDto'
+        '401':
+          description: Токена нет, он неверный или истёк
+        '404':
+          description: Сервиса нет
 
   /api/channels-gateway/webhook:
     post:

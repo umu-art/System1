@@ -1,6 +1,8 @@
 package service_test
 
 import (
+	"encoding/base64"
+	"strings"
 	"testing"
 	"time"
 
@@ -8,18 +10,22 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"system1/platform/internal/auth"
 	"system1/platform/s1-owners/service"
 )
 
-const testSecret = "test-secret"
+func encodedKey(size int) string {
+	return base64.StdEncoding.EncodeToString([]byte(strings.Repeat("k", size)))
+}
 
-func TestTokensIssueParse(t *testing.T) {
-	tokens := service.NewTokens(testSecret, time.Hour)
+func TestTokensIssue(t *testing.T) {
+	tokens, err := service.NewTokens(encodedKey(32), time.Hour)
+	require.NoError(t, err)
 	id := uuid.New()
 	token, err := tokens.Issue(id, "classic")
 	require.NoError(t, err)
 
-	got, err := tokens.Parse(token)
+	got, err := auth.Parse(tokens.PublicKey(), token)
 	require.NoError(t, err)
 	require.Equal(t, id, got)
 
@@ -32,51 +38,24 @@ func TestTokensIssueParse(t *testing.T) {
 	require.Contains(t, claims, "exp")
 }
 
-func TestTokensExpired(t *testing.T) {
-	tokens := service.NewTokens(testSecret, -time.Minute)
-	token, err := tokens.Issue(uuid.New(), "classic")
-	require.NoError(t, err)
+func TestNewTokensInvalidKey(t *testing.T) {
+	tests := []struct {
+		name string
+		key  string
+	}{
+		{"empty", ""},
+		{"not base64", "not base64!"},
+		{"short", encodedKey(31)},
+		{"long", encodedKey(64)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := service.NewTokens(tt.key, time.Hour)
 
-	_, err = tokens.Parse(token)
-	require.ErrorIs(t, err, jwt.ErrTokenExpired)
-}
-
-func TestTokensWrongSecret(t *testing.T) {
-	token, err := service.NewTokens("other-secret", time.Hour).Issue(uuid.New(), "classic")
-	require.NoError(t, err)
-
-	_, err = service.NewTokens(testSecret, time.Hour).Parse(token)
-	require.ErrorIs(t, err, jwt.ErrTokenSignatureInvalid)
-}
-
-func TestTokensRejectsOtherAlgorithm(t *testing.T) {
-	token, err := jwt.NewWithClaims(jwt.SigningMethodHS512, jwt.MapClaims{
-		"sub": uuid.NewString(),
-		"exp": time.Now().Add(time.Hour).Unix(),
-	}).SignedString([]byte(testSecret))
-	require.NoError(t, err)
-
-	_, err = service.NewTokens(testSecret, time.Hour).Parse(token)
-	require.Error(t, err)
-}
-
-func TestTokensRequiresExpiration(t *testing.T) {
-	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"sub": uuid.NewString(),
-	}).SignedString([]byte(testSecret))
-	require.NoError(t, err)
-
-	_, err = service.NewTokens(testSecret, time.Hour).Parse(token)
-	require.Error(t, err)
-}
-
-func TestTokensRejectsBadSubject(t *testing.T) {
-	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"sub": "not-a-uuid",
-		"exp": time.Now().Add(time.Hour).Unix(),
-	}).SignedString([]byte(testSecret))
-	require.NoError(t, err)
-
-	_, err = service.NewTokens(testSecret, time.Hour).Parse(token)
-	require.Error(t, err)
+			require.Error(t, err)
+			if tt.key != "" {
+				require.NotContains(t, err.Error(), tt.key)
+			}
+		})
+	}
 }
