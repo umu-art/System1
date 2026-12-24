@@ -7,8 +7,7 @@ returning id, created, first_name, last_name, email;
 select id, created, first_name, last_name, email
 from owners.owners
 where id = @id
-  and not removed
-  and (@can_see_all_owners::boolean or id = @user_id);
+  and not removed;
 
 -- name: UpdateOwner :one
 update owners.owners
@@ -17,7 +16,6 @@ set first_name = @first_name,
     updated    = now()
 where id = @id
   and not removed
-  and (@can_see_all_owners::boolean or id = @user_id)
 returning id, created, first_name, last_name, email;
 
 -- name: RemoveOwner :execrows
@@ -25,8 +23,7 @@ update owners.owners
 set removed = true,
     updated = now()
 where id = @id
-  and not removed
-  and (@can_see_all_owners::boolean or id = @user_id);
+  and not removed;
 
 -- name: RemoveOwnerServices :exec
 update owners.services
@@ -39,7 +36,7 @@ where owner_id = @owner_id
 select id, created, first_name, last_name, email
 from owners.owners
 where not removed
-  and (@can_see_all_owners::boolean or id = @user_id)
+  and (@all_owners::boolean or id = @owner_id)
 order by created desc, id desc
 limit @size::int offset @skip::bigint;
 
@@ -47,4 +44,11 @@ limit @size::int offset @skip::bigint;
 select count(*)
 from owners.owners
 where not removed
-  and (@can_see_all_owners::boolean or id = @user_id);
+  and (@all_owners::boolean or id = @owner_id);
+
+-- name: CanUserSeeOwner :one
+select exists (select 1
+               from owners.owners
+               where id = @owner_id
+                 and not removed
+                 and (@can_see_all_owners::boolean or id = @user_id));

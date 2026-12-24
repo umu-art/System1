@@ -34,11 +34,9 @@ func (s *Profile) Get(ctx context.Context, id uuid.UUID) (ownersapi.OwnerDto, er
 
 func (s *Profile) Update(ctx context.Context, id uuid.UUID, firstName, lastName string) (ownersapi.OwnerDto, error) {
 	row, err := s.q.UpdateOwner(ctx, sqlc.UpdateOwnerParams{
-		ID:              id,
-		UserID:          id,
-		CanSeeAllOwners: false,
-		FirstName:       nullable(firstName),
-		LastName:        nullable(lastName),
+		ID:        id,
+		FirstName: nullable(firstName),
+		LastName:  nullable(lastName),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ownersapi.OwnerDto{}, apperr.Unauthenticated("owner not found")

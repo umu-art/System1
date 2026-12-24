@@ -47,13 +47,9 @@ func Parse(key ed25519.PublicKey, token string) (uuid.UUID, error) {
 func RequireUser(key ed25519.PublicKey) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
-			cookie, err := c.Cookie(CookieName)
-			if err != nil || cookie.Value == "" {
-				return apperr.Unauthenticated("token required")
-			}
-			id, err := Parse(key, cookie.Value)
+			id, err := readUserIDFromCookie(c, key)
 			if err != nil {
-				return apperr.Wrap(apperr.KindUnauthenticated, "invalid token", err)
+				return err
 			}
 			c.Set(userIDKey, id)
 			return next(c)
@@ -64,4 +60,16 @@ func RequireUser(key ed25519.PublicKey) echo.MiddlewareFunc {
 func UserID(c echo.Context) uuid.UUID {
 	id, _ := c.Get(userIDKey).(uuid.UUID)
 	return id
+}
+
+func readUserIDFromCookie(c echo.Context, key ed25519.PublicKey) (uuid.UUID, error) {
+	cookie, err := c.Cookie(CookieName)
+	if err != nil || cookie.Value == "" {
+		return uuid.Nil, apperr.Unauthenticated("token required")
+	}
+	id, err := Parse(key, cookie.Value)
+	if err != nil {
+		return uuid.Nil, apperr.Wrap(apperr.KindUnauthenticated, "invalid token", err)
+	}
+	return id, nil
 }

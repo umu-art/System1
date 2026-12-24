@@ -5,22 +5,23 @@ import (
 
 	"github.com/labstack/echo/v4"
 
+	ownersapi "s1_owners_api/models"
 	"system1/platform/internal/auth"
-	"system1/platform/s1-owners/service"
+	"system1/platform/s1-owners/access"
 )
 
-type Context struct {
-	svc *service.Context
-}
+type Context struct{}
 
-func NewContext(svc *service.Context) *Context {
-	return &Context{svc: svc}
+func NewContext() *Context {
+	return &Context{}
 }
 
 func (h *Context) GetContext(c echo.Context) error {
-	dto, err := h.svc.Get(c.Request().Context(), auth.UserID(c))
-	if err != nil {
-		return err
-	}
-	return c.JSON(http.StatusOK, dto)
+	user := auth.CurrentUser(c)
+	return c.JSON(http.StatusOK, ownersapi.OwnerContextDto{
+		OwnerId:               user.ID.String(),
+		CanSeeAllOwners:       access.CanSeeAllOwners(user),
+		CanSeeAllServices:     user.CanSeeAllServices(),
+		CanUseAdminOperations: user.CanUseAdminOperations(),
+	})
 }

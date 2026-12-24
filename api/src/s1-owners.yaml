@@ -564,6 +564,7 @@ components:
         - ownerId
         - canSeeAllOwners
         - canSeeAllServices
+        - canUseAdminOperations
       properties:
         ownerId:
           type: string
@@ -575,6 +576,9 @@ components:
         canSeeAllServices:
           type: boolean
           description: Может видеть все сервисы и всё, что к ним привязано. Иначе видит только свои сервисы.
+        canUseAdminOperations:
+          type: boolean
+          description: Может выполнять операции, доступные только админу.
 
     CreateOwnerRequest:
       type: object

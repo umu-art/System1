@@ -31,6 +31,10 @@ func (u User) CanSeeAllServices() bool {
 	return u.IsAdmin()
 }
 
+func (u User) CanUseAdminOperations() bool {
+	return u.IsAdmin()
+}
+
 type Users struct {
 	q sqlc.Querier
 }

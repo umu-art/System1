@@ -21,10 +21,11 @@ import (
 
 	ownersroutes "s1_owners_api/handlers"
 	ownersapi "s1_owners_api/models"
+	"system1/platform/internal/access"
+	accesssqlc "system1/platform/internal/access/sqlc"
 	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/testutil"
-	"system1/platform/s1-owners/access"
 	"system1/platform/s1-owners/handler"
 	"system1/platform/s1-owners/oauth"
 	"system1/platform/s1-owners/service"
@@ -51,6 +52,7 @@ const (
 
 type fakeAuth struct {
 	sqlc.Querier
+	accessQueries
 	calls int
 	// codeHash и codeErr отдаёт UseLoginAttempt.
 	codeHash string
@@ -80,6 +82,9 @@ func (f *fakeAuth) SaveLoginCode(_ context.Context, arg sqlc.SaveLoginCodeParams
 	f.save = &arg
 	return f.saved, f.saveErr
 }
+
+// accessQueries даёт фейкам базы владельцев остальные методы запросов internal/access.
+type accessQueries = accesssqlc.Querier
 
 type fakeSender struct {
 	err   error
@@ -135,9 +140,7 @@ func (f *fakeAuth) GetOwnerWithRole(_ context.Context, id uuid.UUID) (sqlc.GetOw
 	return f.owner, f.ownerErr
 }
 
-func (f *fakeAuth) GetUserRole(_ context.Context, id uuid.UUID) (string, error) {
-	f.calls++
-	f.ownerID = id
+func (f *fakeAuth) GetUserRole(context.Context, uuid.UUID) (string, error) {
 	return f.owner.Role, f.ownerErr
 }
 
@@ -182,7 +185,7 @@ func setupAuthAllowed(t *testing.T, q *fakeAuth, sender *fakeSender, providers o
 	t.Helper()
 	tokens := newTokens(t, testPrivateKey, testTokenTTL)
 	e := httpx.New(testutil.DiscardLog())
-	requireUser := auth.RequireUser(tokens.PublicKey())
+	requireUser := auth.RequireActiveUser(tokens.PublicKey(), access.NewUsers(q))
 	codes := service.CodeSettings{TTL: testCodeTTL, MaxAttempts: testMaxAttempts, ResendInterval: testResend}
 	oauthClient := oauth.NewClient(httpx.NewExternalClient("oauth", time.Second, testutil.DiscardLog()), oauth.Settings{
 		Providers:    providers,
@@ -194,7 +197,7 @@ func setupAuthAllowed(t *testing.T, q *fakeAuth, sender *fakeSender, providers o
 	oauthLogin := service.NewOAuthLogin(q, oauthClient, login)
 	authHandler := handler.NewAuth(login, oauthLogin, service.NewProfile(q), testTokenTTL, testOAuthCookieTTL)
 	ownersroutes.RouteAuthAPI(e, authHandler, handler.OnlyFor(mePath, requireUser))
-	ownersroutes.RouteContextAPI(e, handler.NewContext(service.NewContext(access.NewUsers(q))), requireUser)
+	ownersroutes.RouteContextAPI(e, handler.NewContext(), requireUser)
 	return e, tokens
 }
 
@@ -241,7 +244,6 @@ type requestWithExpectedResult struct {
 	method, target string
 	body           any
 	status         int
-	queries        int
 }
 
 func sendAsSignedInUser(t *testing.T, e *echo.Echo, method, target string, body any) *httptest.ResponseRecorder {
@@ -593,7 +595,7 @@ func TestUpdateMe(t *testing.T) {
 	rec := doWithTokenBody(t, e, http.MethodPut, mePath, token, ownersapi.UpdateMeRequest{FirstName: "  Иван ", LastName: "Петров"})
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	require.Equal(t, sqlc.UpdateOwnerParams{ID: q.owner.ID, UserID: q.owner.ID, FirstName: ptr("Иван"), LastName: ptr("Петров")}, *q.update)
+	require.Equal(t, sqlc.UpdateOwnerParams{ID: q.owner.ID, FirstName: ptr("Иван"), LastName: ptr("Петров")}, *q.update)
 	require.Equal(t, ownersapi.OwnerDto{
 		Id:        q.owner.ID.String(),
 		FirstName: "Иван",

@@ -32,9 +32,10 @@ func TestGetContext(t *testing.T) {
 
 			require.Equal(t, http.StatusOK, rec.Code)
 			require.Equal(t, ownersapi.OwnerContextDto{
-				OwnerId:           q.owner.ID.String(),
-				CanSeeAllOwners:   tt.all,
-				CanSeeAllServices: tt.all,
+				OwnerId:               q.owner.ID.String(),
+				CanSeeAllOwners:       tt.all,
+				CanSeeAllServices:     tt.all,
+				CanUseAdminOperations: tt.all,
 			}, testutil.DecodeJSON[ownersapi.OwnerContextDto](t, rec))
 		})
 	}

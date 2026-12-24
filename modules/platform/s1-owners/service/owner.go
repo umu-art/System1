@@ -18,23 +18,15 @@ import (
 const uniqueEmail = "uk_owners_email"
 
 type Owner struct {
-	tx    Tx
-	q     sqlc.Querier
-	users *access.Users
+	tx Tx
+	q  sqlc.Querier
 }
 
-func NewOwner(tx Tx, q sqlc.Querier, users *access.Users) *Owner {
-	return &Owner{tx: tx, q: q, users: users}
+func NewOwner(tx Tx, q sqlc.Querier) *Owner {
+	return &Owner{tx: tx, q: q}
 }
 
-func (s *Owner) Create(ctx context.Context, userID uuid.UUID, req ownersapi.CreateOwnerRequest) (ownersapi.OwnerDto, error) {
-	user, err := s.users.FindByID(ctx, userID)
-	if err != nil {
-		return ownersapi.OwnerDto{}, err
-	}
-	if !user.CanCreateOwner() {
-		return ownersapi.OwnerDto{}, apperr.Forbidden("not allowed to create owners")
-	}
+func (s *Owner) Create(ctx context.Context, req ownersapi.CreateOwnerRequest) (ownersapi.OwnerDto, error) {
 	row, err := s.q.CreateOwner(ctx, sqlc.CreateOwnerParams{
 		FirstName: nullable(req.FirstName),
 		LastName:  nullable(req.LastName),
@@ -49,16 +41,8 @@ func (s *Owner) Create(ctx context.Context, userID uuid.UUID, req ownersapi.Crea
 	return ownerDto(sqlc.GetOwnerRow(row)), nil
 }
 
-func (s *Owner) Get(ctx context.Context, userID, id uuid.UUID) (ownersapi.OwnerDto, error) {
-	user, err := s.users.FindByID(ctx, userID)
-	if err != nil {
-		return ownersapi.OwnerDto{}, err
-	}
-	row, err := s.q.GetOwner(ctx, sqlc.GetOwnerParams{
-		ID:              id,
-		UserID:          user.ID,
-		CanSeeAllOwners: user.CanSeeAllOwners(),
-	})
+func (s *Owner) Get(ctx context.Context, id uuid.UUID) (ownersapi.OwnerDto, error) {
+	row, err := s.q.GetOwner(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ownersapi.OwnerDto{}, apperr.NotFound("owner not found")
 	}
@@ -68,17 +52,11 @@ func (s *Owner) Get(ctx context.Context, userID, id uuid.UUID) (ownersapi.OwnerD
 	return ownerDto(row), nil
 }
 
-func (s *Owner) Update(ctx context.Context, userID, id uuid.UUID, firstName, lastName string) (ownersapi.OwnerDto, error) {
-	user, err := s.users.FindByID(ctx, userID)
-	if err != nil {
-		return ownersapi.OwnerDto{}, err
-	}
+func (s *Owner) Update(ctx context.Context, id uuid.UUID, firstName, lastName string) (ownersapi.OwnerDto, error) {
 	row, err := s.q.UpdateOwner(ctx, sqlc.UpdateOwnerParams{
-		ID:              id,
-		UserID:          user.ID,
-		CanSeeAllOwners: user.CanSeeAllOwners(),
-		FirstName:       nullable(firstName),
-		LastName:        nullable(lastName),
+		ID:        id,
+		FirstName: nullable(firstName),
+		LastName:  nullable(lastName),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ownersapi.OwnerDto{}, apperr.NotFound("owner not found")
@@ -89,17 +67,9 @@ func (s *Owner) Update(ctx context.Context, userID, id uuid.UUID, firstName, las
 	return ownerDto(sqlc.GetOwnerRow(row)), nil
 }
 
-func (s *Owner) Delete(ctx context.Context, userID, id uuid.UUID) error {
-	user, err := s.users.FindByID(ctx, userID)
-	if err != nil {
-		return err
-	}
+func (s *Owner) Delete(ctx context.Context, id uuid.UUID) error {
 	return s.tx(ctx, func(q sqlc.Querier) error {
-		n, err := q.RemoveOwner(ctx, sqlc.RemoveOwnerParams{
-			ID:              id,
-			UserID:          user.ID,
-			CanSeeAllOwners: user.CanSeeAllOwners(),
-		})
+		n, err := q.RemoveOwner(ctx, id)
 		if err != nil {
 			return fmt.Errorf("remove owner: %w", err)
 		}
@@ -113,23 +83,19 @@ func (s *Owner) Delete(ctx context.Context, userID, id uuid.UUID) error {
 	})
 }
 
-func (s *Owner) List(ctx context.Context, userID uuid.UUID, page, size int32) (ownersapi.OwnerPageDto, error) {
-	user, err := s.users.FindByID(ctx, userID)
-	if err != nil {
-		return ownersapi.OwnerPageDto{}, err
-	}
+func (s *Owner) List(ctx context.Context, scope access.OwnerScope, page, size int32) (ownersapi.OwnerPageDto, error) {
 	rows, err := s.q.ListOwners(ctx, sqlc.ListOwnersParams{
-		UserID:          user.ID,
-		CanSeeAllOwners: user.CanSeeAllOwners(),
-		Skip:            int64(page) * int64(size),
-		Size:            size,
+		AllOwners: scope.AllOwners(),
+		OwnerID:   scope.OwnerID(),
+		Skip:      int64(page) * int64(size),
+		Size:      size,
 	})
 	if err != nil {
 		return ownersapi.OwnerPageDto{}, fmt.Errorf("list owners: %w", err)
 	}
 	total, err := s.q.CountOwners(ctx, sqlc.CountOwnersParams{
-		UserID:          user.ID,
-		CanSeeAllOwners: user.CanSeeAllOwners(),
+		AllOwners: scope.AllOwners(),
+		OwnerID:   scope.OwnerID(),
 	})
 	if err != nil {
 		return ownersapi.OwnerPageDto{}, fmt.Errorf("count owners: %w", err)
