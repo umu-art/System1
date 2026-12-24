@@ -75,7 +75,7 @@ func (s *Inbox) receive(ctx context.Context, bot channels.Bot, msg messenger.Mes
 	if err != nil {
 		return err
 	}
-	err = s.save(ctx, bot, dialogID, clientID, msg)
+	err = s.unblockDialogAndSaveMessage(ctx, bot, dialogID, clientID, msg)
 	if dialogGone(err) {
 		if err := s.q.ClearBindingDialog(ctx, sqlc.ClearBindingDialogParams{ID: b.ID, DialogID: dialogID}); err != nil {
 			return fmt.Errorf("clear binding dialog: %w", err)
@@ -84,7 +84,7 @@ func (s *Inbox) receive(ctx context.Context, bot channels.Bot, msg messenger.Mes
 		if dialogID, err = s.dialog(ctx, b, clientID, bot.ServiceID); err != nil {
 			return err
 		}
-		err = s.save(ctx, bot, dialogID, clientID, msg)
+		err = s.unblockDialogAndSaveMessage(ctx, bot, dialogID, clientID, msg)
 	}
 	if err != nil {
 		return err
@@ -158,6 +158,24 @@ func (s *Inbox) dialog(ctx context.Context, b sqlc.GetBindingRow, clientID, serv
 		return uuid.Nil, fmt.Errorf("set binding dialog: %w", err)
 	}
 	return id, nil
+}
+
+func (s *Inbox) unblockDialogAndSaveMessage(ctx context.Context, bot channels.Bot, dialogID, clientID uuid.UUID, msg messenger.Message) error {
+	if err := s.unblockDialogIfClientBlockedBot(ctx, dialogID); err != nil {
+		return err
+	}
+	return s.save(ctx, bot, dialogID, clientID, msg)
+}
+
+func (s *Inbox) unblockDialogIfClientBlockedBot(ctx context.Context, dialogID uuid.UUID) error {
+	blocked, err := s.q.IsClientBlockedBot(ctx, dialogID)
+	if err != nil {
+		return fmt.Errorf("check client blocked bot: %w", err)
+	}
+	if !blocked {
+		return nil
+	}
+	return s.dialogs.MarkDialogClientUnblocked(ctx, dialogID)
 }
 
 func (s *Inbox) save(ctx context.Context, bot channels.Bot, dialogID, clientID uuid.UUID, msg messenger.Message) error {

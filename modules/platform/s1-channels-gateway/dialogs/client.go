@@ -48,7 +48,7 @@ func (c *Client) RemoveDialogs(ctx context.Context, ids []uuid.UUID) error {
 // CreateClient заводит клиента в сервисе диалогов.
 func (c *Client) CreateClient(ctx context.Context, req dialogsapi.CreateClientRequest) (dialogsapi.ClientDto, error) {
 	var dto dialogsapi.ClientDto
-	if err := c.create(ctx, "create client", "/internal/dialogs/client", req, &dto); err != nil {
+	if err := c.postExpecting(ctx, "create client", "/internal/dialogs/client", req, http.StatusCreated, &dto); err != nil {
 		return dialogsapi.ClientDto{}, err
 	}
 	return dto, nil
@@ -57,7 +57,7 @@ func (c *Client) CreateClient(ctx context.Context, req dialogsapi.CreateClientRe
 // CreateDialog создаёт личный диалог клиента с сервисом или возвращает уже существующий.
 func (c *Client) CreateDialog(ctx context.Context, req dialogsapi.CreateDialogRequest) (dialogsapi.DialogDto, error) {
 	var dto dialogsapi.DialogDto
-	if err := c.create(ctx, "create dialog", "/internal/dialogs/dialog", req, &dto); err != nil {
+	if err := c.postExpecting(ctx, "create dialog", "/internal/dialogs/dialog", req, http.StatusCreated, &dto); err != nil {
 		return dialogsapi.DialogDto{}, err
 	}
 	return dto, nil
@@ -65,28 +65,25 @@ func (c *Client) CreateDialog(ctx context.Context, req dialogsapi.CreateDialogRe
 
 // CreateMessage сохраняет сообщение, повтор с тем же externalId не создаёт второе.
 func (c *Client) CreateMessage(ctx context.Context, req dialogsapi.CreateMessageRequest) error {
-	return c.create(ctx, "create message", "/internal/dialogs/message", req, nil)
+	return c.postExpecting(ctx, "create message", "/internal/dialogs/message", req, http.StatusCreated, nil)
 }
 
 // ReportMessageDelivery сохраняет результат отправки ответа, повтор перезаписывает его.
 func (c *Client) ReportMessageDelivery(ctx context.Context, req dialogsapi.MessageDeliveryRequest) error {
-	const op = "report message delivery"
-	status, err := c.post(ctx, "/internal/dialogs/message/delivery", req, http.StatusOK, nil)
-	if err != nil {
-		return fmt.Errorf("%s: %w", op, err)
-	}
-	if status != http.StatusOK {
-		return statusError(op, status)
-	}
-	return nil
+	return c.postExpecting(ctx, "report message delivery", "/internal/dialogs/message/delivery", req, http.StatusOK, nil)
 }
 
-func (c *Client) create(ctx context.Context, op, path string, req, resp any) error {
-	status, err := c.post(ctx, path, req, http.StatusCreated, resp)
+func (c *Client) MarkDialogClientUnblocked(ctx context.Context, dialogID uuid.UUID) error {
+	req := dialogsapi.DialogRequest{DialogId: dialogID.String()}
+	return c.postExpecting(ctx, "mark dialog client unblocked", "/internal/dialogs/dialog/client-unblocked", req, http.StatusOK, nil)
+}
+
+func (c *Client) postExpecting(ctx context.Context, op, path string, req any, want int, resp any) error {
+	status, err := c.post(ctx, path, req, want, resp)
 	if err != nil {
 		return fmt.Errorf("%s: %w", op, err)
 	}
-	if status != http.StatusCreated {
+	if status != want {
 		return statusError(op, status)
 	}
 	return nil

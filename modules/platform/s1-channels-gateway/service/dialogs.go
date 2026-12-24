@@ -15,4 +15,5 @@ type Dialogs interface {
 	CreateDialog(ctx context.Context, req dialogsapi.CreateDialogRequest) (dialogsapi.DialogDto, error)
 	CreateMessage(ctx context.Context, req dialogsapi.CreateMessageRequest) error
 	ReportMessageDelivery(ctx context.Context, req dialogsapi.MessageDeliveryRequest) error
+	MarkDialogClientUnblocked(ctx context.Context, dialogID uuid.UUID) error
 }

@@ -181,3 +181,24 @@ func TestReportMessageDeliveryNotFound(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, apperr.KindNotFound, ae.Kind)
 }
+
+func TestMarkDialogClientUnblocked(t *testing.T) {
+	id := uuid.New()
+	status := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/internal/dialogs/dialog/client-unblocked", r.URL.Path)
+		var req dialogsapi.DialogRequest
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+		require.Equal(t, dialogsapi.DialogRequest{DialogId: id.String()}, req)
+		w.WriteHeader(status)
+	}))
+	t.Cleanup(srv.Close)
+	client := New(srv.URL, testutil.DiscardLog())
+
+	require.NoError(t, client.MarkDialogClientUnblocked(t.Context(), id))
+
+	status = http.StatusUnprocessableEntity
+	ae, ok := apperr.As(client.MarkDialogClientUnblocked(t.Context(), id))
+	require.True(t, ok)
+	require.Equal(t, apperr.KindUnprocessable, ae.Kind)
+}
