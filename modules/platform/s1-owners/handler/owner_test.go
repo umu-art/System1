@@ -49,11 +49,9 @@ type fakeOwners struct {
 	list            *sqlc.ListOwnersParams
 	rows            []sqlc.ListOwnersRow
 	total           int64
-	count           *sqlc.CountOwnersParams
-	// ownerVisible — ответ CanUserSeeOwner.
-	ownerVisible  bool
-	ownerCheckErr error
-	ownerChecks   []sqlc.CanUserSeeOwnerParams
+	ownerVisible    bool
+	ownerCheckErr   error
+	ownerChecks     []sqlc.CanUserSeeOwnerParams
 }
 
 func (f *fakeOwners) GetUserRole(_ context.Context, id uuid.UUID) (string, error) {
@@ -120,9 +118,8 @@ func (f *fakeOwners) ListOwners(_ context.Context, arg sqlc.ListOwnersParams) ([
 	return f.rows, f.err
 }
 
-func (f *fakeOwners) CountOwners(_ context.Context, arg sqlc.CountOwnersParams) (int64, error) {
+func (f *fakeOwners) CountOwners(context.Context, sqlc.CountOwnersParams) (int64, error) {
 	f.calls++
-	f.count = &arg
 	return f.total, f.err
 }
 
@@ -480,21 +477,6 @@ func TestOwnerCheckUsesUserFromTokenAndRoleFromDatabase(t *testing.T) {
 	}
 }
 
-func TestRequestsForInvisibleOwnerAreNotFound(t *testing.T) {
-	for name, req := range requestsForOneOwner(uuid.New()) {
-		t.Run(name, func(t *testing.T) {
-			q := &fakeOwners{row: newOwnerRow(), removed: 1, ownerVisible: false}
-
-			rec := sendAsSignedInUser(t, setupOwner(t, q), req.method, req.target, req.body)
-
-			require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
-			require.Contains(t, rec.Body.String(), "owner not found")
-			require.Equal(t, 1, q.calls)
-			require.Empty(t, q.removedServices)
-		})
-	}
-}
-
 func TestOwnerCheckDBError(t *testing.T) {
 	q := &fakeOwners{row: newOwnerRow(), ownerCheckErr: errors.New("connection refused")}
 
@@ -503,30 +485,6 @@ func TestOwnerCheckDBError(t *testing.T) {
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 	require.NotContains(t, rec.Body.String(), "connection refused")
 	require.Equal(t, 1, q.calls)
-}
-
-func TestListOwnersScope(t *testing.T) {
-	userID := uuid.New()
-	for _, tt := range []struct {
-		role, tokenRole string
-		allOwners       bool
-		ownerID         uuid.UUID
-	}{
-		{"classic", "admin", false, userID},
-		{"admin", "classic", true, uuid.Nil},
-	} {
-		t.Run(tt.role, func(t *testing.T) {
-			q := &fakeOwners{role: tt.role}
-			token := issueToken(t, userID, tt.tokenRole)
-
-			rec := doWithToken(t, setupOwner(t, q), ownerPath+"/list", token)
-
-			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-			require.Equal(t, []uuid.UUID{userID}, q.roleUserIDs)
-			require.Equal(t, sqlc.ListOwnersParams{AllOwners: tt.allOwners, OwnerID: tt.ownerID, Size: 20}, *q.list)
-			require.Equal(t, sqlc.CountOwnersParams{AllOwners: tt.allOwners, OwnerID: tt.ownerID}, *q.count)
-		})
-	}
 }
 
 func TestOwnerRequestsByRemovedUserAreUnauthorized(t *testing.T) {

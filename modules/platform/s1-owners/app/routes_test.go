@@ -22,8 +22,6 @@ import (
 	"system1/platform/s1-owners/token"
 )
 
-// Каждый маршрут сервиса должен быть записан в одну из таблиц ниже.
-
 type routeRequest struct {
 	method, path string
 	query        string
@@ -49,7 +47,6 @@ var publicRoutes = []struct {
 
 var foreignID = uuid.New()
 
-// foreignDataRoutes называют чужие данные, classic получает отказ.
 var foreignDataRoutes = []struct {
 	routeRequest
 	want int
@@ -65,7 +62,6 @@ var foreignDataRoutes = []struct {
 	{routeRequest{method: http.MethodGet, path: "/api/owners/service/list", query: "?ownerId=" + foreignID.String()}, http.StatusNotFound},
 }
 
-// listRoutes не называют ничьих данных, проверяется область, которую получают запросы списка и количества.
 var listRoutes = []struct {
 	routeRequest
 	wantQueries func(all bool, ownerID uuid.UUID) []any
@@ -84,7 +80,6 @@ var listRoutes = []struct {
 	}},
 }
 
-// ownUserRoutes касаются только самого пользователя из токена.
 var ownUserRoutes = []struct {
 	routeRequest
 	wantQueries func(userID uuid.UUID) []any

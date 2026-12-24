@@ -1,39 +1,18 @@
 package app
 
 import (
-	"context"
 	"log/slog"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	sharedaccess "system1/platform/internal/access"
-	accesssqlc "system1/platform/internal/access/sqlc"
 	"system1/platform/internal/httpx"
 	"system1/platform/s1-owners/access"
 	"system1/platform/s1-owners/handler"
 	"system1/platform/s1-owners/mail"
 	"system1/platform/s1-owners/oauth"
 	"system1/platform/s1-owners/service"
-	"system1/platform/s1-owners/store/sqlc"
 	"system1/platform/s1-owners/token"
 )
-
-type database struct {
-	queries       sqlc.Querier
-	accessQueries accesssqlc.Querier
-	tx            service.Tx
-	ping          func(ctx context.Context) error
-}
-
-func newDatabase(pool *pgxpool.Pool) database {
-	return database{
-		queries:       sqlc.New(pool),
-		accessQueries: accesssqlc.New(pool),
-		tx:            service.NewTx(pool),
-		ping:          pool.Ping,
-	}
-}
 
 // oauthCallTimeout — таймаут одного вызова провайдера OAuth, два вызова укладываются в таймаут запроса.
 const oauthCallTimeout = 4 * time.Second

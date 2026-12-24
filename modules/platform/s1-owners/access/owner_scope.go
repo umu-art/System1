@@ -29,13 +29,16 @@ func OwnerListScope(user sharedaccess.User) OwnerScope {
 }
 
 func (c *Checker) ServiceListScope(ctx context.Context, user sharedaccess.User, ownerID *uuid.UUID) (OwnerScope, error) {
-	if ownerID == nil {
-		return OwnerListScope(user), nil
+	if ownerID != nil {
+		if err := c.CheckOwner(ctx, user, *ownerID); err != nil {
+			return OwnerScope{}, err
+		}
+		return OwnerScope{ownerID: *ownerID}, nil
 	}
-	if err := c.CheckOwner(ctx, user, *ownerID); err != nil {
-		return OwnerScope{}, err
+	if user.CanSeeAllServices() {
+		return OwnerScope{all: true}, nil
 	}
-	return OwnerScope{ownerID: *ownerID}, nil
+	return OwnerScope{ownerID: user.ID}, nil
 }
 
 func CanSeeAllOwners(user sharedaccess.User) bool {

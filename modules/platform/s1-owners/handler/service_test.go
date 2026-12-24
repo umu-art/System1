@@ -42,12 +42,11 @@ type fakeQueries struct {
 	create      *sqlc.CreateServiceParams
 	update      *sqlc.UpdateServiceParams
 	// removed — сколько сервисов «удаляет» RemoveService.
-	removed int64
-	list    *sqlc.ListServicesParams
-	rows    []sqlc.OwnersService
-	total   int64
-	count   *sqlc.CountServicesParams
-	// serviceVisible и ownerVisible — ответы CanUserSeeService и CanUserSeeOwner.
+	removed        int64
+	list           *sqlc.ListServicesParams
+	rows           []sqlc.OwnersService
+	total          int64
+	count          *sqlc.CountServicesParams
 	serviceVisible bool
 	ownerVisible   bool
 	serviceChecks  []accesssqlc.CanUserSeeServiceParams
