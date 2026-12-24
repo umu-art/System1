@@ -24,7 +24,7 @@ func withClientAndService(d *deps) (clientID, serviceID uuid.UUID) {
 
 func postDialog(t *testing.T, d *deps, body map[string]any) (int, string) {
 	t.Helper()
-	rec := testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/dialog", body)
+	rec := testutil.Do(t, d.server(t), http.MethodPost, "/api/dialogs/dialog", body)
 	return rec.Code, rec.Body.String()
 }
 
@@ -36,7 +36,7 @@ func TestCreateDialog(t *testing.T) {
 	d := newDeps()
 	clientID, serviceID := withClientAndService(d)
 
-	rec := testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/dialog", privateDialog(clientID, serviceID))
+	rec := testutil.Do(t, d.server(t), http.MethodPost, "/api/dialogs/dialog", privateDialog(clientID, serviceID))
 
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	got := testutil.DecodeJSON[dialogsapi.DialogDto](t, rec)
@@ -53,7 +53,7 @@ func TestCreateDialogReturnsExisting(t *testing.T) {
 	d.q.dialog = &sqlc.DialogsDialog{ID: uuid.New(), ServiceID: serviceID, Type: "private", Status: "active", Created: created}
 	d.q.dialogClients = []uuid.UUID{clientID}
 
-	rec := testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/dialog", privateDialog(clientID, serviceID))
+	rec := testutil.Do(t, d.server(t), http.MethodPost, "/api/dialogs/dialog", privateDialog(clientID, serviceID))
 
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	require.Equal(t, d.q.dialog.ID.String(), testutil.DecodeJSON[dialogsapi.DialogDto](t, rec).Id)
@@ -122,14 +122,14 @@ func TestCreateDialogDBError(t *testing.T) {
 
 func removeDialogs(t *testing.T, d *deps, ids any) int {
 	t.Helper()
-	return testutil.Do(t, d.server(), http.MethodPost, "/internal/dialogs/dialog/remove-batch", map[string]any{"dialogIds": ids}).Code
+	return testutil.Do(t, d.server(t), http.MethodPost, "/internal/dialogs/dialog/remove-batch", map[string]any{"dialogIds": ids}).Code
 }
 
 func TestRemoveDialogs(t *testing.T) {
 	a, b := uuid.New(), uuid.New()
 	d := newDeps()
 
-	rec := testutil.Do(t, d.server(), http.MethodPost, "/internal/dialogs/dialog/remove-batch",
+	rec := testutil.Do(t, d.server(t), http.MethodPost, "/internal/dialogs/dialog/remove-batch",
 		map[string]any{"dialogIds": []string{a.String(), b.String()}})
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -178,7 +178,7 @@ func TestRemoveDialogsDBError(t *testing.T) {
 
 func getDialog(t *testing.T, d *deps, id, serviceID string) (int, string) {
 	t.Helper()
-	rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/dialog?id="+id+"&serviceId="+serviceID, nil)
+	rec := testutil.Do(t, d.server(t), http.MethodGet, "/api/dialogs/dialog?id="+id+"&serviceId="+serviceID, nil)
 	return rec.Code, rec.Body.String()
 }
 
@@ -197,7 +197,7 @@ func TestGetDialog(t *testing.T) {
 	d.q.dialogClients = []uuid.UUID{clientID}
 	dialog := d.q.dialog
 
-	rec := testutil.Do(t, d.server(), http.MethodGet,
+	rec := testutil.Do(t, d.server(t), http.MethodGet,
 		"/api/dialogs/dialog?id="+dialog.ID.String()+"&serviceId="+dialog.ServiceID.String(), nil)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -256,7 +256,7 @@ func TestListDialogs(t *testing.T) {
 	}
 	row := d.q.dialogs[0]
 
-	rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/dialog/list?serviceId="+serviceID.String()+
+	rec := testutil.Do(t, d.server(t), http.MethodGet, "/api/dialogs/dialog/list?serviceId="+serviceID.String()+
 		"&clientId="+clientID.String()+"&status=active&page=1&size=10", nil)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -287,7 +287,7 @@ func TestListDialogsDefaults(t *testing.T) {
 	d := newDeps()
 	serviceID := uuid.New()
 
-	rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/dialog/list?serviceId="+serviceID.String(), nil)
+	rec := testutil.Do(t, d.server(t), http.MethodGet, "/api/dialogs/dialog/list?serviceId="+serviceID.String(), nil)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Equal(t, dialogsapi.DialogPageDto{Items: []dialogsapi.DialogDto{}, Page: 0, Size: 20, Total: 0},
@@ -308,7 +308,7 @@ func TestListDialogsInvalid(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			d := newDeps()
 
-			rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/dialog/list?"+query, nil)
+			rec := testutil.Do(t, d.server(t), http.MethodGet, "/api/dialogs/dialog/list?"+query, nil)
 
 			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 			require.Zero(t, d.q.calls)
@@ -320,14 +320,14 @@ func TestListDialogsDBError(t *testing.T) {
 	d := newDeps()
 	d.q.err = errors.New("connection refused")
 
-	rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/dialog/list?serviceId="+uuid.NewString(), nil)
+	rec := testutil.Do(t, d.server(t), http.MethodGet, "/api/dialogs/dialog/list?serviceId="+uuid.NewString(), nil)
 
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 }
 
 func deleteDialog(t *testing.T, d *deps, id, serviceID string) (int, string) {
 	t.Helper()
-	rec := testutil.Do(t, d.server(), http.MethodDelete, "/api/dialogs/dialog?id="+id+"&serviceId="+serviceID, nil)
+	rec := testutil.Do(t, d.server(t), http.MethodDelete, "/api/dialogs/dialog?id="+id+"&serviceId="+serviceID, nil)
 	return rec.Code, rec.Body.String()
 }
 
@@ -389,7 +389,7 @@ func TestDeleteDialogDBError(t *testing.T) {
 
 func postDialogRequest(t *testing.T, d *deps, path string, body any) (int, string) {
 	t.Helper()
-	rec := testutil.Do(t, d.server(), http.MethodPost, path, body)
+	rec := testutil.Do(t, d.server(t), http.MethodPost, path, body)
 	return rec.Code, rec.Body.String()
 }
 

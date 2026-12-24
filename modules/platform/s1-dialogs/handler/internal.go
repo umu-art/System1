@@ -14,6 +14,8 @@ import (
 	"system1/platform/s1-dialogs/service"
 )
 
+const maxRemoveDialogs = 1000
+
 type Internal struct {
 	client  *service.Client
 	dialog  *service.Dialog

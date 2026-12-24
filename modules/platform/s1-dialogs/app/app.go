@@ -7,6 +7,7 @@ import (
 	"github.com/caarlos0/env/v11"
 	"golang.org/x/sync/errgroup"
 
+	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/logx"
 	"system1/platform/internal/mq"
@@ -24,6 +25,10 @@ func Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	publicKey, err := auth.ParsePublicKey(cfg.JWTPublicKey)
+	if err != nil {
+		return fmt.Errorf("load config: %w", err)
+	}
 	pool, err := pg.NewPool(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
@@ -31,7 +36,7 @@ func Run(ctx context.Context) error {
 	defer pool.Close()
 
 	rabbit := mq.New(cfg.RabbitMQURL, log, mq.QueueInbound, mq.QueueOutbound)
-	e := newServer(cfg, log, newDatabase(pool), rabbit)
+	e := newServer(cfg, log, newDatabase(pool), publicKey, rabbit)
 
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {

@@ -17,7 +17,7 @@ import (
 func TestCreateClient(t *testing.T) {
 	d := newDeps()
 
-	rec := testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/client", map[string]any{
+	rec := testutil.Do(t, d.server(t), http.MethodPost, "/api/dialogs/client", map[string]any{
 		"displayName": "  Маша Иванова  ",
 		"language":    "ru",
 		"phone":       "",
@@ -39,7 +39,7 @@ func TestCreateClient(t *testing.T) {
 func TestCreateClientMaxLength(t *testing.T) {
 	d := newDeps()
 
-	rec := testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/client", map[string]any{
+	rec := testutil.Do(t, d.server(t), http.MethodPost, "/api/dialogs/client", map[string]any{
 		"displayName": strings.Repeat("я", 255),
 		"language":    strings.Repeat("r", 10),
 		"phone":       strings.Repeat("7", 50),
@@ -62,7 +62,7 @@ func TestCreateClientInvalid(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			d := newDeps()
 
-			rec := testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/client", body)
+			rec := testutil.Do(t, d.server(t), http.MethodPost, "/api/dialogs/client", body)
 
 			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 			require.Zero(t, d.q.calls)
@@ -74,7 +74,7 @@ func TestCreateClientDBError(t *testing.T) {
 	d := newDeps()
 	d.q.err = errors.New("connection refused")
 
-	rec := testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/client", map[string]any{"displayName": "Маша"})
+	rec := testutil.Do(t, d.server(t), http.MethodPost, "/api/dialogs/client", map[string]any{"displayName": "Маша"})
 
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 }
@@ -91,7 +91,7 @@ func TestUpdateClient(t *testing.T) {
 	}
 	id := d.q.client.ID
 
-	rec := testutil.Do(t, d.server(), http.MethodPut, "/internal/dialogs/client", map[string]any{
+	rec := testutil.Do(t, d.server(t), http.MethodPut, "/internal/dialogs/client", map[string]any{
 		"clientId":    id.String(),
 		"displayName": "  Мария  ",
 		"language":    "en",
@@ -111,7 +111,7 @@ func TestUpdateClient(t *testing.T) {
 func TestUpdateClientNotFound(t *testing.T) {
 	d := newDeps()
 
-	rec := testutil.Do(t, d.server(), http.MethodPut, "/internal/dialogs/client", map[string]any{
+	rec := testutil.Do(t, d.server(t), http.MethodPut, "/internal/dialogs/client", map[string]any{
 		"clientId":    uuid.NewString(),
 		"displayName": "Маша",
 	})
@@ -135,7 +135,7 @@ func TestUpdateClientInvalid(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			d := newDeps()
 
-			rec := testutil.Do(t, d.server(), http.MethodPut, "/internal/dialogs/client", body)
+			rec := testutil.Do(t, d.server(t), http.MethodPut, "/internal/dialogs/client", body)
 
 			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 			require.Zero(t, d.q.calls)
@@ -147,7 +147,7 @@ func TestUpdateClientDBError(t *testing.T) {
 	d := newDeps()
 	d.q.err = errors.New("connection refused")
 
-	rec := testutil.Do(t, d.server(), http.MethodPut, "/internal/dialogs/client", map[string]any{
+	rec := testutil.Do(t, d.server(t), http.MethodPut, "/internal/dialogs/client", map[string]any{
 		"clientId":    uuid.NewString(),
 		"displayName": "Маша",
 	})
@@ -157,7 +157,7 @@ func TestUpdateClientDBError(t *testing.T) {
 
 func getClient(t *testing.T, d *deps, clientID, serviceID string) (int, string) {
 	t.Helper()
-	rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/client?id="+clientID+"&serviceId="+serviceID, nil)
+	rec := testutil.Do(t, d.server(t), http.MethodGet, "/api/dialogs/client?id="+clientID+"&serviceId="+serviceID, nil)
 	return rec.Code, rec.Body.String()
 }
 
@@ -173,7 +173,7 @@ func TestGetClient(t *testing.T) {
 	}
 	sc := d.q.serviceClient
 
-	rec := testutil.Do(t, d.server(), http.MethodGet,
+	rec := testutil.Do(t, d.server(t), http.MethodGet,
 		"/api/dialogs/client?id="+sc.ClientID.String()+"&serviceId="+sc.ServiceID.String(), nil)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -228,7 +228,7 @@ func TestListClients(t *testing.T) {
 	}
 	row := d.q.serviceClients[0]
 
-	rec := testutil.Do(t, d.server(), http.MethodGet,
+	rec := testutil.Do(t, d.server(t), http.MethodGet,
 		"/api/dialogs/client/list?serviceId="+serviceID.String()+"&blocked=true&restricted=false&page=2&size=5", nil)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -262,7 +262,7 @@ func TestListClientsDefaults(t *testing.T) {
 	d := newDeps()
 	serviceID := uuid.New()
 
-	rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/client/list?serviceId="+serviceID.String(), nil)
+	rec := testutil.Do(t, d.server(t), http.MethodGet, "/api/dialogs/client/list?serviceId="+serviceID.String(), nil)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Equal(t, dialogsapi.ServiceClientPageDto{Items: []dialogsapi.ServiceClientDto{}, Page: 0, Size: 20, Total: 0},
@@ -284,7 +284,7 @@ func TestListClientsInvalid(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			d := newDeps()
 
-			rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/client/list?"+query, nil)
+			rec := testutil.Do(t, d.server(t), http.MethodGet, "/api/dialogs/client/list?"+query, nil)
 
 			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 			require.Zero(t, d.q.calls)
@@ -296,14 +296,14 @@ func TestListClientsDBError(t *testing.T) {
 	d := newDeps()
 	d.q.err = errors.New("connection refused")
 
-	rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/client/list?serviceId="+uuid.NewString(), nil)
+	rec := testutil.Do(t, d.server(t), http.MethodGet, "/api/dialogs/client/list?serviceId="+uuid.NewString(), nil)
 
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 }
 
 func postServiceClient(t *testing.T, d *deps, path string, body any) (int, string) {
 	t.Helper()
-	rec := testutil.Do(t, d.server(), http.MethodPost, path, body)
+	rec := testutil.Do(t, d.server(t), http.MethodPost, path, body)
 	return rec.Code, rec.Body.String()
 }
 
@@ -324,7 +324,7 @@ func TestBlockClient(t *testing.T) {
 			d := newDeps()
 			body := withServiceClient(d, blocked)
 
-			rec := testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/client/block", body)
+			rec := testutil.Do(t, d.server(t), http.MethodPost, "/api/dialogs/client/block", body)
 
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 			got := testutil.DecodeJSON[dialogsapi.ServiceClientDto](t, rec)
@@ -382,7 +382,7 @@ func TestUnblockClient(t *testing.T) {
 			d := newDeps()
 			body := withServiceClient(d, blocked)
 
-			rec := testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/client/unblock", body)
+			rec := testutil.Do(t, d.server(t), http.MethodPost, "/api/dialogs/client/unblock", body)
 
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 			got := testutil.DecodeJSON[dialogsapi.ServiceClientDto](t, rec)

@@ -7,22 +7,28 @@ import (
 	"github.com/labstack/echo/v4"
 
 	dialogsapi "s1_dialogs_api/models"
+	sharedaccess "system1/platform/internal/access"
 	"system1/platform/internal/apperr"
+	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
 	"system1/platform/s1-dialogs/service"
 )
 
 type Client struct {
-	svc *service.Client
+	access *sharedaccess.Checker
+	svc    *service.Client
 }
 
-func NewClient(svc *service.Client) *Client {
-	return &Client{svc: svc}
+func NewClient(checker *sharedaccess.Checker, svc *service.Client) *Client {
+	return &Client{access: checker, svc: svc}
 }
 
 func (h *Client) CreateClient(c echo.Context) error {
 	req, err := readCreateClientRequest(c)
 	if err != nil {
+		return err
+	}
+	if err := h.access.CheckAdmin(auth.CurrentUser(c)); err != nil {
 		return err
 	}
 	dto, err := h.svc.Create(c.Request().Context(), req)
@@ -42,26 +48,6 @@ func readCreateClientRequest(c echo.Context) (dialogsapi.CreateClientRequest, er
 		return dialogsapi.CreateClientRequest{}, err
 	}
 	return req, nil
-}
-
-func (h *Client) UpdateClient(c echo.Context) error {
-	var req dialogsapi.UpdateClientRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
-		return err
-	}
-	id, err := parseUUID("clientId", req.ClientId)
-	if err != nil {
-		return err
-	}
-	req.DisplayName = strings.TrimSpace(req.DisplayName)
-	if err := checkClient(req.DisplayName, req.Language, req.Phone, req.Email); err != nil {
-		return err
-	}
-	dto, err := h.svc.Update(c.Request().Context(), id, req)
-	if err != nil {
-		return err
-	}
-	return c.JSON(http.StatusOK, dto)
 }
 
 func (h *Client) GetClient(c echo.Context) error {

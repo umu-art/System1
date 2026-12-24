@@ -9,17 +9,20 @@ import (
 	"github.com/labstack/echo/v4"
 
 	dialogsapi "s1_dialogs_api/models"
+	sharedaccess "system1/platform/internal/access"
 	"system1/platform/internal/apperr"
+	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
 	"system1/platform/s1-dialogs/service"
 )
 
 type Message struct {
-	svc *service.Message
+	access *sharedaccess.Checker
+	svc    *service.Message
 }
 
-func NewMessage(svc *service.Message) *Message {
-	return &Message{svc: svc}
+func NewMessage(checker *sharedaccess.Checker, svc *service.Message) *Message {
+	return &Message{access: checker, svc: svc}
 }
 
 func (h *Message) CreateMessage(c echo.Context) error {
@@ -169,53 +172,12 @@ func (h *Message) ListMessages(c echo.Context) error {
 	return c.JSON(http.StatusOK, dto)
 }
 
-func (h *Message) ReportMessageDelivery(c echo.Context) error {
-	var req dialogsapi.MessageDeliveryRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
-		return err
-	}
-	id, err := parseUUID("messageId", req.MessageId)
-	if err != nil {
-		return err
-	}
-	if err := maxLen(field{"externalId", req.ExternalId, 255}); err != nil {
-		return err
-	}
-	var externalID *string
-	switch req.Result {
-	case dialogsapi.MESSAGEDELIVERYRESULT_SENT:
-		if req.ExternalId != "" {
-			externalID = &req.ExternalId
-		}
-	case dialogsapi.MESSAGEDELIVERYRESULT_FAILED:
-	default:
-		return apperr.Invalid("result must be sent or failed")
-	}
-	if err := h.svc.ReportDelivery(c.Request().Context(), id, req.Result, externalID); err != nil {
-		return err
-	}
-	return c.NoContent(http.StatusOK)
-}
-
-func (h *Message) TakeMessage(c echo.Context) error {
-	var req dialogsapi.MessageRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
-		return err
-	}
-	id, err := parseUUID("messageId", req.MessageId)
-	if err != nil {
-		return err
-	}
-	dto, err := h.svc.Take(c.Request().Context(), id)
-	if err != nil {
-		return err
-	}
-	return c.JSON(http.StatusOK, dto)
-}
-
 func (h *Message) MarkMessageProcessed(c echo.Context) error {
 	id, err := readMessageID(c)
 	if err != nil {
+		return err
+	}
+	if err := h.access.CheckAdmin(auth.CurrentUser(c)); err != nil {
 		return err
 	}
 	if err := h.svc.MarkProcessed(c.Request().Context(), id); err != nil {

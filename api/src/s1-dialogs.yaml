@@ -27,25 +27,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ClientDto'
-    put:
-      tags:
-        - client
-      operationId: updateClient
-      summary: Синхронизировать данные клиента с платформой
-      description: Обновляет данные клиента.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpdateClientRequest'
-      responses:
-        '200':
-          description: Данные клиента обновлены
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ClientDto'
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
+        '403':
+          description: Доступно только администратору
     get:
       tags:
         - client
@@ -74,6 +59,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ServiceClientDto'
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
 
   /api/dialogs/client/list:
     get:
@@ -126,6 +113,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ServiceClientPageDto'
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
 
   /api/dialogs/client/block:
     post:
@@ -147,6 +136,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ServiceClientDto'
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
 
   /api/dialogs/client/unblock:
     post:
@@ -168,6 +159,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ServiceClientDto'
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
 
   # ---------- Диалоги ----------
   /api/dialogs/dialog:
@@ -190,6 +183,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DialogDto'
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
+        '403':
+          description: Доступно только администратору
         '422':
           description: Клиента или сервиса нет.
     get:
@@ -220,6 +217,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DialogDto'
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
     delete:
       tags:
         - dialog
@@ -244,6 +243,8 @@ paths:
       responses:
         '204':
           description: Диалог удалён
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
 
   /api/dialogs/dialog/list:
     get:
@@ -297,57 +298,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DialogPageDto'
-
-  /api/dialogs/dialog/client-blocked:
-    post:
-      tags:
-        - dialog
-      operationId: markDialogClientBlocked
-      summary: Отметить, что клиент заблокировал бота
-      description: Сообщает, что клиент заблокировал бота и отправлять сообщения в этот диалог больше нельзя.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/DialogRequest'
-      responses:
-        '200':
-          description: Статус диалога изменён
-
-  /api/dialogs/dialog/client-unblocked:
-    post:
-      tags:
-        - dialog
-      operationId: markDialogClientUnblocked
-      summary: Отметить, что клиент разблокировал бота
-      description: Сообщает, что клиент разблокировал бота и в диалог снова можно отправлять сообщения.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/DialogRequest'
-      responses:
-        '200':
-          description: Статус диалога изменён
-
-  /api/dialogs/dialog/remove-batch:
-    post:
-      tags:
-        - dialog
-      operationId: removeDialogs
-      summary: Удалить диалоги удалённого канала
-      description: Удаляет сразу несколько диалогов, когда шлюз каналов удаляет канал, к которому они относятся. Удаление мягкое. Повторный вызов с уже удалёнными диалогами считается успешным, поэтому шлюз может безопасно повторять запрос.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RemoveDialogsRequest'
-      responses:
-        '200':
-          description: Диалоги удалены
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
 
   # ---------- Сообщения ----------
   /api/dialogs/message:
@@ -356,7 +308,7 @@ paths:
         - message
       operationId: createMessage
       summary: Сохранить сообщение диалога
-      description: Сохраняет сообщение в диалоге — входящее от клиента (его передаёт шлюз каналов) или ответ сервиса (его передаёт движок). 
+      description: Сохраняет в диалоге ответ сервиса или сообщение от имени клиента.
       requestBody:
         required: true
         content:
@@ -370,6 +322,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MessageDto'
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
     get:
       tags:
         - message
@@ -398,6 +352,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MessageDto'
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
 
   /api/dialogs/message/list:
     get:
@@ -445,50 +401,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MessagePageDto'
-
-  /api/dialogs/message/delivery:
-    post:
-      tags:
-        - message
-      operationId: reportMessageDelivery
-      summary: Сообщить результат отправки ответа
-      description: Шлюз каналов сообщает, удалось ли доставить ответ сервиса на платформу.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/MessageDeliveryRequest'
-      responses:
-        '200':
-          description: Результат отправки сохранён
-
-  /api/dialogs/message/take:
-    post:
-      tags:
-        - message
-      operationId: takeMessage
-      summary: Взять сообщение клиента в обработку
-      description: Движок берёт сообщение клиента, ID которого получил из RabbitMQ. Одно сообщение отдаётся только одному обработчику, сообщения одного клиента в диалоге — по порядку.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/MessageRequest'
-      responses:
-        '200':
-          description: Сообщение взято в обработку. Ответ содержит serviceId диалога.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/MessageDto'
-        '404':
-          description: Сообщения нет, это не сообщение клиента или его диалог удалён. Обрабатывать не нужно.
-        '409':
-          description: Сообщение уже взято в обработку или обработано. Обрабатывать не нужно.
-        '423':
-          description: У этого клиента в диалоге есть более раннее необработанное сообщение. Повторить позже.
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
 
   /api/dialogs/message/processed:
     post:
@@ -496,7 +410,7 @@ paths:
         - message
       operationId: markMessageProcessed
       summary: Отметить сообщение клиента обработанным
-      description: Движок сообщает, что сценарий по сообщению дошёл до терминального состояния. Повторный вызов ничего не меняет.
+      description: Отмечает сообщение клиента обработанным. Повторный вызов ничего не меняет.
       requestBody:
         required: true
         content:
@@ -506,6 +420,10 @@ paths:
       responses:
         '200':
           description: Сообщение отмечено обработанным
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
+        '403':
+          description: Доступно только администратору
         '404':
           description: Сообщения нет или это не сообщение клиента.
 
