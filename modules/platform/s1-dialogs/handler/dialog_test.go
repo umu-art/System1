@@ -62,7 +62,7 @@ func TestCreateDialogReturnsExisting(t *testing.T) {
 	require.Nil(t, d.q.newDialog)
 }
 
-func TestCreateDialogNotFound(t *testing.T) {
+func TestCreateDialogMissingClientOrService(t *testing.T) {
 	t.Run("нет клиента", func(t *testing.T) {
 		d := newDeps()
 		_, serviceID := withClientAndService(d)

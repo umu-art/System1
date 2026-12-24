@@ -196,7 +196,7 @@ paths:
         '403':
           description: Доступно только администратору
         '422':
-          description: Клиента или сервиса нет.
+          description: Клиента или сервиса нет
     get:
       tags:
         - dialog
@@ -489,6 +489,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ClientDto'
+        '422':
+          description: Клиента нет
 
   /internal/dialogs/dialog:
     post:
@@ -511,7 +513,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/DialogDto'
         '422':
-          description: Клиента или сервиса нет.
+          description: Клиента или сервиса нет
 
   /internal/dialogs/dialog/client-blocked:
     post:
@@ -529,6 +531,8 @@ paths:
       responses:
         '200':
           description: Статус диалога изменён
+        '422':
+          description: Диалога нет
 
   /internal/dialogs/dialog/client-unblocked:
     post:
@@ -546,6 +550,8 @@ paths:
       responses:
         '200':
           description: Статус диалога изменён
+        '422':
+          description: Диалога нет
 
   /internal/dialogs/dialog/remove-batch:
     post:
@@ -584,6 +590,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MessageDto'
+        '404':
+          description: Диалога нет или клиент в нём не участвует
 
   /internal/dialogs/message/delivery:
     post:
@@ -601,6 +609,8 @@ paths:
       responses:
         '200':
           description: Результат отправки сохранён
+        '404':
+          description: Сообщения нет или это не ответ сервиса
 
   /internal/dialogs/message/take:
     post:

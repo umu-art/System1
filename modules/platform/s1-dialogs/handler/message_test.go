@@ -24,7 +24,6 @@ func withDialog(d *deps) (clientID, dialogID uuid.UUID) {
 	return clientID, dialogID
 }
 
-// dialogStatesWithoutReply задаёт каждую причину, по которой клиенту нельзя ответить.
 var dialogStatesWithoutReply = map[dialogsapi.SendRestriction]func(d *deps){
 	dialogsapi.SENDRESTRICTION_CLIENT_BLOCKED_BOT: func(d *deps) { d.q.dialog.Status = "client_blocked_bot" },
 	dialogsapi.SENDRESTRICTION_CLIENT_BLOCKED:     func(d *deps) { d.q.blocked, d.q.participant.Blocked = true, true },
@@ -409,13 +408,17 @@ func markProcessed(t *testing.T, d *deps, body map[string]any) *httptest.Respons
 }
 
 func TestMarkMessageProcessed(t *testing.T) {
-	d := newDeps()
-	d.q.markRows = 1
+	for _, path := range []string{"/api/dialogs/message/processed", "/internal/dialogs/message/processed"} {
+		t.Run(path, func(t *testing.T) {
+			d := newDeps()
+			d.q.markRows = 1
 
-	rec := markProcessed(t, d, map[string]any{"messageId": uuid.New()})
+			rec := testutil.Do(t, d.server(t), http.MethodPost, path, map[string]any{"messageId": uuid.New()})
 
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	require.Empty(t, rec.Body.String())
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			require.Empty(t, rec.Body.String())
+		})
+	}
 }
 
 func TestMarkMessageProcessedNotFound(t *testing.T) {
