@@ -17,7 +17,6 @@ const CookieName = "s1_token"
 
 const userIDKey = "userID"
 
-// ParsePublicKey читает публичный ключ длиной 32 байта в кодировке base64.
 func ParsePublicKey(value string) (ed25519.PublicKey, error) {
 	key, err := base64.StdEncoding.DecodeString(value)
 	if err != nil {
@@ -29,7 +28,6 @@ func ParsePublicKey(value string) (ed25519.PublicKey, error) {
 	return key, nil
 }
 
-// Parse проверяет подпись и срок жизни токена и возвращает id пользователя.
 func Parse(key ed25519.PublicKey, token string) (uuid.UUID, error) {
 	var claims jwt.RegisteredClaims
 	_, err := jwt.ParseWithClaims(token, &claims, func(*jwt.Token) (any, error) { return key, nil },
@@ -46,7 +44,6 @@ func Parse(key ed25519.PublicKey, token string) (uuid.UUID, error) {
 	return id, nil
 }
 
-// RequireUser пускает дальше только с действующим токеном и кладёт id пользователя в echo.Context.
 func RequireUser(key ed25519.PublicKey) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {

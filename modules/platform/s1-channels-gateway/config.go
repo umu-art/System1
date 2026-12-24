@@ -11,8 +11,7 @@ type Config struct {
 	FilesURL    string `env:"FILES_URL,required"`
 	RabbitMQURL string `env:"RABBITMQ_URL,required"`
 	// TokenKey — ключ шифрования токенов ботов, 32 байта в base64.
-	TokenKey string `env:"CHANNEL_TOKEN_KEY,required"`
-	// JWTPublicKey — ключ проверки токенов пользователей, 32 байта в base64.
+	TokenKey      string `env:"CHANNEL_TOKEN_KEY,required"`
 	JWTPublicKey  string `env:"JWT_PUBLIC_KEY,required"`
 	InboxWorkers  int    `env:"INBOX_WORKERS,required"`
 	OutboxWorkers int    `env:"OUTBOX_WORKERS,required"`

@@ -22,7 +22,6 @@ type claims struct {
 	Role string `json:"role"`
 }
 
-// NewTokens создаёт Tokens из приватного ключа длиной 32 байта в кодировке base64.
 func NewTokens(privateKey string, ttl time.Duration) (*Tokens, error) {
 	seed, err := base64.StdEncoding.DecodeString(privateKey)
 	if err != nil {
