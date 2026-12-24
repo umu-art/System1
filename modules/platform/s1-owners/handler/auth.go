@@ -13,6 +13,7 @@ import (
 	"system1/platform/internal/apperr"
 	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
+	"system1/platform/s1-owners/oauth"
 	"system1/platform/s1-owners/service"
 )
 
@@ -27,14 +28,15 @@ const (
 var codePattern = regexp.MustCompile(`^[0-9]{6}$`)
 
 type Auth struct {
-	svc            *service.Auth
-	oauth          *service.OAuth
+	login          *service.Login
+	oauthLogin     *service.OAuthLogin
+	profile        *service.Profile
 	tokenTTL       time.Duration
 	oauthCookieTTL time.Duration
 }
 
-func NewAuth(svc *service.Auth, oauth *service.OAuth, tokenTTL, oauthCookieTTL time.Duration) *Auth {
-	return &Auth{svc: svc, oauth: oauth, tokenTTL: tokenTTL, oauthCookieTTL: oauthCookieTTL}
+func NewAuth(login *service.Login, oauthLogin *service.OAuthLogin, profile *service.Profile, tokenTTL, oauthCookieTTL time.Duration) *Auth {
+	return &Auth{login: login, oauthLogin: oauthLogin, profile: profile, tokenTTL: tokenTTL, oauthCookieTTL: oauthCookieTTL}
 }
 
 func (h *Auth) SendCode(c echo.Context) error {
@@ -45,7 +47,7 @@ func (h *Auth) SendCode(c echo.Context) error {
 	if err := checkEmail(req.Email); err != nil {
 		return err
 	}
-	if err := h.svc.SendCode(c.Request().Context(), strings.ToLower(req.Email)); err != nil {
+	if err := h.login.SendCode(c.Request().Context(), strings.ToLower(req.Email)); err != nil {
 		return err
 	}
 	return c.NoContent(http.StatusNoContent)
@@ -62,7 +64,7 @@ func (h *Auth) Login(c echo.Context) error {
 	if !codePattern.MatchString(req.Code) {
 		return apperr.Invalid("code must be 6 digits")
 	}
-	dto, token, err := h.svc.Login(c.Request().Context(), strings.ToLower(req.Email), req.Code)
+	dto, token, err := h.login.SignInWithCode(c.Request().Context(), strings.ToLower(req.Email), req.Code)
 	if err != nil {
 		return err
 	}
@@ -77,12 +79,12 @@ func (h *Auth) Logout(c echo.Context) error {
 }
 
 func (h *Auth) StartOAuth(c echo.Context) error {
-	start, err := h.oauth.Start(c.Param("provider"))
+	redirect, err := h.oauthLogin.BuildRedirect(c.Param("provider"))
 	if err != nil {
 		return err
 	}
-	c.SetCookie(oauthCookieWith(start.Cookie, int(h.oauthCookieTTL.Seconds())))
-	return c.Redirect(http.StatusFound, start.URL)
+	c.SetCookie(oauthCookieWith(redirect.Cookie, int(h.oauthCookieTTL.Seconds())))
+	return c.Redirect(http.StatusFound, redirect.URL)
 }
 
 func (h *Auth) FinishOAuth(c echo.Context) error {
@@ -91,7 +93,7 @@ func (h *Auth) FinishOAuth(c echo.Context) error {
 		cookie = ck.Value
 	}
 	c.SetCookie(oauthCookieWith("", -1))
-	token, err := h.oauth.Finish(c.Request().Context(), cookie, service.OAuthCallback{
+	token, err := h.oauthLogin.SignIn(c.Request().Context(), cookie, oauth.Callback{
 		Code:             c.QueryParam("code"),
 		State:            c.QueryParam("state"),
 		DeviceID:         c.QueryParam("device_id"),
@@ -109,9 +111,9 @@ func (h *Auth) FinishOAuth(c echo.Context) error {
 
 func oauthErrorReason(err error) string {
 	switch {
-	case errors.Is(err, service.ErrOAuthDenied):
+	case errors.Is(err, oauth.ErrDenied):
 		return "denied"
-	case errors.Is(err, service.ErrOAuthNoEmail):
+	case errors.Is(err, oauth.ErrNoEmail):
 		return "no_email"
 	case errors.Is(err, service.ErrEmailNotAllowed):
 		return "not_allowed"
@@ -121,7 +123,7 @@ func oauthErrorReason(err error) string {
 }
 
 func (h *Auth) GetMe(c echo.Context) error {
-	dto, err := h.svc.Me(c.Request().Context(), auth.UserID(c))
+	dto, err := h.profile.Get(c.Request().Context(), auth.UserID(c))
 	if err != nil {
 		return err
 	}
@@ -141,7 +143,7 @@ func (h *Auth) UpdateMe(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	dto, err := h.svc.UpdateMe(c.Request().Context(), auth.UserID(c), firstName, lastName)
+	dto, err := h.profile.Update(c.Request().Context(), auth.UserID(c), firstName, lastName)
 	if err != nil {
 		return err
 	}

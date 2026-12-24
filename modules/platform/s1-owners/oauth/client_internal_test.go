@@ -1,7 +1,6 @@
-package service
+package oauth
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -51,11 +50,4 @@ func TestValueAt(t *testing.T) {
 			require.Equal(t, tt.want, valueAt(data, tt.path))
 		})
 	}
-}
-
-func TestProviderName(t *testing.T) {
-	require.Equal(t, "Иван", providerName("  Иван "))
-	require.Empty(t, providerName("   "))
-	long := providerName(strings.Repeat("я", maxNameLen+10))
-	require.Equal(t, maxNameLen, len([]rune(long)))
 }

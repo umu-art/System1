@@ -1,11 +1,11 @@
-package service_test
+package oauth_test
 
 import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
-	"system1/platform/s1-owners/service"
+	"system1/platform/s1-owners/oauth"
 )
 
 const validProvider = `{
@@ -23,14 +23,14 @@ const validProvider = `{
 }`
 
 func TestOAuthProvidersParse(t *testing.T) {
-	var p service.OAuthProviders
+	var p oauth.Providers
 	require.NoError(t, p.UnmarshalText([]byte(`{"example":`+validProvider+`}`)))
-	require.Equal(t, service.OAuthProviders{"example": {
+	require.Equal(t, oauth.Providers{"example": {
 		ClientID:             "client",
 		AuthURL:              "https://id.example.com/authorize",
 		TokenURL:             "https://id.example.com/token",
 		UserInfoURL:          "https://id.example.com/info?format=json",
-		UserInfoMethod:       service.UserInfoForm,
+		UserInfoMethod:       oauth.UserInfoForm,
 		Scope:                "email",
 		EmailPath:            "user.email",
 		FirstNamePath:        "user.first_name",
@@ -41,7 +41,7 @@ func TestOAuthProvidersParse(t *testing.T) {
 }
 
 func TestOAuthProvidersParseMinimal(t *testing.T) {
-	var p service.OAuthProviders
+	var p oauth.Providers
 	require.NoError(t, p.UnmarshalText([]byte(`{"example": {
 		"clientId": "client",
 		"authUrl": "https://id.example.com/authorize",
@@ -50,7 +50,7 @@ func TestOAuthProvidersParseMinimal(t *testing.T) {
 		"userInfoMethod": "header",
 		"emailPath": "email"
 	}}`)))
-	require.Equal(t, service.UserInfoHeader, p["example"].UserInfoMethod)
+	require.Equal(t, oauth.UserInfoHeader, p["example"].UserInfoMethod)
 	require.Empty(t, p["example"].Scope)
 }
 
@@ -73,7 +73,7 @@ func TestOAuthProvidersInvalid(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var p service.OAuthProviders
+			var p oauth.Providers
 			require.Error(t, p.UnmarshalText([]byte(tt.json)))
 			require.Nil(t, p)
 		})
