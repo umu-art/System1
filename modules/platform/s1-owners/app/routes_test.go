@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"net/http"
@@ -41,7 +41,8 @@ func TestRoutesAuth(t *testing.T) {
 		OAuthProviders: service.OAuthProviders{"example": {AuthURL: "https://id.example/authorize"}},
 		OAuthCookieTTL: time.Minute,
 	}
-	e := newServer(cfg, testutil.DiscardLog(), pool, tokens)
+	log := testutil.DiscardLog()
+	e := newServer(cfg, log, pool, tokens.PublicKey(), newHandlers(cfg, log, pool, tokens))
 
 	for _, tt := range tests {
 		t.Run(tt.method+" "+tt.target, func(t *testing.T) {
