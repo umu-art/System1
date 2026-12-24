@@ -9,25 +9,20 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	ownersapi "s1_owners_api/models"
+	"system1/platform/internal/access"
 	"system1/platform/internal/apperr"
-	"system1/platform/s1-owners/access"
 	"system1/platform/s1-owners/store/sqlc"
 )
 
 type Service struct {
-	q     sqlc.Querier
-	users *access.Users
+	q sqlc.Querier
 }
 
-func NewService(q sqlc.Querier, users *access.Users) *Service {
-	return &Service{q: q, users: users}
+func NewService(q sqlc.Querier) *Service {
+	return &Service{q: q}
 }
 
-func (s *Service) Get(ctx context.Context, userID, id uuid.UUID) (ownersapi.ServiceDto, error) {
-	user, err := s.users.FindByID(ctx, userID)
-	if err != nil {
-		return ownersapi.ServiceDto{}, err
-	}
+func (s *Service) Get(ctx context.Context, user access.User, id uuid.UUID) (ownersapi.ServiceDto, error) {
 	row, err := s.q.GetService(ctx, sqlc.GetServiceParams{
 		ID:                id,
 		UserID:            user.ID,
@@ -42,11 +37,7 @@ func (s *Service) Get(ctx context.Context, userID, id uuid.UUID) (ownersapi.Serv
 	return serviceDto(row), nil
 }
 
-func (s *Service) Create(ctx context.Context, userID, ownerID uuid.UUID, name, description string) (ownersapi.ServiceDto, error) {
-	user, err := s.users.FindByID(ctx, userID)
-	if err != nil {
-		return ownersapi.ServiceDto{}, err
-	}
+func (s *Service) Create(ctx context.Context, user access.User, ownerID uuid.UUID, name, description string) (ownersapi.ServiceDto, error) {
 	row, err := s.q.CreateService(ctx, sqlc.CreateServiceParams{
 		OwnerID:           ownerID,
 		UserID:            user.ID,
@@ -63,11 +54,7 @@ func (s *Service) Create(ctx context.Context, userID, ownerID uuid.UUID, name, d
 	return serviceDto(row), nil
 }
 
-func (s *Service) Update(ctx context.Context, userID, id uuid.UUID, name, description string) (ownersapi.ServiceDto, error) {
-	user, err := s.users.FindByID(ctx, userID)
-	if err != nil {
-		return ownersapi.ServiceDto{}, err
-	}
+func (s *Service) Update(ctx context.Context, user access.User, id uuid.UUID, name, description string) (ownersapi.ServiceDto, error) {
 	row, err := s.q.UpdateService(ctx, sqlc.UpdateServiceParams{
 		ID:                id,
 		UserID:            user.ID,
@@ -84,11 +71,7 @@ func (s *Service) Update(ctx context.Context, userID, id uuid.UUID, name, descri
 	return serviceDto(row), nil
 }
 
-func (s *Service) Delete(ctx context.Context, userID, id uuid.UUID) error {
-	user, err := s.users.FindByID(ctx, userID)
-	if err != nil {
-		return err
-	}
+func (s *Service) Delete(ctx context.Context, user access.User, id uuid.UUID) error {
 	n, err := s.q.RemoveService(ctx, sqlc.RemoveServiceParams{
 		ID:                id,
 		UserID:            user.ID,
@@ -103,11 +86,7 @@ func (s *Service) Delete(ctx context.Context, userID, id uuid.UUID) error {
 	return nil
 }
 
-func (s *Service) List(ctx context.Context, userID uuid.UUID, ownerID *uuid.UUID, page, size int32) (ownersapi.ServicePageDto, error) {
-	user, err := s.users.FindByID(ctx, userID)
-	if err != nil {
-		return ownersapi.ServicePageDto{}, err
-	}
+func (s *Service) List(ctx context.Context, user access.User, ownerID *uuid.UUID, page, size int32) (ownersapi.ServicePageDto, error) {
 	if ownerID != nil {
 		visible, err := s.q.CanUserSeeOwnerServices(ctx, sqlc.CanUserSeeOwnerServicesParams{
 			OwnerID:           *ownerID,

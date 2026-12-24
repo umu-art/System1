@@ -123,7 +123,7 @@ func oauthErrorReason(err error) string {
 }
 
 func (h *Auth) GetMe(c echo.Context) error {
-	dto, err := h.profile.Get(c.Request().Context(), auth.UserID(c))
+	dto, err := h.profile.Get(c.Request().Context(), auth.CurrentUser(c).ID)
 	if err != nil {
 		return err
 	}
@@ -143,7 +143,7 @@ func (h *Auth) UpdateMe(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	dto, err := h.profile.Update(c.Request().Context(), auth.UserID(c), firstName, lastName)
+	dto, err := h.profile.Update(c.Request().Context(), auth.CurrentUser(c).ID, firstName, lastName)
 	if err != nil {
 		return err
 	}

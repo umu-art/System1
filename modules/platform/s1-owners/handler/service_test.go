@@ -16,10 +16,10 @@ import (
 
 	ownersroutes "s1_owners_api/handlers"
 	ownersapi "s1_owners_api/models"
+	"system1/platform/internal/access"
 	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/testutil"
-	"system1/platform/s1-owners/access"
 	"system1/platform/s1-owners/handler"
 	"system1/platform/s1-owners/service"
 	"system1/platform/s1-owners/store/sqlc"
@@ -56,7 +56,6 @@ type serviceVisibility struct {
 }
 
 func (f *fakeQueries) GetUserRole(_ context.Context, id uuid.UUID) (string, error) {
-	f.calls++
 	f.roleUserIDs = append(f.roleUserIDs, id)
 	return f.role, f.roleErr
 }
@@ -128,8 +127,8 @@ func (f *fakeQueries) CountServices(_ context.Context, arg sqlc.CountServicesPar
 func setupService(t *testing.T, q *fakeQueries) *echo.Echo {
 	t.Helper()
 	e := httpx.New(slog.New(slog.DiscardHandler))
-	requireUser := auth.RequireUser(newTokens(t, testPrivateKey, testTokenTTL).PublicKey())
-	ownersroutes.RouteServiceAPI(e, handler.NewService(service.NewService(q, access.NewUsers(q))), requireUser)
+	requireUser := auth.RequireActiveUser(newTokens(t, testPrivateKey, testTokenTTL).PublicKey(), access.NewUsers(q))
+	ownersroutes.RouteServiceAPI(e, handler.NewService(service.NewService(q)), requireUser)
 	return e
 }
 

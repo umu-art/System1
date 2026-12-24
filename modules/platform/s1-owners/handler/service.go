@@ -32,7 +32,7 @@ func (h *Service) GetService(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	dto, err := h.svc.Get(c.Request().Context(), auth.UserID(c), id)
+	dto, err := h.svc.Get(c.Request().Context(), auth.CurrentUser(c), id)
 	if err != nil {
 		return err
 	}
@@ -52,7 +52,7 @@ func (h *Service) CreateService(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	dto, err := h.svc.Create(c.Request().Context(), auth.UserID(c), ownerID, name, strings.TrimSpace(req.Description))
+	dto, err := h.svc.Create(c.Request().Context(), auth.CurrentUser(c), ownerID, name, strings.TrimSpace(req.Description))
 	if err != nil {
 		return err
 	}
@@ -72,7 +72,7 @@ func (h *Service) UpdateService(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	dto, err := h.svc.Update(c.Request().Context(), auth.UserID(c), id, name, strings.TrimSpace(req.Description))
+	dto, err := h.svc.Update(c.Request().Context(), auth.CurrentUser(c), id, name, strings.TrimSpace(req.Description))
 	if err != nil {
 		return err
 	}
@@ -84,7 +84,7 @@ func (h *Service) DeleteService(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := h.svc.Delete(c.Request().Context(), auth.UserID(c), id); err != nil {
+	if err := h.svc.Delete(c.Request().Context(), auth.CurrentUser(c), id); err != nil {
 		return err
 	}
 	return c.NoContent(http.StatusNoContent)
@@ -103,7 +103,7 @@ func (h *Service) ListServices(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	dto, err := h.svc.List(c.Request().Context(), auth.UserID(c), ownerID, page, size)
+	dto, err := h.svc.List(c.Request().Context(), auth.CurrentUser(c), ownerID, page, size)
 	if err != nil {
 		return err
 	}
