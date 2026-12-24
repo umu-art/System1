@@ -16,6 +16,7 @@ import (
 
 	ownersroutes "s1_owners_api/handlers"
 	ownersapi "s1_owners_api/models"
+	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/testutil"
 	"system1/platform/s1-owners/handler"
@@ -93,15 +94,17 @@ func (f *fakeQueries) CountServices(_ context.Context, ownerID *uuid.UUID) (int6
 	return f.total, f.err
 }
 
-func setupService(q *fakeQueries) *echo.Echo {
+func setupService(t *testing.T, q *fakeQueries) *echo.Echo {
+	t.Helper()
 	e := httpx.New(slog.New(slog.DiscardHandler))
-	ownersroutes.RouteServiceAPI(e, handler.NewService(service.NewService(q)))
+	requireUser := auth.RequireUser(newTokens(t, testPrivateKey, testTokenTTL).PublicKey())
+	ownersroutes.RouteServiceAPI(e, handler.NewService(service.NewService(q)), requireUser)
 	return e
 }
 
 func getService(t *testing.T, e *echo.Echo, id string) (int, string) {
 	t.Helper()
-	rec := testutil.Do(t, e, http.MethodGet, servicePath+"?id="+id, nil)
+	rec := sendAsSignedInUser(t, e, http.MethodGet, servicePath+"?id="+id, nil)
 	return rec.Code, rec.Body.String()
 }
 
@@ -116,7 +119,7 @@ func TestGetService(t *testing.T) {
 	}
 	q := &fakeQueries{row: row}
 
-	rec := testutil.Do(t, setupService(q), http.MethodGet, servicePath+"?id="+row.ID.String(), nil)
+	rec := sendAsSignedInUser(t, setupService(t, q), http.MethodGet, servicePath+"?id="+row.ID.String(), nil)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Equal(t, row.ID, q.id)
@@ -132,7 +135,7 @@ func TestGetService(t *testing.T) {
 func TestGetServiceWithoutDescription(t *testing.T) {
 	q := &fakeQueries{row: sqlc.OwnersService{ID: uuid.New(), OwnerID: uuid.New(), Name: "Сервис"}}
 
-	code, body := getService(t, setupService(q), q.row.ID.String())
+	code, body := getService(t, setupService(t, q), q.row.ID.String())
 
 	require.Equal(t, http.StatusOK, code, body)
 	require.NotContains(t, body, "description")
@@ -141,7 +144,7 @@ func TestGetServiceWithoutDescription(t *testing.T) {
 func TestGetServiceNotFound(t *testing.T) {
 	q := &fakeQueries{err: pgx.ErrNoRows}
 
-	code, body := getService(t, setupService(q), uuid.NewString())
+	code, body := getService(t, setupService(t, q), uuid.NewString())
 
 	require.Equal(t, http.StatusNotFound, code, body)
 }
@@ -154,7 +157,7 @@ func TestGetServiceInvalidID(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			q := &fakeQueries{}
 
-			code, body := getService(t, setupService(q), id)
+			code, body := getService(t, setupService(t, q), id)
 
 			require.Equal(t, http.StatusBadRequest, code, body)
 			require.Zero(t, q.calls)
@@ -165,7 +168,7 @@ func TestGetServiceInvalidID(t *testing.T) {
 func TestGetServiceDBError(t *testing.T) {
 	q := &fakeQueries{err: errors.New("connection refused")}
 
-	code, body := getService(t, setupService(q), uuid.NewString())
+	code, body := getService(t, setupService(t, q), uuid.NewString())
 
 	require.Equal(t, http.StatusInternalServerError, code)
 	require.NotContains(t, body, "connection refused")
@@ -176,7 +179,7 @@ func TestCreateService(t *testing.T) {
 	ownerID := uuid.New()
 	req := ownersapi.CreateServiceRequest{OwnerId: ownerID.String(), Name: " Дед Мороз ", Description: " Поздравления "}
 
-	rec := testutil.Do(t, setupService(q), http.MethodPost, servicePath, req)
+	rec := sendAsSignedInUser(t, setupService(t, q), http.MethodPost, servicePath, req)
 
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	description := "Поздравления"
@@ -196,7 +199,7 @@ func TestCreateServiceBlankDescription(t *testing.T) {
 	q := &fakeQueries{}
 	req := ownersapi.CreateServiceRequest{OwnerId: uuid.NewString(), Name: "Дед Мороз", Description: "   "}
 
-	rec := testutil.Do(t, setupService(q), http.MethodPost, servicePath, req)
+	rec := sendAsSignedInUser(t, setupService(t, q), http.MethodPost, servicePath, req)
 
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	require.Nil(t, q.create.Description)
@@ -213,7 +216,7 @@ func TestCreateServiceInvalid(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			q := &fakeQueries{}
 
-			rec := testutil.Do(t, setupService(q), http.MethodPost, servicePath, req)
+			rec := sendAsSignedInUser(t, setupService(t, q), http.MethodPost, servicePath, req)
 
 			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 			require.Zero(t, q.calls)
@@ -225,7 +228,7 @@ func TestCreateServiceOwnerNotFound(t *testing.T) {
 	q := &fakeQueries{err: pgx.ErrNoRows}
 	req := ownersapi.CreateServiceRequest{OwnerId: uuid.NewString(), Name: "Дед Мороз"}
 
-	rec := testutil.Do(t, setupService(q), http.MethodPost, servicePath, req)
+	rec := sendAsSignedInUser(t, setupService(t, q), http.MethodPost, servicePath, req)
 
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
 	require.Contains(t, rec.Body.String(), "owner not found")
@@ -235,7 +238,7 @@ func TestCreateServiceDBError(t *testing.T) {
 	q := &fakeQueries{err: errors.New("connection refused")}
 	req := ownersapi.CreateServiceRequest{OwnerId: uuid.NewString(), Name: "Дед Мороз"}
 
-	rec := testutil.Do(t, setupService(q), http.MethodPost, servicePath, req)
+	rec := sendAsSignedInUser(t, setupService(t, q), http.MethodPost, servicePath, req)
 
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 	require.NotContains(t, rec.Body.String(), "connection refused")
@@ -246,7 +249,7 @@ func TestUpdateService(t *testing.T) {
 	q := &fakeQueries{row: sqlc.OwnersService{ID: uuid.New(), OwnerID: uuid.New(), Name: "Сервис", Description: &description}}
 	req := ownersapi.UpdateServiceRequest{Id: q.row.ID.String(), Name: " Дед Мороз ", Description: " Поздравления "}
 
-	rec := testutil.Do(t, setupService(q), http.MethodPut, servicePath, req)
+	rec := sendAsSignedInUser(t, setupService(t, q), http.MethodPut, servicePath, req)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	newDescription := "Поздравления"
@@ -264,7 +267,7 @@ func TestUpdateServiceClearsDescription(t *testing.T) {
 	q := &fakeQueries{row: sqlc.OwnersService{ID: uuid.New(), OwnerID: uuid.New(), Name: "Сервис", Description: &description}}
 	req := ownersapi.UpdateServiceRequest{Id: q.row.ID.String(), Name: "Сервис"}
 
-	rec := testutil.Do(t, setupService(q), http.MethodPut, servicePath, req)
+	rec := sendAsSignedInUser(t, setupService(t, q), http.MethodPut, servicePath, req)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Nil(t, q.update.Description)
@@ -281,7 +284,7 @@ func TestUpdateServiceInvalid(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			q := &fakeQueries{}
 
-			rec := testutil.Do(t, setupService(q), http.MethodPut, servicePath, req)
+			rec := sendAsSignedInUser(t, setupService(t, q), http.MethodPut, servicePath, req)
 
 			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 			require.Zero(t, q.calls)
@@ -293,7 +296,7 @@ func TestUpdateServiceNotFound(t *testing.T) {
 	q := &fakeQueries{err: pgx.ErrNoRows}
 	req := ownersapi.UpdateServiceRequest{Id: uuid.NewString(), Name: "Дед Мороз"}
 
-	rec := testutil.Do(t, setupService(q), http.MethodPut, servicePath, req)
+	rec := sendAsSignedInUser(t, setupService(t, q), http.MethodPut, servicePath, req)
 
 	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
 }
@@ -302,7 +305,7 @@ func TestUpdateServiceDBError(t *testing.T) {
 	q := &fakeQueries{err: errors.New("connection refused")}
 	req := ownersapi.UpdateServiceRequest{Id: uuid.NewString(), Name: "Дед Мороз"}
 
-	rec := testutil.Do(t, setupService(q), http.MethodPut, servicePath, req)
+	rec := sendAsSignedInUser(t, setupService(t, q), http.MethodPut, servicePath, req)
 
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 	require.NotContains(t, rec.Body.String(), "connection refused")
@@ -312,7 +315,7 @@ func TestDeleteService(t *testing.T) {
 	q := &fakeQueries{removed: 1}
 	id := uuid.New()
 
-	rec := testutil.Do(t, setupService(q), http.MethodDelete, servicePath+"?id="+id.String(), nil)
+	rec := sendAsSignedInUser(t, setupService(t, q), http.MethodDelete, servicePath+"?id="+id.String(), nil)
 
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 	require.Equal(t, id, q.id)
@@ -321,7 +324,7 @@ func TestDeleteService(t *testing.T) {
 func TestDeleteServiceNotFound(t *testing.T) {
 	q := &fakeQueries{removed: 0}
 
-	rec := testutil.Do(t, setupService(q), http.MethodDelete, servicePath+"?id="+uuid.NewString(), nil)
+	rec := sendAsSignedInUser(t, setupService(t, q), http.MethodDelete, servicePath+"?id="+uuid.NewString(), nil)
 
 	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
 }
@@ -329,7 +332,7 @@ func TestDeleteServiceNotFound(t *testing.T) {
 func TestDeleteServiceInvalidID(t *testing.T) {
 	q := &fakeQueries{}
 
-	rec := testutil.Do(t, setupService(q), http.MethodDelete, servicePath+"?id=abc", nil)
+	rec := sendAsSignedInUser(t, setupService(t, q), http.MethodDelete, servicePath+"?id=abc", nil)
 
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 	require.Zero(t, q.calls)
@@ -338,7 +341,7 @@ func TestDeleteServiceInvalidID(t *testing.T) {
 func TestDeleteServiceDBError(t *testing.T) {
 	q := &fakeQueries{err: errors.New("connection refused")}
 
-	rec := testutil.Do(t, setupService(q), http.MethodDelete, servicePath+"?id="+uuid.NewString(), nil)
+	rec := sendAsSignedInUser(t, setupService(t, q), http.MethodDelete, servicePath+"?id="+uuid.NewString(), nil)
 
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 	require.NotContains(t, rec.Body.String(), "connection refused")
@@ -353,7 +356,7 @@ func TestListServices(t *testing.T) {
 	}
 	q := &fakeQueries{rows: []sqlc.OwnersService{row}, total: 41}
 
-	rec := testutil.Do(t, setupService(q), http.MethodGet,
+	rec := sendAsSignedInUser(t, setupService(t, q), http.MethodGet,
 		servicePath+"/list?ownerId="+row.OwnerID.String()+"&page=2&size=10", nil)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -375,7 +378,7 @@ func TestListServices(t *testing.T) {
 func TestListServicesDefaults(t *testing.T) {
 	q := &fakeQueries{}
 
-	rec := testutil.Do(t, setupService(q), http.MethodGet, servicePath+"/list", nil)
+	rec := sendAsSignedInUser(t, setupService(t, q), http.MethodGet, servicePath+"/list", nil)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Equal(t, sqlc.ListServicesParams{Skip: 0, Size: 20}, *q.list)
@@ -394,7 +397,7 @@ func TestListServicesInvalid(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			q := &fakeQueries{}
 
-			rec := testutil.Do(t, setupService(q), http.MethodGet, servicePath+"/list?"+query, nil)
+			rec := sendAsSignedInUser(t, setupService(t, q), http.MethodGet, servicePath+"/list?"+query, nil)
 
 			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 			require.Zero(t, q.calls)
@@ -405,7 +408,7 @@ func TestListServicesInvalid(t *testing.T) {
 func TestListServicesDBError(t *testing.T) {
 	q := &fakeQueries{err: errors.New("connection refused")}
 
-	rec := testutil.Do(t, setupService(q), http.MethodGet, servicePath+"/list", nil)
+	rec := sendAsSignedInUser(t, setupService(t, q), http.MethodGet, servicePath+"/list", nil)
 
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 	require.NotContains(t, rec.Body.String(), "connection refused")

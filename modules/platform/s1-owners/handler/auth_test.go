@@ -223,6 +223,13 @@ func doWithToken(t *testing.T, e *echo.Echo, target, token string) *httptest.Res
 	return doWithTokenBody(t, e, http.MethodGet, target, token, nil)
 }
 
+func sendAsSignedInUser(t *testing.T, e *echo.Echo, method, target string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	token, err := newTokens(t, testPrivateKey, testTokenTTL).Issue(uuid.New(), "classic")
+	require.NoError(t, err)
+	return doWithTokenBody(t, e, method, target, token, body)
+}
+
 func doWithTokenBody(t *testing.T, e *echo.Echo, method, target, token string, body any) *httptest.ResponseRecorder {
 	t.Helper()
 	var r io.Reader

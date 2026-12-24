@@ -17,6 +17,7 @@ import (
 
 	ownersroutes "s1_owners_api/handlers"
 	ownersapi "s1_owners_api/models"
+	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/testutil"
 	"system1/platform/s1-owners/handler"
@@ -110,9 +111,11 @@ func fakeTx(q *fakeOwners) service.Tx {
 	}
 }
 
-func setupOwner(q *fakeOwners, allowed ...string) *echo.Echo {
+func setupOwner(t *testing.T, q *fakeOwners, allowed ...string) *echo.Echo {
+	t.Helper()
 	e := httpx.New(slog.New(slog.DiscardHandler))
-	ownersroutes.RouteOwnerAPI(e, handler.NewOwner(service.NewOwner(fakeTx(q), q, service.NewAllowedEmails(allowed))))
+	requireUser := auth.RequireUser(newTokens(t, testPrivateKey, testTokenTTL).PublicKey())
+	ownersroutes.RouteOwnerAPI(e, handler.NewOwner(service.NewOwner(fakeTx(q), q, service.NewAllowedEmails(allowed))), requireUser)
 	return e
 }
 
@@ -129,7 +132,7 @@ func TestCreateOwner(t *testing.T) {
 	req := newOwnerRequest()
 	req.FirstName = "  Иван "
 
-	rec := testutil.Do(t, setupOwner(q), http.MethodPost, ownerPath, req)
+	rec := sendAsSignedInUser(t, setupOwner(t, q), http.MethodPost, ownerPath, req)
 
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	require.Equal(t, ptr("Иван"), q.create.FirstName)
@@ -146,11 +149,11 @@ func TestCreateOwner(t *testing.T) {
 
 func TestCreateOwnerAllowedEmail(t *testing.T) {
 	q := &fakeOwners{}
-	e := setupOwner(q, "petr@example.com", " Ivan@Example.com ")
+	e := setupOwner(t, q, "petr@example.com", " Ivan@Example.com ")
 	req := newOwnerRequest()
 	req.Email = "IVAN@example.com"
 
-	rec := testutil.Do(t, e, http.MethodPost, ownerPath, req)
+	rec := sendAsSignedInUser(t, e, http.MethodPost, ownerPath, req)
 
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	require.NotNil(t, q.create)
@@ -159,9 +162,9 @@ func TestCreateOwnerAllowedEmail(t *testing.T) {
 
 func TestCreateOwnerEmailNotAllowed(t *testing.T) {
 	q := &fakeOwners{}
-	e := setupOwner(q, "petr@example.com")
+	e := setupOwner(t, q, "petr@example.com")
 
-	rec := testutil.Do(t, e, http.MethodPost, ownerPath, newOwnerRequest())
+	rec := sendAsSignedInUser(t, e, http.MethodPost, ownerPath, newOwnerRequest())
 
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 	require.Zero(t, q.calls)
@@ -181,7 +184,7 @@ func TestCreateOwnerInvalid(t *testing.T) {
 			req := newOwnerRequest()
 			change(&req)
 
-			rec := testutil.Do(t, setupOwner(q), http.MethodPost, ownerPath, req)
+			rec := sendAsSignedInUser(t, setupOwner(t, q), http.MethodPost, ownerPath, req)
 
 			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 			require.Zero(t, q.calls)
@@ -192,7 +195,7 @@ func TestCreateOwnerInvalid(t *testing.T) {
 func TestCreateOwnerConflict(t *testing.T) {
 	q := &fakeOwners{err: &pgconn.PgError{Code: "23505", ConstraintName: "uk_owners_email"}}
 
-	rec := testutil.Do(t, setupOwner(q), http.MethodPost, ownerPath, newOwnerRequest())
+	rec := sendAsSignedInUser(t, setupOwner(t, q), http.MethodPost, ownerPath, newOwnerRequest())
 
 	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
 	require.Contains(t, rec.Body.String(), "email already taken")
@@ -201,7 +204,7 @@ func TestCreateOwnerConflict(t *testing.T) {
 func TestCreateOwnerDBError(t *testing.T) {
 	q := &fakeOwners{err: errors.New("connection refused")}
 
-	rec := testutil.Do(t, setupOwner(q), http.MethodPost, ownerPath, newOwnerRequest())
+	rec := sendAsSignedInUser(t, setupOwner(t, q), http.MethodPost, ownerPath, newOwnerRequest())
 
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 	require.NotContains(t, rec.Body.String(), "connection refused")
@@ -222,7 +225,7 @@ func ptr(s string) *string { return &s }
 func TestGetOwner(t *testing.T) {
 	q := &fakeOwners{row: newOwnerRow()}
 
-	rec := testutil.Do(t, setupOwner(q), http.MethodGet, ownerPath+"?id="+q.row.ID.String(), nil)
+	rec := sendAsSignedInUser(t, setupOwner(t, q), http.MethodGet, ownerPath+"?id="+q.row.ID.String(), nil)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Equal(t, q.row.ID, q.id)
@@ -240,7 +243,7 @@ func TestGetOwnerWithoutProfile(t *testing.T) {
 	row.FirstName, row.LastName = nil, nil
 	q := &fakeOwners{row: row}
 
-	rec := testutil.Do(t, setupOwner(q), http.MethodGet, ownerPath+"?id="+row.ID.String(), nil)
+	rec := sendAsSignedInUser(t, setupOwner(t, q), http.MethodGet, ownerPath+"?id="+row.ID.String(), nil)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.NotContains(t, rec.Body.String(), "firstName")
@@ -250,7 +253,7 @@ func TestGetOwnerWithoutProfile(t *testing.T) {
 func TestGetOwnerNotFound(t *testing.T) {
 	q := &fakeOwners{err: pgx.ErrNoRows}
 
-	rec := testutil.Do(t, setupOwner(q), http.MethodGet, ownerPath+"?id="+uuid.NewString(), nil)
+	rec := sendAsSignedInUser(t, setupOwner(t, q), http.MethodGet, ownerPath+"?id="+uuid.NewString(), nil)
 
 	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
 }
@@ -263,7 +266,7 @@ func TestGetOwnerInvalidID(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			q := &fakeOwners{}
 
-			rec := testutil.Do(t, setupOwner(q), http.MethodGet, ownerPath+"?id="+id, nil)
+			rec := sendAsSignedInUser(t, setupOwner(t, q), http.MethodGet, ownerPath+"?id="+id, nil)
 
 			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 			require.Zero(t, q.calls)
@@ -274,7 +277,7 @@ func TestGetOwnerInvalidID(t *testing.T) {
 func TestGetOwnerDBError(t *testing.T) {
 	q := &fakeOwners{err: errors.New("connection refused")}
 
-	rec := testutil.Do(t, setupOwner(q), http.MethodGet, ownerPath+"?id="+uuid.NewString(), nil)
+	rec := sendAsSignedInUser(t, setupOwner(t, q), http.MethodGet, ownerPath+"?id="+uuid.NewString(), nil)
 
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 	require.NotContains(t, rec.Body.String(), "connection refused")
@@ -284,7 +287,7 @@ func TestUpdateOwner(t *testing.T) {
 	q := &fakeOwners{row: newOwnerRow()}
 	req := ownersapi.UpdateOwnerRequest{Id: q.row.ID.String(), FirstName: " Пётр ", LastName: "Иванов"}
 
-	rec := testutil.Do(t, setupOwner(q), http.MethodPut, ownerPath, req)
+	rec := sendAsSignedInUser(t, setupOwner(t, q), http.MethodPut, ownerPath, req)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Equal(t, sqlc.UpdateOwnerParams{ID: q.row.ID, FirstName: ptr("Пётр"), LastName: ptr("Иванов")}, *q.update)
@@ -304,7 +307,7 @@ func TestUpdateOwnerInvalid(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			q := &fakeOwners{}
 
-			rec := testutil.Do(t, setupOwner(q), http.MethodPut, ownerPath, req)
+			rec := sendAsSignedInUser(t, setupOwner(t, q), http.MethodPut, ownerPath, req)
 
 			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 			require.Zero(t, q.calls)
@@ -316,7 +319,7 @@ func TestUpdateOwnerNotFound(t *testing.T) {
 	q := &fakeOwners{err: pgx.ErrNoRows}
 	req := ownersapi.UpdateOwnerRequest{Id: uuid.NewString(), FirstName: "Пётр", LastName: "Иванов"}
 
-	rec := testutil.Do(t, setupOwner(q), http.MethodPut, ownerPath, req)
+	rec := sendAsSignedInUser(t, setupOwner(t, q), http.MethodPut, ownerPath, req)
 
 	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
 }
@@ -325,7 +328,7 @@ func TestDeleteOwner(t *testing.T) {
 	q := &fakeOwners{removed: 1}
 	id := uuid.New()
 
-	rec := testutil.Do(t, setupOwner(q), http.MethodDelete, ownerPath+"?id="+id.String(), nil)
+	rec := sendAsSignedInUser(t, setupOwner(t, q), http.MethodDelete, ownerPath+"?id="+id.String(), nil)
 
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 	require.Equal(t, id, q.id)
@@ -335,7 +338,7 @@ func TestDeleteOwner(t *testing.T) {
 func TestDeleteOwnerNotFound(t *testing.T) {
 	q := &fakeOwners{removed: 0}
 
-	rec := testutil.Do(t, setupOwner(q), http.MethodDelete, ownerPath+"?id="+uuid.NewString(), nil)
+	rec := sendAsSignedInUser(t, setupOwner(t, q), http.MethodDelete, ownerPath+"?id="+uuid.NewString(), nil)
 
 	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
 	require.Empty(t, q.removedServices)
@@ -344,7 +347,7 @@ func TestDeleteOwnerNotFound(t *testing.T) {
 func TestDeleteOwnerInvalidID(t *testing.T) {
 	q := &fakeOwners{}
 
-	rec := testutil.Do(t, setupOwner(q), http.MethodDelete, ownerPath+"?id=abc", nil)
+	rec := sendAsSignedInUser(t, setupOwner(t, q), http.MethodDelete, ownerPath+"?id=abc", nil)
 
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 	require.Zero(t, q.calls)
@@ -353,7 +356,7 @@ func TestDeleteOwnerInvalidID(t *testing.T) {
 func TestDeleteOwnerDBError(t *testing.T) {
 	q := &fakeOwners{err: errors.New("connection refused")}
 
-	rec := testutil.Do(t, setupOwner(q), http.MethodDelete, ownerPath+"?id="+uuid.NewString(), nil)
+	rec := sendAsSignedInUser(t, setupOwner(t, q), http.MethodDelete, ownerPath+"?id="+uuid.NewString(), nil)
 
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 	require.NotContains(t, rec.Body.String(), "connection refused")
@@ -363,7 +366,7 @@ func TestListOwners(t *testing.T) {
 	row := newOwnerRow()
 	q := &fakeOwners{rows: []sqlc.ListOwnersRow{sqlc.ListOwnersRow(row)}, total: 41}
 
-	rec := testutil.Do(t, setupOwner(q), http.MethodGet, ownerPath+"/list?page=2&size=10", nil)
+	rec := sendAsSignedInUser(t, setupOwner(t, q), http.MethodGet, ownerPath+"/list?page=2&size=10", nil)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Equal(t, sqlc.ListOwnersParams{Skip: 20, Size: 10}, *q.list)
@@ -384,7 +387,7 @@ func TestListOwners(t *testing.T) {
 func TestListOwnersDefaults(t *testing.T) {
 	q := &fakeOwners{}
 
-	rec := testutil.Do(t, setupOwner(q), http.MethodGet, ownerPath+"/list", nil)
+	rec := sendAsSignedInUser(t, setupOwner(t, q), http.MethodGet, ownerPath+"/list", nil)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Equal(t, sqlc.ListOwnersParams{Skip: 0, Size: 20}, *q.list)
@@ -401,7 +404,7 @@ func TestListOwnersInvalid(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			q := &fakeOwners{}
 
-			rec := testutil.Do(t, setupOwner(q), http.MethodGet, ownerPath+"/list?"+query, nil)
+			rec := sendAsSignedInUser(t, setupOwner(t, q), http.MethodGet, ownerPath+"/list?"+query, nil)
 
 			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 			require.Zero(t, q.calls)

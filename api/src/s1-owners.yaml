@@ -28,6 +28,8 @@ paths:
                 $ref: '#/components/schemas/OwnerDto'
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '401':
+          description: Токена нет, он неверный или истёк
         '403':
           description: С этим email регистрироваться нельзя
         '409':
@@ -55,6 +57,8 @@ paths:
                 $ref: '#/components/schemas/OwnerDto'
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '401':
+          description: Токена нет, он неверный или истёк
         '404':
           description: Владельца нет или он удалён
     put:
@@ -78,6 +82,8 @@ paths:
                 $ref: '#/components/schemas/OwnerDto'
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '401':
+          description: Токена нет, он неверный или истёк
         '404':
           description: Владельца нет или он удалён
     delete:
@@ -101,6 +107,8 @@ paths:
           description: Владелец и его сервисы удалены
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '401':
+          description: Токена нет, он неверный или истёк
         '404':
           description: Владельца нет или он уже удалён
 
@@ -138,6 +146,8 @@ paths:
                 $ref: '#/components/schemas/OwnerPageDto'
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '401':
+          description: Токена нет, он неверный или истёк
 
   /api/owners/service:
     post:
@@ -161,6 +171,8 @@ paths:
                 $ref: '#/components/schemas/ServiceDto'
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '401':
+          description: Токена нет, он неверный или истёк
         '422':
           description: Владельца нет или он удалён
     get:
@@ -186,6 +198,8 @@ paths:
                 $ref: '#/components/schemas/ServiceDto'
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '401':
+          description: Токена нет, он неверный или истёк
         '404':
           description: Сервиса нет или он удалён
     put:
@@ -209,6 +223,8 @@ paths:
                 $ref: '#/components/schemas/ServiceDto'
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '401':
+          description: Токена нет, он неверный или истёк
         '404':
           description: Сервиса нет или он удалён
     delete:
@@ -232,6 +248,8 @@ paths:
           description: Сервис удалён
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '401':
+          description: Токена нет, он неверный или истёк
         '404':
           description: Сервиса нет или он уже удалён
 
@@ -276,6 +294,8 @@ paths:
                 $ref: '#/components/schemas/ServicePageDto'
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '401':
+          description: Токена нет, он неверный или истёк
 
   /api/owners/auth/code:
     post:
