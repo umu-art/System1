@@ -16,6 +16,7 @@ func TestUserPermissions(t *testing.T) {
 
 			require.Equal(t, allowed, user.IsAdmin())
 			require.Equal(t, allowed, user.CanSeeAllServices())
+			require.Equal(t, allowed, user.CanUseAdminOperations())
 		})
 	}
 }

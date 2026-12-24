@@ -19,8 +19,9 @@ func NewContext() *Context {
 func (h *Context) GetContext(c echo.Context) error {
 	user := auth.CurrentUser(c)
 	return c.JSON(http.StatusOK, ownersapi.OwnerContextDto{
-		OwnerId:           user.ID.String(),
-		CanSeeAllOwners:   access.CanSeeAllOwners(user),
-		CanSeeAllServices: user.CanSeeAllServices(),
+		OwnerId:               user.ID.String(),
+		CanSeeAllOwners:       access.CanSeeAllOwners(user),
+		CanSeeAllServices:     user.CanSeeAllServices(),
+		CanUseAdminOperations: user.CanUseAdminOperations(),
 	})
 }
