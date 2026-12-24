@@ -30,7 +30,7 @@ func (h *Message) CreateMessage(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := h.access.CheckSendMessage(c.Request().Context(), auth.CurrentUser(c), in.DialogID); err != nil {
+	if err := h.access.CheckSendMessage(c.Request().Context(), auth.CurrentUser(c), in.DialogID, in.Direction); err != nil {
 		return err
 	}
 	dto, err := h.svc.Create(c.Request().Context(), in)

@@ -16,6 +16,7 @@ import (
 	"system1/platform/internal/logx"
 	"system1/platform/internal/mq"
 	"system1/platform/internal/pg"
+	"system1/platform/s1-dialogs/access"
 	"system1/platform/s1-dialogs/store/sqlc"
 )
 
@@ -128,15 +129,12 @@ func (s *Message) create(ctx context.Context, q sqlc.Querier, in MessageInput) (
 		}
 		params.ProcessingStatus = ptr(string(processing))
 	} else {
-		unserved, err := q.HasUnservedParticipant(ctx, sqlc.HasUnservedParticipantParams{
-			ServiceID: dialog.ServiceID,
-			DialogID:  in.DialogID,
-		})
+		state, err := access.ReadSendState(ctx, q, dialog)
 		if err != nil {
-			return sqlc.DialogsMessage{}, false, fmt.Errorf("check participants: %w", err)
+			return sqlc.DialogsMessage{}, false, err
 		}
 		delivery := dialogsapi.MESSAGEDELIVERYSTATUS_PENDING
-		if unserved || dialog.Status == string(dialogsapi.DIALOGSTATUS_CLIENT_BLOCKED_BOT) {
+		if canSend, _ := access.CanSendMessage(state); !canSend {
 			delivery = dialogsapi.MESSAGEDELIVERYSTATUS_FAILED
 		}
 		params.DeliveryStatus = ptr(string(delivery))

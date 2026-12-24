@@ -340,6 +340,8 @@ paths:
           description: Токена нет, он неверный или истёк, или владелец удалён
         '404':
           description: Диалога нет или клиент в нём не участвует
+        '409':
+          description: Сейчас нельзя ответить клиенту
     get:
       tags:
         - message
@@ -880,6 +882,7 @@ components:
         - clientIds
         - type
         - status
+        - canSendMessage
         - created
       properties:
         id:
@@ -900,6 +903,12 @@ components:
           $ref: '#/components/schemas/DialogType'
         status:
           $ref: '#/components/schemas/DialogStatus'
+        canSendMessage:
+          type: boolean
+          description: Можно ли сейчас ответить клиенту.
+        sendRestriction:
+          $ref: '#/components/schemas/SendRestriction'
+          description: Причина, по которой ответить нельзя.
         lastMessageAt:
           type: string
           format: date-time
@@ -950,6 +959,15 @@ components:
         - active
         - client_blocked_bot
       example: active
+
+    SendRestriction:
+      type: string
+      description: Почему нельзя ответить клиенту. client_blocked_bot — клиент заблокировал бота, client_blocked — владелец заблокировал клиента, client_restricted — тариф владельца не позволяет обслуживать клиента.
+      enum:
+        - client_blocked_bot
+        - client_blocked
+        - client_restricted
+      example: client_blocked
 
     # ---------- Сообщения ----------
     CreateMessageRequest:

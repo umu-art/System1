@@ -64,6 +64,14 @@ where id = @id
   and service_id = @service_id
   and not removed;
 
+-- name: HasBlockedOrRestrictedClients :one
+select coalesce(bool_or(sc.blocked), false)::boolean    as has_blocked_client,
+       coalesce(bool_or(sc.restricted), false)::boolean as has_restricted_client
+from dialogs.dialog_clients dc
+         join dialogs.service_clients sc on sc.client_id = dc.client_id and sc.service_id = @service_id
+where dc.dialog_id = @dialog_id
+  and not dc.removed;
+
 -- name: ListDialogs :many
 with page as (select d.*
               from dialogs.dialogs d
@@ -82,8 +90,17 @@ select p.*,
              from dialogs.dialog_clients dc
              where dc.dialog_id = p.id
                and not dc.removed
-             order by dc.created, dc.client_id)::uuid[] as client_ids
+             order by dc.created, dc.client_id)::uuid[] as client_ids,
+       state.has_blocked_client,
+       state.has_restricted_client
 from page p
+         cross join lateral (select coalesce(bool_or(sc.blocked), false)::boolean    as has_blocked_client,
+                                    coalesce(bool_or(sc.restricted), false)::boolean as has_restricted_client
+                             from dialogs.dialog_clients dc
+                                      join dialogs.service_clients sc
+                                           on sc.client_id = dc.client_id and sc.service_id = p.service_id
+                             where dc.dialog_id = p.id
+                               and not dc.removed) state
 order by p.last_message_at desc nulls last, p.created desc, p.id desc;
 
 -- name: CountDialogs :one

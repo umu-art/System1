@@ -53,7 +53,8 @@ type fakeQueries struct {
 	removed       []uuid.UUID
 
 	participant *sqlc.GetParticipantStatusRow
-	unserved    bool
+	blocked     bool
+	restricted  bool
 	existing    *sqlc.DialogsMessage
 	newMessage  *sqlc.CreateMessageParams
 	touched     bool
@@ -271,8 +272,8 @@ func (f *fakeQueries) GetParticipantStatus(_ context.Context, _ sqlc.GetParticip
 	return *f.participant, nil
 }
 
-func (f *fakeQueries) HasUnservedParticipant(_ context.Context, _ sqlc.HasUnservedParticipantParams) (bool, error) {
-	return f.unserved, f.call()
+func (f *fakeQueries) HasBlockedOrRestrictedClients(_ context.Context, _ sqlc.HasBlockedOrRestrictedClientsParams) (sqlc.HasBlockedOrRestrictedClientsRow, error) {
+	return sqlc.HasBlockedOrRestrictedClientsRow{HasBlockedClient: f.blocked, HasRestrictedClient: f.restricted}, f.call()
 }
 
 func (f *fakeQueries) FindInboundMessage(_ context.Context, _ sqlc.FindInboundMessageParams) (sqlc.DialogsMessage, error) {

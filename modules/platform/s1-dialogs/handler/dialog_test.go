@@ -3,6 +3,7 @@ package handler_test
 import (
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -44,6 +45,7 @@ func TestCreateDialog(t *testing.T) {
 	require.Equal(t, []string{clientID.String()}, got.ClientIds)
 	require.Equal(t, dialogsapi.DIALOGTYPE_PRIVATE, got.Type)
 	require.Equal(t, dialogsapi.DIALOGSTATUS_ACTIVE, got.Status)
+	require.True(t, got.CanSendMessage)
 	require.Equal(t, &sqlc.CreateDialogParams{ServiceID: serviceID, Type: "private"}, d.q.newDialog)
 }
 
@@ -202,14 +204,53 @@ func TestGetDialog(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Equal(t, dialogsapi.DialogDto{
-		Id:            dialog.ID.String(),
-		ServiceId:     dialog.ServiceID.String(),
-		ClientIds:     []string{clientID.String()},
-		Type:          dialogsapi.DIALOGTYPE_PRIVATE,
-		Status:        dialogsapi.DIALOGSTATUS_CLIENT_BLOCKED_BOT,
-		LastMessageAt: lastMessageAt,
-		Created:       created,
+		Id:              dialog.ID.String(),
+		ServiceId:       dialog.ServiceID.String(),
+		ClientIds:       []string{clientID.String()},
+		Type:            dialogsapi.DIALOGTYPE_PRIVATE,
+		Status:          dialogsapi.DIALOGSTATUS_CLIENT_BLOCKED_BOT,
+		SendRestriction: dialogsapi.SENDRESTRICTION_CLIENT_BLOCKED_BOT,
+		LastMessageAt:   lastMessageAt,
+		Created:         created,
 	}, testutil.DecodeJSON[dialogsapi.DialogDto](t, rec))
+}
+
+func TestDialogShowsSendRestriction(t *testing.T) {
+	for restriction, set := range dialogStatesWithoutReply {
+		t.Run(string(restriction), func(t *testing.T) {
+			d := newDeps()
+			clientID, dialogID := withDialog(d)
+			set(d)
+			serviceID := d.q.dialog.ServiceID
+			d.q.clientExists, d.q.serviceExists = true, true
+			d.q.dialogs = []sqlc.ListDialogsRow{{
+				ID: dialogID, ServiceID: serviceID, Type: "private", Status: d.q.dialog.Status, Created: created,
+				HasBlockedClient: d.q.blocked, HasRestrictedClient: d.q.restricted,
+			}}
+			server := d.server(t)
+
+			byService := "?serviceId=" + serviceID.String()
+			got := testutil.Do(t, server, http.MethodGet, "/api/dialogs/dialog"+byService+"&id="+dialogID.String(), nil)
+			list := testutil.Do(t, server, http.MethodGet, "/api/dialogs/dialog/list"+byService, nil)
+			webCreated := testutil.Do(t, server, http.MethodPost, "/api/dialogs/dialog", privateDialog(clientID, serviceID))
+			internalCreated := testutil.Do(t, server, http.MethodPost, "/internal/dialogs/dialog", privateDialog(clientID, serviceID))
+
+			for _, rec := range []*httptest.ResponseRecorder{got, list, webCreated, internalCreated} {
+				require.Contains(t, rec.Body.String(), `"canSendMessage":false,"sendRestriction":"`+string(restriction)+`"`)
+			}
+		})
+	}
+}
+
+func TestDialogWithoutSendRestriction(t *testing.T) {
+	d := newDeps()
+	_, dialogID := withDialog(d)
+
+	code, body := getDialog(t, d, dialogID.String(), d.q.dialog.ServiceID.String())
+
+	require.Equal(t, http.StatusOK, code, body)
+	require.Contains(t, body, `"canSendMessage":true`)
+	require.NotContains(t, body, "sendRestriction")
 }
 
 func TestGetDialogNotFound(t *testing.T) {
@@ -263,12 +304,13 @@ func TestListDialogs(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Equal(t, dialogsapi.DialogPageDto{
 		Items: []dialogsapi.DialogDto{{
-			Id:        row.ID.String(),
-			ServiceId: serviceID.String(),
-			ClientIds: []string{clientID.String()},
-			Type:      dialogsapi.DIALOGTYPE_PRIVATE,
-			Status:    dialogsapi.DIALOGSTATUS_ACTIVE,
-			Created:   created,
+			Id:             row.ID.String(),
+			ServiceId:      serviceID.String(),
+			ClientIds:      []string{clientID.String()},
+			Type:           dialogsapi.DIALOGTYPE_PRIVATE,
+			Status:         dialogsapi.DIALOGSTATUS_ACTIVE,
+			CanSendMessage: true,
+			Created:        created,
 		}},
 		Page:  1,
 		Size:  10,
