@@ -35,7 +35,7 @@ func (c *Client) RemoveDialogs(ctx context.Context, ids []uuid.UUID) error {
 	for i, id := range ids {
 		req.DialogIds[i] = id.String()
 	}
-	status, err := c.post(ctx, "/api/dialogs/dialog/remove-batch", req, http.StatusOK, nil)
+	status, err := c.post(ctx, "/internal/dialogs/dialog/remove-batch", req, http.StatusOK, nil)
 	if err != nil {
 		return fmt.Errorf("remove dialogs: %w", err)
 	}
@@ -48,7 +48,7 @@ func (c *Client) RemoveDialogs(ctx context.Context, ids []uuid.UUID) error {
 // CreateClient заводит клиента в сервисе диалогов.
 func (c *Client) CreateClient(ctx context.Context, req dialogsapi.CreateClientRequest) (dialogsapi.ClientDto, error) {
 	var dto dialogsapi.ClientDto
-	if err := c.create(ctx, "create client", "/api/dialogs/client", req, &dto); err != nil {
+	if err := c.create(ctx, "create client", "/internal/dialogs/client", req, &dto); err != nil {
 		return dialogsapi.ClientDto{}, err
 	}
 	return dto, nil
@@ -57,7 +57,7 @@ func (c *Client) CreateClient(ctx context.Context, req dialogsapi.CreateClientRe
 // CreateDialog создаёт личный диалог клиента с сервисом или возвращает уже существующий.
 func (c *Client) CreateDialog(ctx context.Context, req dialogsapi.CreateDialogRequest) (dialogsapi.DialogDto, error) {
 	var dto dialogsapi.DialogDto
-	if err := c.create(ctx, "create dialog", "/api/dialogs/dialog", req, &dto); err != nil {
+	if err := c.create(ctx, "create dialog", "/internal/dialogs/dialog", req, &dto); err != nil {
 		return dialogsapi.DialogDto{}, err
 	}
 	return dto, nil
@@ -65,13 +65,13 @@ func (c *Client) CreateDialog(ctx context.Context, req dialogsapi.CreateDialogRe
 
 // CreateMessage сохраняет сообщение, повтор с тем же externalId не создаёт второе.
 func (c *Client) CreateMessage(ctx context.Context, req dialogsapi.CreateMessageRequest) error {
-	return c.create(ctx, "create message", "/api/dialogs/message", req, nil)
+	return c.create(ctx, "create message", "/internal/dialogs/message", req, nil)
 }
 
 // ReportMessageDelivery сохраняет результат отправки ответа, повтор перезаписывает его.
 func (c *Client) ReportMessageDelivery(ctx context.Context, req dialogsapi.MessageDeliveryRequest) error {
 	const op = "report message delivery"
-	status, err := c.post(ctx, "/api/dialogs/message/delivery", req, http.StatusOK, nil)
+	status, err := c.post(ctx, "/internal/dialogs/message/delivery", req, http.StatusOK, nil)
 	if err != nil {
 		return fmt.Errorf("%s: %w", op, err)
 	}
@@ -124,6 +124,8 @@ func statusError(op string, status int) error {
 		return fmt.Errorf("%s: unexpected status %d", op, status)
 	case status == http.StatusNotFound:
 		return apperr.NotFound(msg)
+	case status == http.StatusUnprocessableEntity:
+		return apperr.Unprocessable(msg)
 	case status == http.StatusNotImplemented:
 		return &apperr.Error{Kind: apperr.KindNotImplemented, Message: msg}
 	case status >= http.StatusBadRequest && status < http.StatusInternalServerError:

@@ -20,7 +20,7 @@ func TestRemoveDialogs(t *testing.T) {
 	a, b := uuid.New(), uuid.New()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, http.MethodPost, r.Method)
-		require.Equal(t, "/api/dialogs/dialog/remove-batch", r.URL.Path)
+		require.Equal(t, "/internal/dialogs/dialog/remove-batch", r.URL.Path)
 		var req dialogsapi.RemoveDialogsRequest
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
 		require.Equal(t, []string{a.String(), b.String()}, req.DialogIds)
@@ -43,7 +43,7 @@ func TestRemoveDialogsUnexpectedStatus(t *testing.T) {
 func TestCreateClient(t *testing.T) {
 	id := uuid.New()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		require.Equal(t, "/api/dialogs/client", r.URL.Path)
+		require.Equal(t, "/internal/dialogs/client", r.URL.Path)
 		var req dialogsapi.CreateClientRequest
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
 		require.Equal(t, dialogsapi.CreateClientRequest{DisplayName: "Маша", Language: "ru"}, req)
@@ -61,7 +61,7 @@ func TestCreateClient(t *testing.T) {
 func TestCreateDialog(t *testing.T) {
 	clientID, serviceID, dialogID := uuid.New(), uuid.New(), uuid.New()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		require.Equal(t, "/api/dialogs/dialog", r.URL.Path)
+		require.Equal(t, "/internal/dialogs/dialog", r.URL.Path)
 		var req dialogsapi.CreateDialogRequest
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
 		require.Equal(t, dialogsapi.CreateDialogRequest{
@@ -91,7 +91,7 @@ func TestCreateMessage(t *testing.T) {
 		SentAt:     sentAt,
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		require.Equal(t, "/api/dialogs/message", r.URL.Path)
+		require.Equal(t, "/internal/dialogs/message", r.URL.Path)
 		var req dialogsapi.CreateMessageRequest
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
 		require.Equal(t, want, req)
@@ -111,6 +111,7 @@ func TestCreateMessageStatusErrors(t *testing.T) {
 	}{
 		{status: http.StatusBadRequest, kind: apperr.KindInvalid},
 		{status: http.StatusNotFound, kind: apperr.KindNotFound},
+		{status: http.StatusUnprocessableEntity, kind: apperr.KindUnprocessable},
 		{status: http.StatusNotImplemented, kind: apperr.KindNotImplemented},
 		{status: http.StatusRequestTimeout, retry: true},
 		{status: http.StatusTooManyRequests, retry: true},
@@ -149,7 +150,7 @@ func TestPassesRequestID(t *testing.T) {
 func TestReportMessageDelivery(t *testing.T) {
 	id := uuid.New()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		require.Equal(t, "/api/dialogs/message/delivery", r.URL.Path)
+		require.Equal(t, "/internal/dialogs/message/delivery", r.URL.Path)
 		var req dialogsapi.MessageDeliveryRequest
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
 		require.Equal(t, dialogsapi.MessageDeliveryRequest{
