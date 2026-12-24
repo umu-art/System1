@@ -12,7 +12,7 @@ paths:
         - owner
       operationId: createOwner
       summary: Зарегистрировать владельца
-      description: Создаёт владельца, если с указанным email разрешён вход. Регистр букв в email при проверке не учитывается.
+      description: Создаёт владельца.
       requestBody:
         required: true
         content:
@@ -28,8 +28,10 @@ paths:
                 $ref: '#/components/schemas/OwnerDto'
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
         '403':
-          description: С этим email регистрироваться нельзя
+          description: Нет прав создавать владельцев
         '409':
           description: Email уже занят другим владельцем.
     get:
@@ -55,6 +57,8 @@ paths:
                 $ref: '#/components/schemas/OwnerDto'
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
         '404':
           description: Владельца нет или он удалён
     put:
@@ -78,6 +82,8 @@ paths:
                 $ref: '#/components/schemas/OwnerDto'
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
         '404':
           description: Владельца нет или он удалён
     delete:
@@ -101,6 +107,8 @@ paths:
           description: Владелец и его сервисы удалены
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
         '404':
           description: Владельца нет или он уже удалён
 
@@ -110,7 +118,9 @@ paths:
         - owner
       operationId: listOwners
       summary: Получить владельцев
-      description: Возвращает неудалённых владельцев постранично, новые первыми.
+      description: >-
+        Возвращает неудалённых владельцев постранично, новые первыми. Без права видеть всех владельцев —
+        только текущего.
       parameters:
         - name: page
           in: query
@@ -138,6 +148,8 @@ paths:
                 $ref: '#/components/schemas/OwnerPageDto'
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
 
   /api/owners/service:
     post:
@@ -161,8 +173,10 @@ paths:
                 $ref: '#/components/schemas/ServiceDto'
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
         '422':
-          description: Владельца нет или он удалён
+          description: Владельца нет, он удалён или нет прав создавать ему сервисы
     get:
       tags:
         - service
@@ -186,6 +200,8 @@ paths:
                 $ref: '#/components/schemas/ServiceDto'
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
         '404':
           description: Сервиса нет или он удалён
     put:
@@ -209,6 +225,8 @@ paths:
                 $ref: '#/components/schemas/ServiceDto'
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
         '404':
           description: Сервиса нет или он удалён
     delete:
@@ -232,6 +250,8 @@ paths:
           description: Сервис удалён
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
         '404':
           description: Сервиса нет или он уже удалён
 
@@ -241,7 +261,8 @@ paths:
         - service
       operationId: listServices
       summary: Получить сервисы
-      description: Возвращает неудалённые сервисы постранично, новые первыми. Без ownerId — сервисы всех владельцев.
+      description: >-
+        Возвращает неудалённые сервисы постранично, новые первыми. Без права видеть все сервисы — только свои.
       parameters:
         - name: ownerId
           in: query
@@ -249,7 +270,7 @@ paths:
           schema:
             type: string
             format: uuid
-            description: Показать только сервисы этого владельца. Если владельца нет, страница пустая.
+            description: Показать только сервисы этого владельца.
         - name: page
           in: query
           required: false
@@ -276,6 +297,10 @@ paths:
                 $ref: '#/components/schemas/ServicePageDto'
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
+        '404':
+          description: Владельца нет, он удалён или нет прав видеть его сервисы
 
   /api/owners/auth/code:
     post:

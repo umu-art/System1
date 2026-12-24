@@ -13,6 +13,7 @@ import (
 
 	ownersapi "s1_owners_api/models"
 	"system1/platform/internal/apperr"
+	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
 	"system1/platform/s1-owners/service"
 )
@@ -49,7 +50,7 @@ func (h *Owner) CreateOwner(c echo.Context) error {
 	if err := checkEmail(req.Email); err != nil {
 		return err
 	}
-	dto, err := h.svc.Create(c.Request().Context(), req)
+	dto, err := h.svc.Create(c.Request().Context(), auth.UserID(c), req)
 	if err != nil {
 		return err
 	}
@@ -61,7 +62,7 @@ func (h *Owner) GetOwner(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	dto, err := h.svc.Get(c.Request().Context(), id)
+	dto, err := h.svc.Get(c.Request().Context(), auth.UserID(c), id)
 	if err != nil {
 		return err
 	}
@@ -85,7 +86,7 @@ func (h *Owner) UpdateOwner(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	dto, err := h.svc.Update(c.Request().Context(), id, firstName, lastName)
+	dto, err := h.svc.Update(c.Request().Context(), auth.UserID(c), id, firstName, lastName)
 	if err != nil {
 		return err
 	}
@@ -97,7 +98,7 @@ func (h *Owner) DeleteOwner(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := h.svc.Delete(c.Request().Context(), id); err != nil {
+	if err := h.svc.Delete(c.Request().Context(), auth.UserID(c), id); err != nil {
 		return err
 	}
 	return c.NoContent(http.StatusNoContent)
@@ -112,7 +113,7 @@ func (h *Owner) ListOwners(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	dto, err := h.svc.List(c.Request().Context(), page, size)
+	dto, err := h.svc.List(c.Request().Context(), auth.UserID(c), page, size)
 	if err != nil {
 		return err
 	}

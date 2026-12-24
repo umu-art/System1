@@ -23,14 +23,23 @@ func TestRoutesAuth(t *testing.T) {
 		{http.MethodPut, "/api/owners/me", http.StatusUnauthorized},
 		{http.MethodGet, "/api/owners/context", http.StatusUnauthorized},
 
+		{http.MethodPost, "/api/owners/owner", http.StatusUnauthorized},
+		{http.MethodGet, "/api/owners/owner", http.StatusUnauthorized},
+		{http.MethodPut, "/api/owners/owner", http.StatusUnauthorized},
+		{http.MethodDelete, "/api/owners/owner", http.StatusUnauthorized},
+		{http.MethodGet, "/api/owners/owner/list", http.StatusUnauthorized},
+		{http.MethodPost, "/api/owners/service", http.StatusUnauthorized},
+		{http.MethodGet, "/api/owners/service", http.StatusUnauthorized},
+		{http.MethodPut, "/api/owners/service", http.StatusUnauthorized},
+		{http.MethodDelete, "/api/owners/service", http.StatusUnauthorized},
+		{http.MethodGet, "/api/owners/service/list", http.StatusUnauthorized},
+
 		{http.MethodPost, "/api/owners/auth/code", http.StatusBadRequest},
 		{http.MethodPost, "/api/owners/auth/login", http.StatusBadRequest},
 		{http.MethodPost, "/api/owners/auth/logout", http.StatusNoContent},
 		{http.MethodGet, "/api/owners/oauth/example", http.StatusFound},
 		{http.MethodGet, "/api/owners/oauth", http.StatusFound},
-
-		{http.MethodGet, "/api/owners/owner/list?page=x", http.StatusBadRequest},
-		{http.MethodGet, "/api/owners/service/list?page=x", http.StatusBadRequest},
+		{http.MethodGet, "/healthz", http.StatusOK},
 	}
 	pool, err := pgxpool.New(t.Context(), "postgres://localhost/unused")
 	require.NoError(t, err)

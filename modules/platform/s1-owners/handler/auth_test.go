@@ -24,6 +24,7 @@ import (
 	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/testutil"
+	"system1/platform/s1-owners/access"
 	"system1/platform/s1-owners/handler"
 	"system1/platform/s1-owners/oauth"
 	"system1/platform/s1-owners/service"
@@ -134,6 +135,12 @@ func (f *fakeAuth) GetOwnerWithRole(_ context.Context, id uuid.UUID) (sqlc.GetOw
 	return f.owner, f.ownerErr
 }
 
+func (f *fakeAuth) GetUserRole(_ context.Context, id uuid.UUID) (string, error) {
+	f.calls++
+	f.ownerID = id
+	return f.owner.Role, f.ownerErr
+}
+
 func (f *fakeAuth) UpdateOwner(_ context.Context, arg sqlc.UpdateOwnerParams) (sqlc.UpdateOwnerRow, error) {
 	f.calls++
 	f.update = &arg
@@ -187,7 +194,7 @@ func setupAuthAllowed(t *testing.T, q *fakeAuth, sender *fakeSender, providers o
 	oauthLogin := service.NewOAuthLogin(q, oauthClient, login)
 	authHandler := handler.NewAuth(login, oauthLogin, service.NewProfile(q), testTokenTTL, testOAuthCookieTTL)
 	ownersroutes.RouteAuthAPI(e, authHandler, handler.OnlyFor(mePath, requireUser))
-	ownersroutes.RouteContextAPI(e, handler.NewContext(service.NewContext(q)), requireUser)
+	ownersroutes.RouteContextAPI(e, handler.NewContext(service.NewContext(access.NewUsers(q))), requireUser)
 	return e, tokens
 }
 
@@ -221,6 +228,25 @@ func tokenCookie(t *testing.T, rec *httptest.ResponseRecorder) *http.Cookie {
 func doWithToken(t *testing.T, e *echo.Echo, target, token string) *httptest.ResponseRecorder {
 	t.Helper()
 	return doWithTokenBody(t, e, http.MethodGet, target, token, nil)
+}
+
+func issueToken(t *testing.T, userID uuid.UUID, role string) string {
+	t.Helper()
+	token, err := newTokens(t, testPrivateKey, testTokenTTL).Issue(userID, role)
+	require.NoError(t, err)
+	return token
+}
+
+type requestWithExpectedResult struct {
+	method, target string
+	body           any
+	status         int
+	queries        int
+}
+
+func sendAsSignedInUser(t *testing.T, e *echo.Echo, method, target string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	return doWithTokenBody(t, e, method, target, issueToken(t, uuid.New(), "classic"), body)
 }
 
 func doWithTokenBody(t *testing.T, e *echo.Echo, method, target, token string, body any) *httptest.ResponseRecorder {
@@ -567,7 +593,7 @@ func TestUpdateMe(t *testing.T) {
 	rec := doWithTokenBody(t, e, http.MethodPut, mePath, token, ownersapi.UpdateMeRequest{FirstName: "  Иван ", LastName: "Петров"})
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	require.Equal(t, sqlc.UpdateOwnerParams{ID: q.owner.ID, FirstName: ptr("Иван"), LastName: ptr("Петров")}, *q.update)
+	require.Equal(t, sqlc.UpdateOwnerParams{ID: q.owner.ID, UserID: q.owner.ID, FirstName: ptr("Иван"), LastName: ptr("Петров")}, *q.update)
 	require.Equal(t, ownersapi.OwnerDto{
 		Id:        q.owner.ID.String(),
 		FirstName: "Иван",

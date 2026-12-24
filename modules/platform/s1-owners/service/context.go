@@ -2,41 +2,29 @@ package service
 
 import (
 	"context"
-	"errors"
-	"fmt"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	ownersapi "s1_owners_api/models"
-	"system1/platform/internal/apperr"
-	"system1/platform/s1-owners/store/sqlc"
+	"system1/platform/s1-owners/access"
 )
 
-const roleAdmin = "admin"
-
-// Context считает, что может делать владелец, по его роли.
 type Context struct {
-	q sqlc.Querier
+	users *access.Users
 }
 
-func NewContext(q sqlc.Querier) *Context {
-	return &Context{q: q}
+func NewContext(users *access.Users) *Context {
+	return &Context{users: users}
 }
 
-// Get считает права владельца, который вошёл, по его текущей роли; удалённый владелец считается не вошедшим.
-func (s *Context) Get(ctx context.Context, ownerID uuid.UUID) (ownersapi.OwnerContextDto, error) {
-	row, err := s.q.GetOwnerWithRole(ctx, ownerID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ownersapi.OwnerContextDto{}, apperr.Unauthenticated("owner not found")
-	}
+func (s *Context) Get(ctx context.Context, userID uuid.UUID) (ownersapi.OwnerContextDto, error) {
+	user, err := s.users.FindByID(ctx, userID)
 	if err != nil {
-		return ownersapi.OwnerContextDto{}, fmt.Errorf("get owner with role: %w", err)
+		return ownersapi.OwnerContextDto{}, err
 	}
-	admin := row.Role == roleAdmin
 	return ownersapi.OwnerContextDto{
-		OwnerId:           row.ID.String(),
-		CanSeeAllOwners:   admin,
-		CanSeeAllServices: admin,
+		OwnerId:           user.ID.String(),
+		CanSeeAllOwners:   user.CanSeeAllOwners(),
+		CanSeeAllServices: user.CanSeeAllServices(),
 	}, nil
 }

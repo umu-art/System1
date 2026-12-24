@@ -12,6 +12,7 @@ import (
 
 	ownersapi "s1_owners_api/models"
 	"system1/platform/internal/apperr"
+	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
 	"system1/platform/s1-owners/service"
 )
@@ -31,7 +32,7 @@ func (h *Service) GetService(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	dto, err := h.svc.Get(c.Request().Context(), id)
+	dto, err := h.svc.Get(c.Request().Context(), auth.UserID(c), id)
 	if err != nil {
 		return err
 	}
@@ -51,7 +52,7 @@ func (h *Service) CreateService(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	dto, err := h.svc.Create(c.Request().Context(), ownerID, name, strings.TrimSpace(req.Description))
+	dto, err := h.svc.Create(c.Request().Context(), auth.UserID(c), ownerID, name, strings.TrimSpace(req.Description))
 	if err != nil {
 		return err
 	}
@@ -71,7 +72,7 @@ func (h *Service) UpdateService(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	dto, err := h.svc.Update(c.Request().Context(), id, name, strings.TrimSpace(req.Description))
+	dto, err := h.svc.Update(c.Request().Context(), auth.UserID(c), id, name, strings.TrimSpace(req.Description))
 	if err != nil {
 		return err
 	}
@@ -83,7 +84,7 @@ func (h *Service) DeleteService(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := h.svc.Delete(c.Request().Context(), id); err != nil {
+	if err := h.svc.Delete(c.Request().Context(), auth.UserID(c), id); err != nil {
 		return err
 	}
 	return c.NoContent(http.StatusNoContent)
@@ -102,7 +103,7 @@ func (h *Service) ListServices(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	dto, err := h.svc.List(c.Request().Context(), ownerID, page, size)
+	dto, err := h.svc.List(c.Request().Context(), auth.UserID(c), ownerID, page, size)
 	if err != nil {
 		return err
 	}
