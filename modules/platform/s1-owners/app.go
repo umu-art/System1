@@ -12,6 +12,7 @@ import (
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/logx"
 	"system1/platform/internal/pg"
+	"system1/platform/s1-owners/service"
 )
 
 const serviceName = "s1-owners"
@@ -29,13 +30,17 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	tokens, err := service.NewTokens(cfg.JWTPrivateKey, cfg.TokenTTL)
+	if err != nil {
+		return err
+	}
 	pool, err := pg.NewPool(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
 
-	e := newServer(cfg, log, pool)
+	e := newServer(cfg, log, pool, tokens)
 	log.Info("service started", "server.port", cfg.Port)
 	if err := httpx.Serve(ctx, e, cfg.Port); err != nil {
 		return err

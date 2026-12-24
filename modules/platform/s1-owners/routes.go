@@ -8,6 +8,7 @@ import (
 	"github.com/labstack/echo/v4"
 
 	ownersroutes "s1_owners_api/handlers"
+	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
 	"system1/platform/s1-owners/handler"
 	"system1/platform/s1-owners/mail"
@@ -18,13 +19,11 @@ import (
 // oauthCallTimeout — таймаут одного вызова провайдера OAuth, два вызова укладываются в таймаут запроса.
 const oauthCallTimeout = 4 * time.Second
 
-func registerRoutes(e *echo.Echo, cfg Config, pool *pgxpool.Pool, log *slog.Logger) {
+func registerRoutes(e *echo.Echo, cfg Config, pool *pgxpool.Pool, log *slog.Logger, tokens *service.Tokens) {
 	q := sqlc.New(pool)
 	tx := service.NewTx(pool)
-	tokens := service.NewTokens(cfg.JWTSecret, cfg.TokenTTL)
 	allowed := service.NewAllowedEmails(cfg.AllowedEmails)
 	log.Info("allowed emails", "allowed_emails.enabled", len(allowed) > 0, "allowed_emails.count", len(allowed))
-	e.Use(handler.RequireOwner(tokens, "GET /api/owners/me", "PUT /api/owners/me", "GET /api/owners/context"))
 	ownersroutes.RouteOwnerAPI(e, handler.NewOwner(service.NewOwner(tx, q, allowed)))
 	ownersroutes.RouteServiceAPI(e, handler.NewService(service.NewService(q)))
 	sender := mail.NewSender(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUsername, cfg.SMTPPassword)
@@ -40,7 +39,8 @@ func registerRoutes(e *echo.Echo, cfg Config, pool *pgxpool.Pool, log *slog.Logg
 		CookieTTL:   cfg.OAuthCookieTTL,
 		Allowed:     allowed,
 	})
-	auth := handler.NewAuth(service.NewAuth(q, tokens, sender, codes, allowed), oauth, cfg.TokenTTL, cfg.OAuthCookieTTL)
-	ownersroutes.RouteAuthAPI(e, auth)
-	ownersroutes.RouteContextAPI(e, handler.NewContext(service.NewContext(q)))
+	authHandler := handler.NewAuth(service.NewAuth(q, tokens, sender, codes, allowed), oauth, cfg.TokenTTL, cfg.OAuthCookieTTL)
+	requireUser := auth.RequireUser(tokens.PublicKey())
+	ownersroutes.RouteAuthAPI(e, authHandler, handler.OnlyFor("/api/owners/me", requireUser))
+	ownersroutes.RouteContextAPI(e, handler.NewContext(service.NewContext(q)), requireUser)
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/labstack/echo/v4"
 	"github.com/stretchr/testify/require"
 
+	"system1/platform/internal/auth"
 	"system1/platform/s1-owners/service"
 	"system1/platform/s1-owners/store/sqlc"
 )
@@ -186,7 +187,7 @@ func challengeOf(verifier string) string {
 
 func TestStartOAuth(t *testing.T) {
 	p := newFakeProvider(t, nil)
-	e, _ := setupAuthFull(&fakeAuth{}, &fakeSender{}, p.providers())
+	e, _ := setupAuthFull(t, &fakeAuth{}, &fakeSender{}, p.providers())
 
 	loc, cookie := startOAuth(t, e, formProvider)
 
@@ -213,7 +214,7 @@ func TestStartOAuth(t *testing.T) {
 
 func TestStartOAuthWithoutScope(t *testing.T) {
 	p := newFakeProvider(t, nil)
-	e, _ := setupAuthFull(&fakeAuth{}, &fakeSender{}, p.providers())
+	e, _ := setupAuthFull(t, &fakeAuth{}, &fakeSender{}, p.providers())
 
 	loc, _ := startOAuth(t, e, headerProvider)
 
@@ -224,7 +225,7 @@ func TestStartOAuthWithoutScope(t *testing.T) {
 
 func TestStartOAuthUnknownProvider(t *testing.T) {
 	p := newFakeProvider(t, nil)
-	e, _ := setupAuthFull(&fakeAuth{}, &fakeSender{}, p.providers())
+	e, _ := setupAuthFull(t, &fakeAuth{}, &fakeSender{}, p.providers())
 
 	rec := doWithToken(t, e, oauthStartPath+"google", "")
 
@@ -240,7 +241,7 @@ func TestFinishOAuthFormCreatesOwnerWithNames(t *testing.T) {
 		"last_name":  "Петров",
 	}})
 	q := &fakeAuth{owner: newAuthOwner("classic"), byEmailErrs: []error{pgx.ErrNoRows}}
-	e, tokens := setupAuthFull(q, &fakeSender{}, p.providers())
+	e, tokens := setupAuthFull(t, q, &fakeSender{}, p.providers())
 	loc, cookie := startOAuth(t, e, formProvider)
 	state := loc.Query().Get("state")
 
@@ -255,7 +256,7 @@ func TestFinishOAuthFormCreatesOwnerWithNames(t *testing.T) {
 	require.Equal(t, http.SameSiteStrictMode, token.SameSite)
 	require.Equal(t, "/", token.Path)
 	require.Equal(t, int(testTokenTTL.Seconds()), token.MaxAge)
-	id, err := tokens.Parse(token.Value)
+	id, err := auth.Parse(tokens.PublicKey(), token.Value)
 	require.NoError(t, err)
 	require.Equal(t, q.owner.ID, id)
 
@@ -283,7 +284,7 @@ func TestFinishOAuthFormCreatesOwnerWithNames(t *testing.T) {
 func TestFinishOAuthHeaderCreatesOwnerWithoutNames(t *testing.T) {
 	p := newFakeProvider(t, map[string]any{"id": "1", "default_email": "ivan@example.com"})
 	q := &fakeAuth{owner: newAuthOwner("classic"), byEmailErrs: []error{pgx.ErrNoRows}}
-	e, _ := setupAuthFull(q, &fakeSender{}, p.providers())
+	e, _ := setupAuthFull(t, q, &fakeSender{}, p.providers())
 	loc, cookie := startOAuth(t, e, headerProvider)
 
 	rec := finishOAuth(t, e, url.Values{"code": {testProviderCode}, "state": {loc.Query().Get("state")}}, cookie)
@@ -309,7 +310,7 @@ func TestFinishOAuthHeaderCreatesOwnerWithoutNames(t *testing.T) {
 func TestFinishOAuthAllowedEmail(t *testing.T) {
 	p := newFakeProvider(t, map[string]any{"id": "1", "default_email": "Ivan@Example.com"})
 	q := &fakeAuth{owner: newAuthOwner("classic"), byEmailErrs: []error{pgx.ErrNoRows}}
-	e, _ := setupAuthAllowed(q, &fakeSender{}, p.providers(), []string{"petr@example.com", "ivan@example.com"})
+	e, _ := setupAuthAllowed(t, q, &fakeSender{}, p.providers(), []string{"petr@example.com", "ivan@example.com"})
 	loc, cookie := startOAuth(t, e, headerProvider)
 
 	rec := finishOAuth(t, e, url.Values{"code": {testProviderCode}, "state": {loc.Query().Get("state")}}, cookie)
@@ -324,7 +325,7 @@ func TestFinishOAuthAllowedEmail(t *testing.T) {
 func TestFinishOAuthEmailNotAllowed(t *testing.T) {
 	p := newFakeProvider(t, map[string]any{"id": "1", "default_email": "ivan@example.com"})
 	q := &fakeAuth{owner: newAuthOwner("classic"), byEmailErrs: []error{pgx.ErrNoRows}}
-	e, _ := setupAuthAllowed(q, &fakeSender{}, p.providers(), []string{"petr@example.com"})
+	e, _ := setupAuthAllowed(t, q, &fakeSender{}, p.providers(), []string{"petr@example.com"})
 	loc, cookie := startOAuth(t, e, headerProvider)
 
 	rec := finishOAuth(t, e, url.Values{"code": {testProviderCode}, "state": {loc.Query().Get("state")}}, cookie)
@@ -342,14 +343,14 @@ func TestFinishOAuthEmailNotAllowed(t *testing.T) {
 func TestFinishOAuthExistingOwnerKeepsNames(t *testing.T) {
 	p := newFakeProvider(t, map[string]any{"default_email": "IVAN@example.com", "first_name": "Другое", "last_name": "Имя"})
 	q := &fakeAuth{owner: newAuthOwner("classic")}
-	e, tokens := setupAuthFull(q, &fakeSender{}, p.providers())
+	e, tokens := setupAuthFull(t, q, &fakeSender{}, p.providers())
 	loc, cookie := startOAuth(t, e, headerProvider)
 
 	rec := finishOAuth(t, e, url.Values{"code": {testProviderCode}, "state": {loc.Query().Get("state")}}, cookie)
 
 	require.Equal(t, http.StatusFound, rec.Code)
 	require.Equal(t, "/dashboard", rec.Header().Get(echo.HeaderLocation))
-	id, err := tokens.Parse(cookieNamed(t, rec, "s1_token").Value)
+	id, err := auth.Parse(tokens.PublicKey(), cookieNamed(t, rec, "s1_token").Value)
 	require.NoError(t, err)
 	require.Equal(t, q.owner.ID, id)
 	require.Equal(t, []string{"ivan@example.com"}, q.byEmail)
@@ -360,14 +361,14 @@ func TestFinishOAuthExistingOwnerKeepsNames(t *testing.T) {
 func TestFinishOAuthOwnerCreatedConcurrently(t *testing.T) {
 	p := newFakeProvider(t, map[string]any{"default_email": "ivan@example.com"})
 	q := &fakeAuth{owner: newAuthOwner("classic"), byEmailErrs: []error{pgx.ErrNoRows}, createErr: pgx.ErrNoRows}
-	e, tokens := setupAuthFull(q, &fakeSender{}, p.providers())
+	e, tokens := setupAuthFull(t, q, &fakeSender{}, p.providers())
 	loc, cookie := startOAuth(t, e, headerProvider)
 
 	rec := finishOAuth(t, e, url.Values{"code": {testProviderCode}, "state": {loc.Query().Get("state")}}, cookie)
 
 	require.Equal(t, http.StatusFound, rec.Code)
 	require.Len(t, q.byEmail, 2)
-	id, err := tokens.Parse(cookieNamed(t, rec, "s1_token").Value)
+	id, err := auth.Parse(tokens.PublicKey(), cookieNamed(t, rec, "s1_token").Value)
 	require.NoError(t, err)
 	require.Equal(t, q.owner.ID, id)
 }
@@ -471,7 +472,7 @@ func TestFinishOAuthRejected(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			p := newFakeProvider(t, tt.userInfo)
 			q := &fakeAuth{owner: newAuthOwner("classic")}
-			e, _ := setupAuthFull(q, &fakeSender{}, p.providers())
+			e, _ := setupAuthFull(t, q, &fakeSender{}, p.providers())
 			loc, cookie := startOAuth(t, e, tt.provider)
 			if tt.noCookie {
 				cookie = nil
