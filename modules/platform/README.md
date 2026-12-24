@@ -17,7 +17,7 @@ curl localhost:8081/readyz
 curl localhost:8082/readyz
 ```
 
-`make gen` генерирует код из контрактов и sqlc, его нужно запускать после изменения контрактов, миграций или запросов в `store/queries/`.
+`make gen` генерирует код из контрактов и sqlc, его нужно запускать после изменения контрактов, миграций или запросов sqlc.
 
 `make run` поднимает Postgres и RabbitMQ, применяет миграции и запускает все сервисы. Один сервис запускается через `make run-dialogs`, `make run-gateway` или `make run-owners`.
 

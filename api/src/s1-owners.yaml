@@ -12,7 +12,7 @@ paths:
         - owner
       operationId: createOwner
       summary: Зарегистрировать владельца
-      description: Создаёт владельца, если с указанным email разрешён вход. Регистр букв в email при проверке не учитывается.
+      description: Создаёт владельца.
       requestBody:
         required: true
         content:
@@ -29,9 +29,9 @@ paths:
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
         '401':
-          description: Токена нет, он неверный или истёк
+          description: Токена нет, он неверный или истёк, или владелец удалён
         '403':
-          description: С этим email регистрироваться нельзя
+          description: Нет прав создавать владельцев
         '409':
           description: Email уже занят другим владельцем.
     get:

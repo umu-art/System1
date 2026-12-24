@@ -20,6 +20,7 @@ import (
 	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/testutil"
+	"system1/platform/s1-owners/access"
 	"system1/platform/s1-owners/handler"
 	"system1/platform/s1-owners/service"
 	"system1/platform/s1-owners/store/sqlc"
@@ -30,12 +31,16 @@ const ownerPath = "/api/owners/owner"
 // fakeOwners подменяет базу владельцев: запоминает аргументы и отдаёт заданную строку или ошибку.
 type fakeOwners struct {
 	sqlc.Querier
-	err    error
-	calls  int
-	create *sqlc.CreateOwnerParams
-	row    sqlc.GetOwnerRow
-	id     uuid.UUID
-	update *sqlc.UpdateOwnerParams
+	err   error
+	calls int
+	// role и roleErr отдаёт GetUserRole.
+	role        string
+	roleErr     error
+	roleUserIDs []uuid.UUID
+	create      *sqlc.CreateOwnerParams
+	row         sqlc.GetOwnerRow
+	id          uuid.UUID
+	update      *sqlc.UpdateOwnerParams
 	// removed — сколько владельцев «удаляет» RemoveOwner.
 	removed         int64
 	removedServices []uuid.UUID
@@ -43,6 +48,12 @@ type fakeOwners struct {
 	list            *sqlc.ListOwnersParams
 	rows            []sqlc.ListOwnersRow
 	total           int64
+}
+
+func (f *fakeOwners) GetUserRole(_ context.Context, id uuid.UUID) (string, error) {
+	f.calls++
+	f.roleUserIDs = append(f.roleUserIDs, id)
+	return f.role, f.roleErr
 }
 
 func (f *fakeOwners) CreateOwner(_ context.Context, arg sqlc.CreateOwnerParams) (sqlc.CreateOwnerRow, error) {
@@ -111,11 +122,11 @@ func fakeTx(q *fakeOwners) service.Tx {
 	}
 }
 
-func setupOwner(t *testing.T, q *fakeOwners, allowed ...string) *echo.Echo {
+func setupOwner(t *testing.T, q *fakeOwners) *echo.Echo {
 	t.Helper()
 	e := httpx.New(slog.New(slog.DiscardHandler))
 	requireUser := auth.RequireUser(newTokens(t, testPrivateKey, testTokenTTL).PublicKey())
-	ownersroutes.RouteOwnerAPI(e, handler.NewOwner(service.NewOwner(fakeTx(q), q, service.NewAllowedEmails(allowed))), requireUser)
+	ownersroutes.RouteOwnerAPI(e, handler.NewOwner(service.NewOwner(fakeTx(q), q, access.NewUsers(q))), requireUser)
 	return e
 }
 
@@ -128,13 +139,17 @@ func newOwnerRequest() ownersapi.CreateOwnerRequest {
 }
 
 func TestCreateOwner(t *testing.T) {
-	q := &fakeOwners{}
+	q := &fakeOwners{role: "admin"}
 	req := newOwnerRequest()
 	req.FirstName = "  Иван "
+	adminID := uuid.New()
+	token, err := newTokens(t, testPrivateKey, testTokenTTL).Issue(adminID, "classic")
+	require.NoError(t, err)
 
-	rec := sendAsSignedInUser(t, setupOwner(t, q), http.MethodPost, ownerPath, req)
+	rec := doWithTokenBody(t, setupOwner(t, q), http.MethodPost, ownerPath, token, req)
 
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	require.Equal(t, []uuid.UUID{adminID}, q.roleUserIDs)
 	require.Equal(t, ptr("Иван"), q.create.FirstName)
 	dto := testutil.DecodeJSON[ownersapi.OwnerDto](t, rec)
 	require.NotEmpty(t, dto.Id)
@@ -147,27 +162,28 @@ func TestCreateOwner(t *testing.T) {
 	}, dto)
 }
 
-func TestCreateOwnerAllowedEmail(t *testing.T) {
-	q := &fakeOwners{}
-	e := setupOwner(t, q, "petr@example.com", " Ivan@Example.com ")
-	req := newOwnerRequest()
-	req.Email = "IVAN@example.com"
+func TestCreateOwnerByClassicUser(t *testing.T) {
+	q := &fakeOwners{role: "classic"}
+	token, err := newTokens(t, testPrivateKey, testTokenTTL).Issue(uuid.New(), "admin")
+	require.NoError(t, err)
 
-	rec := sendAsSignedInUser(t, e, http.MethodPost, ownerPath, req)
-
-	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
-	require.NotNil(t, q.create)
-	require.Equal(t, req.Email, q.create.Email)
-}
-
-func TestCreateOwnerEmailNotAllowed(t *testing.T) {
-	q := &fakeOwners{}
-	e := setupOwner(t, q, "petr@example.com")
-
-	rec := sendAsSignedInUser(t, e, http.MethodPost, ownerPath, newOwnerRequest())
+	rec := doWithTokenBody(t, setupOwner(t, q), http.MethodPost, ownerPath, token, newOwnerRequest())
 
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
-	require.Zero(t, q.calls)
+	require.Contains(t, rec.Body.String(), "not allowed to create owners")
+	require.Nil(t, q.create)
+}
+
+func TestCreateOwnerByRemovedUser(t *testing.T) {
+	q := &fakeOwners{roleErr: pgx.ErrNoRows}
+	token, err := newTokens(t, testPrivateKey, testTokenTTL).Issue(uuid.New(), "admin")
+	require.NoError(t, err)
+
+	rec := doWithTokenBody(t, setupOwner(t, q), http.MethodPost, ownerPath, token, newOwnerRequest())
+
+	require.Equal(t, http.StatusUnauthorized, rec.Code, rec.Body.String())
+	require.Contains(t, rec.Body.String(), "owner not found")
+	require.Nil(t, q.create)
 }
 
 func TestCreateOwnerInvalid(t *testing.T) {
@@ -193,7 +209,7 @@ func TestCreateOwnerInvalid(t *testing.T) {
 }
 
 func TestCreateOwnerConflict(t *testing.T) {
-	q := &fakeOwners{err: &pgconn.PgError{Code: "23505", ConstraintName: "uk_owners_email"}}
+	q := &fakeOwners{role: "admin", err: &pgconn.PgError{Code: "23505", ConstraintName: "uk_owners_email"}}
 
 	rec := sendAsSignedInUser(t, setupOwner(t, q), http.MethodPost, ownerPath, newOwnerRequest())
 
@@ -202,7 +218,7 @@ func TestCreateOwnerConflict(t *testing.T) {
 }
 
 func TestCreateOwnerDBError(t *testing.T) {
-	q := &fakeOwners{err: errors.New("connection refused")}
+	q := &fakeOwners{role: "admin", err: errors.New("connection refused")}
 
 	rec := sendAsSignedInUser(t, setupOwner(t, q), http.MethodPost, ownerPath, newOwnerRequest())
 

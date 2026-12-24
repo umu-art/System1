@@ -11,25 +11,29 @@ import (
 	ownersapi "s1_owners_api/models"
 	"system1/platform/internal/apperr"
 	"system1/platform/internal/pg"
+	"system1/platform/s1-owners/access"
 	"system1/platform/s1-owners/store/sqlc"
 )
 
 const uniqueEmail = "uk_owners_email"
 
 type Owner struct {
-	tx      Tx
-	q       sqlc.Querier
-	allowed AllowedEmails
+	tx    Tx
+	q     sqlc.Querier
+	users *access.Users
 }
 
-func NewOwner(tx Tx, q sqlc.Querier, allowed AllowedEmails) *Owner {
-	return &Owner{tx: tx, q: q, allowed: allowed}
+func NewOwner(tx Tx, q sqlc.Querier, users *access.Users) *Owner {
+	return &Owner{tx: tx, q: q, users: users}
 }
 
-// Create регистрирует владельца.
-func (s *Owner) Create(ctx context.Context, req ownersapi.CreateOwnerRequest) (ownersapi.OwnerDto, error) {
-	if err := s.allowed.Check(req.Email); err != nil {
+func (s *Owner) Create(ctx context.Context, userID uuid.UUID, req ownersapi.CreateOwnerRequest) (ownersapi.OwnerDto, error) {
+	user, err := s.users.FindByID(ctx, userID)
+	if err != nil {
 		return ownersapi.OwnerDto{}, err
+	}
+	if !user.CanCreateOwner() {
+		return ownersapi.OwnerDto{}, apperr.Forbidden("not allowed to create owners")
 	}
 	row, err := s.q.CreateOwner(ctx, sqlc.CreateOwnerParams{
 		FirstName: nullable(req.FirstName),

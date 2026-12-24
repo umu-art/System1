@@ -9,9 +9,11 @@ import (
 	"github.com/caarlos0/env/v11"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	accesssqlc "system1/platform/internal/access/sqlc"
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/logx"
 	"system1/platform/internal/pg"
+	"system1/platform/s1-owners/access"
 	"system1/platform/s1-owners/handler"
 	"system1/platform/s1-owners/mail"
 	"system1/platform/s1-owners/oauth"
@@ -63,6 +65,7 @@ type handlers struct {
 func newHandlers(cfg Config, log *slog.Logger, pool *pgxpool.Pool, tokens *token.Issuer) handlers {
 	q := sqlc.New(pool)
 	tx := service.NewTx(pool)
+	users := access.NewUsers(accesssqlc.New(pool))
 	allowed := service.NewAllowedEmails(cfg.AllowedEmails)
 	log.Info("allowed emails", "allowed_emails.enabled", len(allowed) > 0, "allowed_emails.count", len(allowed))
 	sender := mail.NewSender(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUsername, cfg.SMTPPassword)
@@ -80,9 +83,9 @@ func newHandlers(cfg Config, log *slog.Logger, pool *pgxpool.Pool, tokens *token
 	login := service.NewLogin(q, tokens, sender, codes, allowed)
 	oauthLogin := service.NewOAuthLogin(q, oauthClient, login)
 	return handlers{
-		owner:   handler.NewOwner(service.NewOwner(tx, q, allowed)),
+		owner:   handler.NewOwner(service.NewOwner(tx, q, users)),
 		service: handler.NewService(service.NewService(q)),
 		auth:    handler.NewAuth(login, oauthLogin, service.NewProfile(q), cfg.TokenTTL, cfg.OAuthCookieTTL),
-		context: handler.NewContext(service.NewContext(q)),
+		context: handler.NewContext(service.NewContext(users)),
 	}
 }

@@ -24,6 +24,7 @@ import (
 	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/testutil"
+	"system1/platform/s1-owners/access"
 	"system1/platform/s1-owners/handler"
 	"system1/platform/s1-owners/oauth"
 	"system1/platform/s1-owners/service"
@@ -134,6 +135,12 @@ func (f *fakeAuth) GetOwnerWithRole(_ context.Context, id uuid.UUID) (sqlc.GetOw
 	return f.owner, f.ownerErr
 }
 
+func (f *fakeAuth) GetUserRole(_ context.Context, id uuid.UUID) (string, error) {
+	f.calls++
+	f.ownerID = id
+	return f.owner.Role, f.ownerErr
+}
+
 func (f *fakeAuth) UpdateOwner(_ context.Context, arg sqlc.UpdateOwnerParams) (sqlc.UpdateOwnerRow, error) {
 	f.calls++
 	f.update = &arg
@@ -187,7 +194,7 @@ func setupAuthAllowed(t *testing.T, q *fakeAuth, sender *fakeSender, providers o
 	oauthLogin := service.NewOAuthLogin(q, oauthClient, login)
 	authHandler := handler.NewAuth(login, oauthLogin, service.NewProfile(q), testTokenTTL, testOAuthCookieTTL)
 	ownersroutes.RouteAuthAPI(e, authHandler, handler.OnlyFor(mePath, requireUser))
-	ownersroutes.RouteContextAPI(e, handler.NewContext(service.NewContext(q)), requireUser)
+	ownersroutes.RouteContextAPI(e, handler.NewContext(service.NewContext(access.NewUsers(q))), requireUser)
 	return e, tokens
 }
 
