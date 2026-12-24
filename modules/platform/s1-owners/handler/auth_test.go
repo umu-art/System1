@@ -581,7 +581,7 @@ func TestUpdateMe(t *testing.T) {
 	rec := doWithTokenBody(t, e, http.MethodPut, mePath, token, ownersapi.UpdateMeRequest{FirstName: "  Иван ", LastName: "Петров"})
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	require.Equal(t, sqlc.UpdateOwnerParams{ID: q.owner.ID, FirstName: ptr("Иван"), LastName: ptr("Петров")}, *q.update)
+	require.Equal(t, sqlc.UpdateOwnerParams{ID: q.owner.ID, UserID: q.owner.ID, FirstName: ptr("Иван"), LastName: ptr("Петров")}, *q.update)
 	require.Equal(t, ownersapi.OwnerDto{
 		Id:        q.owner.ID.String(),
 		FirstName: "Иван",

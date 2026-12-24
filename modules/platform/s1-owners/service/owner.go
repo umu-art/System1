@@ -49,9 +49,16 @@ func (s *Owner) Create(ctx context.Context, userID uuid.UUID, req ownersapi.Crea
 	return ownerDto(sqlc.GetOwnerRow(row)), nil
 }
 
-// Get возвращает неудалённого владельца.
-func (s *Owner) Get(ctx context.Context, id uuid.UUID) (ownersapi.OwnerDto, error) {
-	row, err := s.q.GetOwner(ctx, id)
+func (s *Owner) Get(ctx context.Context, userID, id uuid.UUID) (ownersapi.OwnerDto, error) {
+	user, err := s.users.FindByID(ctx, userID)
+	if err != nil {
+		return ownersapi.OwnerDto{}, err
+	}
+	row, err := s.q.GetOwner(ctx, sqlc.GetOwnerParams{
+		ID:              id,
+		UserID:          user.ID,
+		CanSeeAllOwners: user.CanSeeAllOwners(),
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ownersapi.OwnerDto{}, apperr.NotFound("owner not found")
 	}
@@ -61,9 +68,18 @@ func (s *Owner) Get(ctx context.Context, id uuid.UUID) (ownersapi.OwnerDto, erro
 	return ownerDto(row), nil
 }
 
-// Update заменяет имя и фамилию неудалённого владельца.
-func (s *Owner) Update(ctx context.Context, id uuid.UUID, firstName, lastName string) (ownersapi.OwnerDto, error) {
-	row, err := s.q.UpdateOwner(ctx, sqlc.UpdateOwnerParams{ID: id, FirstName: nullable(firstName), LastName: nullable(lastName)})
+func (s *Owner) Update(ctx context.Context, userID, id uuid.UUID, firstName, lastName string) (ownersapi.OwnerDto, error) {
+	user, err := s.users.FindByID(ctx, userID)
+	if err != nil {
+		return ownersapi.OwnerDto{}, err
+	}
+	row, err := s.q.UpdateOwner(ctx, sqlc.UpdateOwnerParams{
+		ID:              id,
+		UserID:          user.ID,
+		CanSeeAllOwners: user.CanSeeAllOwners(),
+		FirstName:       nullable(firstName),
+		LastName:        nullable(lastName),
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ownersapi.OwnerDto{}, apperr.NotFound("owner not found")
 	}
@@ -73,10 +89,17 @@ func (s *Owner) Update(ctx context.Context, id uuid.UUID, firstName, lastName st
 	return ownerDto(sqlc.GetOwnerRow(row)), nil
 }
 
-// Delete в одной транзакции мягко удаляет владельца и его сервисы.
-func (s *Owner) Delete(ctx context.Context, id uuid.UUID) error {
+func (s *Owner) Delete(ctx context.Context, userID, id uuid.UUID) error {
+	user, err := s.users.FindByID(ctx, userID)
+	if err != nil {
+		return err
+	}
 	return s.tx(ctx, func(q sqlc.Querier) error {
-		n, err := q.RemoveOwner(ctx, id)
+		n, err := q.RemoveOwner(ctx, sqlc.RemoveOwnerParams{
+			ID:              id,
+			UserID:          user.ID,
+			CanSeeAllOwners: user.CanSeeAllOwners(),
+		})
 		if err != nil {
 			return fmt.Errorf("remove owner: %w", err)
 		}
@@ -90,16 +113,24 @@ func (s *Owner) Delete(ctx context.Context, id uuid.UUID) error {
 	})
 }
 
-// List возвращает страницу неудалённых владельцев, новые первыми.
-func (s *Owner) List(ctx context.Context, page, size int32) (ownersapi.OwnerPageDto, error) {
+func (s *Owner) List(ctx context.Context, userID uuid.UUID, page, size int32) (ownersapi.OwnerPageDto, error) {
+	user, err := s.users.FindByID(ctx, userID)
+	if err != nil {
+		return ownersapi.OwnerPageDto{}, err
+	}
 	rows, err := s.q.ListOwners(ctx, sqlc.ListOwnersParams{
-		Skip: int64(page) * int64(size),
-		Size: size,
+		UserID:          user.ID,
+		CanSeeAllOwners: user.CanSeeAllOwners(),
+		Skip:            int64(page) * int64(size),
+		Size:            size,
 	})
 	if err != nil {
 		return ownersapi.OwnerPageDto{}, fmt.Errorf("list owners: %w", err)
 	}
-	total, err := s.q.CountOwners(ctx)
+	total, err := s.q.CountOwners(ctx, sqlc.CountOwnersParams{
+		UserID:          user.ID,
+		CanSeeAllOwners: user.CanSeeAllOwners(),
+	})
 	if err != nil {
 		return ownersapi.OwnerPageDto{}, fmt.Errorf("count owners: %w", err)
 	}
@@ -113,15 +144,14 @@ func (s *Owner) List(ctx context.Context, page, size int32) (ownersapi.OwnerPage
 func ownerDto(row sqlc.GetOwnerRow) ownersapi.OwnerDto {
 	return ownersapi.OwnerDto{
 		Id:        row.ID.String(),
-		FirstName: value(row.FirstName),
-		LastName:  value(row.LastName),
+		FirstName: emptyIfNil(row.FirstName),
+		LastName:  emptyIfNil(row.LastName),
 		Email:     row.Email,
 		Created:   row.Created,
 	}
 }
 
-// value возвращает пустую строку вместо nil, пустые поля не попадают в JSON.
-func value(s *string) string {
+func emptyIfNil(s *string) string {
 	if s == nil {
 		return ""
 	}

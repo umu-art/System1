@@ -48,6 +48,12 @@ type fakeOwners struct {
 	list            *sqlc.ListOwnersParams
 	rows            []sqlc.ListOwnersRow
 	total           int64
+	visibilities    []ownerVisibility
+}
+
+type ownerVisibility struct {
+	userID          uuid.UUID
+	canSeeAllOwners bool
 }
 
 func (f *fakeOwners) GetUserRole(_ context.Context, id uuid.UUID) (string, error) {
@@ -71,15 +77,17 @@ func (f *fakeOwners) CreateOwner(_ context.Context, arg sqlc.CreateOwnerParams) 
 	}, nil
 }
 
-func (f *fakeOwners) GetOwner(_ context.Context, id uuid.UUID) (sqlc.GetOwnerRow, error) {
+func (f *fakeOwners) GetOwner(_ context.Context, arg sqlc.GetOwnerParams) (sqlc.GetOwnerRow, error) {
 	f.calls++
-	f.id = id
+	f.id = arg.ID
+	f.visibilities = append(f.visibilities, ownerVisibility{arg.UserID, arg.CanSeeAllOwners})
 	return f.row, f.err
 }
 
 func (f *fakeOwners) UpdateOwner(_ context.Context, arg sqlc.UpdateOwnerParams) (sqlc.UpdateOwnerRow, error) {
 	f.calls++
 	f.update = &arg
+	f.visibilities = append(f.visibilities, ownerVisibility{arg.UserID, arg.CanSeeAllOwners})
 	if f.err != nil {
 		return sqlc.UpdateOwnerRow{}, f.err
 	}
@@ -89,9 +97,10 @@ func (f *fakeOwners) UpdateOwner(_ context.Context, arg sqlc.UpdateOwnerParams) 
 	return sqlc.UpdateOwnerRow(row), nil
 }
 
-func (f *fakeOwners) RemoveOwner(_ context.Context, id uuid.UUID) (int64, error) {
+func (f *fakeOwners) RemoveOwner(_ context.Context, arg sqlc.RemoveOwnerParams) (int64, error) {
 	f.calls++
-	f.id = id
+	f.id = arg.ID
+	f.visibilities = append(f.visibilities, ownerVisibility{arg.UserID, arg.CanSeeAllOwners})
 	return f.removed, f.err
 }
 
@@ -106,10 +115,13 @@ func (f *fakeOwners) RemoveOwnerServices(_ context.Context, ownerID uuid.UUID) e
 func (f *fakeOwners) ListOwners(_ context.Context, arg sqlc.ListOwnersParams) ([]sqlc.ListOwnersRow, error) {
 	f.calls++
 	f.list = &arg
+	f.visibilities = append(f.visibilities, ownerVisibility{arg.UserID, arg.CanSeeAllOwners})
 	return f.rows, f.err
 }
 
-func (f *fakeOwners) CountOwners(context.Context) (int64, error) {
+func (f *fakeOwners) CountOwners(_ context.Context, arg sqlc.CountOwnersParams) (int64, error) {
+	f.calls++
+	f.visibilities = append(f.visibilities, ownerVisibility{arg.UserID, arg.CanSeeAllOwners})
 	return f.total, f.err
 }
 
@@ -306,7 +318,9 @@ func TestUpdateOwner(t *testing.T) {
 	rec := sendAsSignedInUser(t, setupOwner(t, q), http.MethodPut, ownerPath, req)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	require.Equal(t, sqlc.UpdateOwnerParams{ID: q.row.ID, FirstName: ptr("Пётр"), LastName: ptr("Иванов")}, *q.update)
+	require.Equal(t, q.row.ID, q.update.ID)
+	require.Equal(t, ptr("Пётр"), q.update.FirstName)
+	require.Equal(t, ptr("Иванов"), q.update.LastName)
 	dto := testutil.DecodeJSON[ownersapi.OwnerDto](t, rec)
 	require.Equal(t, "Пётр", dto.FirstName)
 	require.Equal(t, "Иванов", dto.LastName)
@@ -385,7 +399,8 @@ func TestListOwners(t *testing.T) {
 	rec := sendAsSignedInUser(t, setupOwner(t, q), http.MethodGet, ownerPath+"/list?page=2&size=10", nil)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	require.Equal(t, sqlc.ListOwnersParams{Skip: 20, Size: 10}, *q.list)
+	require.EqualValues(t, 20, q.list.Skip)
+	require.EqualValues(t, 10, q.list.Size)
 	require.Equal(t, ownersapi.OwnerPageDto{
 		Items: []ownersapi.OwnerDto{{
 			Id:        row.ID.String(),
@@ -406,7 +421,8 @@ func TestListOwnersDefaults(t *testing.T) {
 	rec := sendAsSignedInUser(t, setupOwner(t, q), http.MethodGet, ownerPath+"/list", nil)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	require.Equal(t, sqlc.ListOwnersParams{Skip: 0, Size: 20}, *q.list)
+	require.Zero(t, q.list.Skip)
+	require.EqualValues(t, 20, q.list.Size)
 	require.JSONEq(t, `{"items":[],"page":0,"size":20,"total":0}`, rec.Body.String())
 }
 
@@ -424,6 +440,64 @@ func TestListOwnersInvalid(t *testing.T) {
 
 			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 			require.Zero(t, q.calls)
+		})
+	}
+}
+
+type ownerRequest struct {
+	method, target string
+	body           any
+	status         int
+	queries        int
+}
+
+func ownerRequestsExceptCreate(id uuid.UUID) map[string]ownerRequest {
+	return map[string]ownerRequest{
+		"get":    {http.MethodGet, ownerPath + "?id=" + id.String(), nil, http.StatusOK, 1},
+		"update": {http.MethodPut, ownerPath, ownersapi.UpdateOwnerRequest{Id: id.String(), FirstName: "Пётр", LastName: "Иванов"}, http.StatusOK, 1},
+		"delete": {http.MethodDelete, ownerPath + "?id=" + id.String(), nil, http.StatusNoContent, 1},
+		"list":   {http.MethodGet, ownerPath + "/list", nil, http.StatusOK, 2},
+	}
+}
+
+func TestOwnerQueriesUseUserFromTokenAndRoleFromDatabase(t *testing.T) {
+	for _, tt := range []struct {
+		role, tokenRole string
+		canSeeAllOwners bool
+	}{
+		{"classic", "admin", false},
+		{"admin", "classic", true},
+	} {
+		for name, req := range ownerRequestsExceptCreate(uuid.New()) {
+			t.Run(tt.role+" "+name, func(t *testing.T) {
+				q := &fakeOwners{role: tt.role, row: newOwnerRow(), removed: 1}
+				userID := uuid.New()
+				token, err := newTokens(t, testPrivateKey, testTokenTTL).Issue(userID, tt.tokenRole)
+				require.NoError(t, err)
+
+				rec := doWithTokenBody(t, setupOwner(t, q), req.method, req.target, token, req.body)
+
+				require.Equal(t, req.status, rec.Code, rec.Body.String())
+				require.Equal(t, []uuid.UUID{userID}, q.roleUserIDs)
+				require.Len(t, q.visibilities, req.queries)
+				for _, visibility := range q.visibilities {
+					require.Equal(t, ownerVisibility{userID, tt.canSeeAllOwners}, visibility)
+				}
+			})
+		}
+	}
+}
+
+func TestOwnerRequestsByRemovedUser(t *testing.T) {
+	for name, req := range ownerRequestsExceptCreate(uuid.New()) {
+		t.Run(name, func(t *testing.T) {
+			q := &fakeOwners{roleErr: pgx.ErrNoRows, removed: 1}
+
+			rec := sendAsSignedInUser(t, setupOwner(t, q), req.method, req.target, req.body)
+
+			require.Equal(t, http.StatusUnauthorized, rec.Code, rec.Body.String())
+			require.Empty(t, q.visibilities)
+			require.Empty(t, q.removedServices)
 		})
 	}
 }
