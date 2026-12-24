@@ -1,11 +1,8 @@
-package main
+package app
 
 import (
 	"context"
 	"fmt"
-	"os"
-	"os/signal"
-	"syscall"
 	"time"
 
 	"github.com/caarlos0/env/v11"
@@ -27,21 +24,17 @@ import (
 	"system1/platform/s1-channels-gateway/queue"
 	"system1/platform/s1-channels-gateway/secret"
 	"system1/platform/s1-channels-gateway/service"
-	"system1/platform/s1-channels-gateway/store/sqlc"
 	"system1/platform/s1-channels-gateway/worker"
 )
 
-const serviceName = "s1-channels-gateway"
+const ServiceName = "s1-channels-gateway"
 
-func run() error {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
+func Run(ctx context.Context) error {
 	cfg, err := env.ParseAs[Config]()
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
-	log, err := logx.New(cfg.LogLevel, serviceName, cfg.Env)
+	log, err := logx.New(cfg.LogLevel, ServiceName, cfg.Env)
 	if err != nil {
 		return err
 	}
@@ -62,19 +55,19 @@ func run() error {
 	dc := dialogs.New(cfg.DialogsURL, log)
 	fc := files.New(cfg.FilesURL, log)
 	rabbit := mq.New(cfg.RabbitMQURL, log, mq.QueueOutbound)
-	q := sqlc.New(pool)
+	db := newDatabase(pool)
 	adapters := messenger.Adapters{
 		string(gatewayapi.CHANNELPLATFORM_TELEGRAM): telegram.New(telegram.APIURL, log),
 		string(gatewayapi.CHANNELPLATFORM_MAX):      max.New(max.APIURL, log),
 	}
-	opener := channels.NewOpener(q, adapters, box, log)
-	inboxQueue := queue.NewInbox(q, leaseDuration)
-	outboxQueue := queue.NewOutbox(q, leaseDuration)
-	inbox, err := worker.New(inboxQueue, service.NewInbox(q, opener, dc, fc, log), poolConfig("inbox", cfg.InboxWorkers), log)
+	opener := channels.NewOpener(db.queries, adapters, box, log)
+	inboxQueue := queue.NewInbox(db.queries, leaseDuration)
+	outboxQueue := queue.NewOutbox(db.queries, leaseDuration)
+	inbox, err := worker.New(inboxQueue, service.NewInbox(db.queries, opener, dc, fc, log), poolConfig("inbox", cfg.InboxWorkers), log)
 	if err != nil {
 		return err
 	}
-	outbox, err := worker.New(outboxQueue, service.NewOutbox(q, outboxQueue, opener, dc, fc, log), poolConfig("outbox", cfg.OutboxWorkers), log)
+	outbox, err := worker.New(outboxQueue, service.NewOutbox(db.queries, outboxQueue, opener, dc, fc, log), poolConfig("outbox", cfg.OutboxWorkers), log)
 	if err != nil {
 		return err
 	}
@@ -90,14 +83,14 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	channelService, err := service.NewChannel(q, adapters, dc, box, service.ChannelConfig{
+	channelService, err := service.NewChannel(db.queries, adapters, dc, box, service.ChannelConfig{
 		PublicDomain: cfg.PublicDomain,
 		ReceiveModes: modes,
 	})
 	if err != nil {
 		return err
 	}
-	e := newServer(cfg, log, pool, publicKey, channelService, ingress.NewWebhook(pool, inboxQueue, adapters, inbox.Wake, log))
+	e := newServer(cfg, log, db, publicKey, channelService, ingress.NewWebhook(pool, inboxQueue, adapters, inbox.Wake, log))
 
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
@@ -119,7 +112,7 @@ func run() error {
 		return poller.Run(ctx)
 	})
 	g.Go(func() error {
-		return queue.Clean(ctx, q, log)
+		return queue.Clean(ctx, db.queries, log)
 	})
 	g.Go(func() error {
 		return channelService.Sweep(ctx, log)

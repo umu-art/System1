@@ -1,6 +1,7 @@
-package main
+package app
 
 import (
+	"context"
 	"crypto/ed25519"
 	"net/http"
 	"net/http/httptest"
@@ -9,7 +10,6 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
 	"system1/platform/internal/testutil"
@@ -41,10 +41,8 @@ func TestRoutesAuth(t *testing.T) {
 		{http.MethodPost, "/api/channels-gateway/webhook", "", http.StatusBadRequest},
 		{http.MethodGet, "/healthz", "", http.StatusOK},
 	}
-	pool, err := pgxpool.New(t.Context(), "postgres://localhost/unused")
-	require.NoError(t, err)
-	t.Cleanup(pool.Close)
-	e := newServer(Config{}, testutil.DiscardLog(), pool, public, nil, nil)
+	db := database{ping: func(context.Context) error { return nil }}
+	e := newServer(Config{}, testutil.DiscardLog(), db, public, nil, nil)
 
 	for _, tt := range tests {
 		t.Run(tt.method+" "+tt.target, func(t *testing.T) {
