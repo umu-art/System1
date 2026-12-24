@@ -1,11 +1,8 @@
-package main
+package app
 
 import (
 	"context"
 	"fmt"
-	"os"
-	"os/signal"
-	"syscall"
 
 	"github.com/caarlos0/env/v11"
 	"golang.org/x/sync/errgroup"
@@ -16,18 +13,14 @@ import (
 	"system1/platform/internal/pg"
 )
 
-const serviceName = "s1-dialogs"
+const ServiceName = "s1-dialogs"
 
-// run собирает зависимости, запускает сервис и останавливает его по сигналу
-func run() error {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
+func Run(ctx context.Context) error {
 	cfg, err := env.ParseAs[Config]()
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
-	log, err := logx.New(cfg.LogLevel, serviceName, cfg.Env)
+	log, err := logx.New(cfg.LogLevel, ServiceName, cfg.Env)
 	if err != nil {
 		return err
 	}
@@ -38,7 +31,7 @@ func run() error {
 	defer pool.Close()
 
 	rabbit := mq.New(cfg.RabbitMQURL, log, mq.QueueInbound, mq.QueueOutbound)
-	e := newServer(cfg, log, pool, rabbit)
+	e := newServer(cfg, log, newDatabase(pool), rabbit)
 
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
