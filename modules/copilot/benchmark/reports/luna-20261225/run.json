@@ -1,0 +1,88 @@
+{
+  "base_url": "http://127.0.0.1:28716",
+  "tester_model": "gpt-6.2-sol",
+  "tester_reasoning_effort": "xhigh",
+  "dataset_sha256": "745b45dacc1d5975fdd51aac7da244853de7d52c89a04b7f220cb98972533cea",
+  "case_ids": [
+    29,
+    40,
+    43,
+    44,
+    46,
+    47,
+    2,
+    8,
+    9,
+    11,
+    13,
+    18,
+    20,
+    23,
+    28,
+    30,
+    32,
+    33,
+    34,
+    41,
+    42,
+    45,
+    1,
+    3,
+    4,
+    6,
+    7,
+    10,
+    12,
+    14,
+    15,
+    16,
+    19,
+    21,
+    22,
+    24,
+    25,
+    26,
+    27,
+    31,
+    37,
+    38,
+    5,
+    17,
+    35,
+    36,
+    39
+  ],
+  "max_owner_turns": 9,
+  "dataset_hashes": {
+    "synthetic": "745b45dacc1d5975fdd51aac7da244853de7d52c89a04b7f220cb98972533cea",
+    "humanlike": "a512651b3b46153a94edc3d938b0468cbe80e555f823b7333cc9af995cf1b47a"
+  },
+  "variant": "both",
+  "selected_count": 94,
+  "start_time": "2026-12-24T23:40:35.598504+03:00",
+  "creation_only": true,
+  "copilot_model": "openai/gpt-6-luna",
+  "copilot_reasoning": "medium",
+  "service_info": {
+    "service": "s1-scenario-builder",
+    "env": "local"
+  },
+  "worker_history": [
+    {
+      "workers": 40,
+      "time": "2026-12-24T23:40:35.598519+03:00"
+    },
+    {
+      "workers": 2,
+      "time": "2026-12-25T00:09:30.916357+03:00"
+    }
+  ],
+  "copilot_provider": "https://api.polza.ai/api/v1",
+  "validator": "http://127.0.0.1:54583",
+  "transport_retry": "resume transport failures without changing the product request",
+  "notes": [
+    "Локальный Copilot работал через Polza (openai/gpt-6-luna, reasoning medium) с локальным валидатором workflow и живым Context7 (339 запросов, 0 ошибок 429).",
+    "После клиентских тайм-аутов на пике параллелизма 2 затронутых задания прошли повторно через --resume. В таблицах учтён итог каждого диалога.",
+    "Идентификаторы сессий заменены метками кейсов."
+  ]
+}
