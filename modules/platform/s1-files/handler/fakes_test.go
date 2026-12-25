@@ -190,6 +190,7 @@ func (d *deps) server() *echo.Echo {
 	filesroutes.RouteFileAPI(e, handler.NewFile(files))
 	filesroutes.RouteServiceFileAPI(e, handler.NewServiceFile(files))
 	filesroutes.RouteDialogFileAPI(e, handler.NewDialogFile(files))
+	filesroutes.RouteInternalAPI(e, handler.NewInternal(files))
 	return e
 }
 

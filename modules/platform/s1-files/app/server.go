@@ -18,6 +18,9 @@ const (
 	fileContentPath       = "/api/files/file/content"
 	serviceFileImportPath = "/api/files/service-file/import"
 	serviceFileUploadPath = "/api/files/service-file/upload"
+	internalImportPath    = "/internal/files/file/import"
+	internalUploadPath    = "/internal/files/file/upload"
+	internalContentPath   = "/internal/files/file/content"
 )
 
 type objectStorage interface {
@@ -28,8 +31,9 @@ type objectStorage interface {
 // newServer собирает Echo со всеми маршрутами сервиса, но не запускает его.
 func newServer(cfg Config, log *slog.Logger, db database, storage objectStorage) *echo.Echo {
 	e := httpx.New(log,
-		httpx.WithoutTimeout(fileImportPath, fileUploadPath, fileContentPath, serviceFileImportPath, serviceFileUploadPath),
-		httpx.WithoutBodyLimit(fileUploadPath, serviceFileUploadPath),
+		httpx.WithoutTimeout(fileImportPath, fileUploadPath, fileContentPath, serviceFileImportPath, serviceFileUploadPath,
+			internalImportPath, internalUploadPath, internalContentPath),
+		httpx.WithoutBodyLimit(fileUploadPath, serviceFileUploadPath, internalUploadPath),
 	)
 	httpx.Health(e, ServiceName, cfg.Env, db.ping, storage.Ping)
 	registerRoutes(e, newHandlers(cfg, db, storage, source.New(log)))

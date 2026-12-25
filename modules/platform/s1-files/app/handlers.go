@@ -9,6 +9,7 @@ type handlers struct {
 	file        *handler.File
 	serviceFile *handler.ServiceFile
 	dialogFile  *handler.DialogFile
+	internal    *handler.Internal
 }
 
 func newHandlers(cfg Config, db database, storage service.Storage, source service.Source) handlers {
@@ -18,5 +19,6 @@ func newHandlers(cfg Config, db database, storage service.Storage, source servic
 		file:        handler.NewFile(files),
 		serviceFile: handler.NewServiceFile(files),
 		dialogFile:  handler.NewDialogFile(files),
+		internal:    handler.NewInternal(files),
 	}
 }

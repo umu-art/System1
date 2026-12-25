@@ -418,6 +418,129 @@ paths:
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
 
+  # ---------- Внутренние методы ----------
+  /internal/files/file/import:
+    post:
+      tags:
+        - internal
+      operationId: internalImportFile
+      summary: Загрузить файл диалога по ссылке
+      description: Скачивает файл по ссылке и сохраняет его как файл диалога.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportFileRequest'
+      responses:
+        '201':
+          description: Файл сохранён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileDto'
+        '400':
+          description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '422':
+          description: Диалога нет в этом сервисе или источник ответил ошибкой 4xx. Повторять не нужно.
+        '502':
+          description: Источник недоступен, не ответил вовремя или ответил ошибкой 5xx. Можно повторить позже.
+
+  /internal/files/file/upload:
+    post:
+      tags:
+        - internal
+      operationId: internalUploadFile
+      summary: Загрузить файл диалога
+      description: Принимает содержимое файла в теле запроса и сохраняет его как файл диалога.
+      parameters:
+        - name: serviceId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+            description: Сервис, которому принадлежит диалог.
+        - name: dialogId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+            description: Диалог, к которому относится файл.
+        - name: mimeType
+          in: query
+          required: true
+          schema:
+            type: string
+            description: MIME-тип файла.
+            example: image/jpeg
+        - name: kind
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/FileKind'
+        - name: name
+          in: query
+          required: false
+          schema:
+            type: string
+            description: Имя файла.
+            example: photo.jpg
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '201':
+          description: Файл сохранён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileDto'
+        '400':
+          description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '422':
+          description: Диалога нет в этом сервисе.
+
+  /internal/files/file/content:
+    get:
+      tags:
+        - internal
+      operationId: internalGetFileContent
+      summary: Получить содержимое файла
+      description: Отдаёт содержимое файла в теле ответа. Заголовок Content-Type равен MIME-типу файла.
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+            description: Идентификатор файла.
+        - name: serviceId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+            description: Сервис, которому принадлежит файл.
+      responses:
+        '200':
+          description: Содержимое файла
+          content:
+            '*/*':
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '404':
+          description: Файла нет в этом сервисе
+
 components:
   schemas:
 

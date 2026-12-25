@@ -24,19 +24,8 @@ func NewFile(svc *service.File) *File {
 }
 
 func (h *File) ImportFile(c echo.Context) error {
-	var req filesapi.ImportFileRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
-		return err
-	}
-	serviceID, err := parseUUID("serviceId", req.ServiceId)
+	serviceID, dialogID, req, err := readImportFileRequest(c)
 	if err != nil {
-		return err
-	}
-	dialogID, err := parseUUID("dialogId", req.DialogId)
-	if err != nil {
-		return err
-	}
-	if err := checkImport(req.Source, req.Kind, req.MimeType, req.Name); err != nil {
 		return err
 	}
 	dto, err := h.svc.Import(c.Request().Context(), serviceID, dialogID, req)
@@ -46,16 +35,27 @@ func (h *File) ImportFile(c echo.Context) error {
 	return c.JSON(http.StatusCreated, dto)
 }
 
+func readImportFileRequest(c echo.Context) (uuid.UUID, uuid.UUID, filesapi.ImportFileRequest, error) {
+	var req filesapi.ImportFileRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return uuid.Nil, uuid.Nil, req, err
+	}
+	serviceID, err := parseUUID("serviceId", req.ServiceId)
+	if err != nil {
+		return uuid.Nil, uuid.Nil, req, err
+	}
+	dialogID, err := parseUUID("dialogId", req.DialogId)
+	if err != nil {
+		return uuid.Nil, uuid.Nil, req, err
+	}
+	if err := checkImport(req.Source, req.Kind, req.MimeType, req.Name); err != nil {
+		return uuid.Nil, uuid.Nil, req, err
+	}
+	return serviceID, dialogID, req, nil
+}
+
 func (h *File) UploadFile(c echo.Context) error {
-	serviceID, err := httpx.QueryUUID(c, "serviceId")
-	if err != nil {
-		return err
-	}
-	dialogID, err := httpx.QueryUUID(c, "dialogId")
-	if err != nil {
-		return err
-	}
-	up, err := uploadParams(c)
+	serviceID, dialogID, up, err := readUploadFileParams(c)
 	if err != nil {
 		return err
 	}
@@ -83,10 +83,14 @@ func (h *File) GetFileContent(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	return sendFileContent(c, h.svc, id, serviceID)
+}
+
+func sendFileContent(c echo.Context, svc *service.File, id, serviceID uuid.UUID) error {
 	rc := http.NewResponseController(c.Response())
 	// Срок ставится на соединение, ошибка бывает только у записи без соединения, как в тестах.
 	setWriteDeadline := func(t time.Time) { _ = rc.SetWriteDeadline(t) }
-	dto, body, err := h.svc.Content(c.Request().Context(), id, serviceID, setWriteDeadline)
+	dto, body, err := svc.Content(c.Request().Context(), id, serviceID, setWriteDeadline)
 	if err != nil {
 		return err
 	}

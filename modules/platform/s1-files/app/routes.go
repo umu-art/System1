@@ -10,4 +10,5 @@ func registerRoutes(e *echo.Echo, h handlers) {
 	filesroutes.RouteFileAPI(e, h.file)
 	filesroutes.RouteServiceFileAPI(e, h.serviceFile)
 	filesroutes.RouteDialogFileAPI(e, h.dialogFile)
+	filesroutes.RouteInternalAPI(e, h.internal)
 }
