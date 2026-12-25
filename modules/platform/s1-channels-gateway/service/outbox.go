@@ -157,13 +157,17 @@ func (s *Outbox) reply(ctx context.Context, serviceID uuid.UUID, msg mq.Outbound
 		if err != nil {
 			return messenger.Reply{}, apperr.Invalid("invalid file id")
 		}
-		f, err := s.files.GetFile(ctx, id, serviceID)
+		f, err := s.findFile(ctx, id, serviceID)
 		if err != nil {
 			return messenger.Reply{}, err
 		}
+		var name string
+		if f.Name != nil {
+			name = *f.Name
+		}
 		reply.Files = append(reply.Files, messenger.ReplyFile{
 			Kind: messenger.Kind(f.Kind),
-			Name: f.Name,
+			Name: name,
 			Size: f.Size,
 			Open: func(ctx context.Context) (io.ReadCloser, error) {
 				return s.files.GetFileContent(ctx, id, serviceID)
@@ -171,6 +175,17 @@ func (s *Outbox) reply(ctx context.Context, serviceID uuid.UUID, msg mq.Outbound
 		})
 	}
 	return reply, nil
+}
+
+func (s *Outbox) findFile(ctx context.Context, id, serviceID uuid.UUID) (sqlc.GetFileRow, error) {
+	f, err := s.q.GetFile(ctx, sqlc.GetFileParams{ID: id, ServiceID: serviceID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return sqlc.GetFileRow{}, apperr.NotFound("file not found")
+	}
+	if err != nil {
+		return sqlc.GetFileRow{}, fmt.Errorf("get file: %w", err)
+	}
+	return f, nil
 }
 
 func (s *Outbox) reportSent(ctx context.Context, messageID uuid.UUID, externalID string) error {

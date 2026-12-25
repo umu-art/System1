@@ -5,17 +5,20 @@ import (
 
 	"github.com/labstack/echo/v4"
 
+	"system1/platform/internal/access"
+	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
 	"system1/platform/s1-files/service"
 )
 
 // DialogFile обрабатывает файлы одного диалога.
 type DialogFile struct {
-	svc *service.File
+	access *access.Checker
+	svc    *service.File
 }
 
-func NewDialogFile(svc *service.File) *DialogFile {
-	return &DialogFile{svc: svc}
+func NewDialogFile(checker *access.Checker, svc *service.File) *DialogFile {
+	return &DialogFile{access: checker, svc: svc}
 }
 
 func (h *DialogFile) ListDialogFiles(c echo.Context) error {
@@ -29,6 +32,9 @@ func (h *DialogFile) ListDialogFiles(c echo.Context) error {
 	}
 	page, size, err := pageParams(c)
 	if err != nil {
+		return err
+	}
+	if err := h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), serviceID); err != nil {
 		return err
 	}
 	dto, err := h.svc.ListDialog(c.Request().Context(), serviceID, dialogID, page, size)

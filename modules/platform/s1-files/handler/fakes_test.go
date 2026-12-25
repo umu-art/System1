@@ -3,18 +3,25 @@ package handler_test
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
+	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/labstack/echo/v4"
+	"github.com/stretchr/testify/require"
 
 	filesroutes "s1_files_api/handlers"
+	"system1/platform/internal/access"
+	accesssqlc "system1/platform/internal/access/sqlc"
+	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
+	"system1/platform/internal/testutil"
 	"system1/platform/s1-files/handler"
 	"system1/platform/s1-files/service"
 	"system1/platform/s1-files/source"
@@ -29,13 +36,13 @@ const streamTimeout = 300 * time.Millisecond
 // fakeQueries подменяет базу: хранит файлы в памяти, err возвращает каждый запрос.
 type fakeQueries struct {
 	sqlc.Querier
-	err     error
-	newFile *sqlc.InsertFileParams
-	files   map[uuid.UUID]sqlc.FilesFile
+	serviceVisible bool
+	err            error
+	newFile        *sqlc.InsertFileParams
+	files          map[uuid.UUID]sqlc.FilesFile
 
-	// services — существующие сервисы, dialogs — существующие диалоги и их сервисы.
-	services map[uuid.UUID]bool
-	dialogs  map[uuid.UUID]uuid.UUID
+	// dialogs — существующие диалоги и их сервисы.
+	dialogs map[uuid.UUID]uuid.UUID
 
 	// page и total отдают все запросы списков, параметры последнего запроса запоминаются.
 	page         []sqlc.FilesFile
@@ -48,8 +55,12 @@ type fakeQueries struct {
 	countFiles   *sqlc.CountFilesParams
 }
 
-func (f *fakeQueries) ServiceExists(_ context.Context, id uuid.UUID) (bool, error) {
-	return f.services[id], nil
+func (f *fakeQueries) GetUserRole(context.Context, uuid.UUID) (string, error) {
+	return "admin", nil
+}
+
+func (f *fakeQueries) CanUserSeeService(context.Context, accesssqlc.CanUserSeeServiceParams) (bool, error) {
+	return f.serviceVisible, nil
 }
 
 func (f *fakeQueries) DialogExists(_ context.Context, arg sqlc.DialogExistsParams) (bool, error) {
@@ -162,7 +173,7 @@ type deps struct {
 
 func newDeps() *deps {
 	return &deps{
-		q:       &fakeQueries{files: map[uuid.UUID]sqlc.FilesFile{}, services: map[uuid.UUID]bool{}, dialogs: map[uuid.UUID]uuid.UUID{}},
+		q:       &fakeQueries{serviceVisible: true, files: map[uuid.UUID]sqlc.FilesFile{}, dialogs: map[uuid.UUID]uuid.UUID{}},
 		storage: &fakeStorage{objects: map[string][]byte{}, types: map[string]string{}},
 		limiter: service.NewLimiter(1, 50*time.Millisecond),
 	}
@@ -175,22 +186,20 @@ func (d *deps) withDialog() (serviceID, dialogID uuid.UUID) {
 	return serviceID, dialogID
 }
 
-// withService задаёт существующий сервис и возвращает его id.
-func (d *deps) withService() uuid.UUID {
-	id := uuid.New()
-	d.q.services[id] = true
-	return id
-}
-
 // server собирает Echo со всеми маршрутами files поверх фейков.
-func (d *deps) server() *echo.Echo {
+func (d *deps) server(t testing.TB) http.Handler {
+	publicKey, privateKey, err := ed25519.GenerateKey(nil)
+	require.NoError(t, err)
 	log := slog.New(slog.DiscardHandler)
 	e := httpx.New(log)
+	requireUser := auth.RequireActiveUser(publicKey, access.NewUsers(d.q))
+	checker := access.NewChecker(d.q)
 	files := service.NewFile(d.q, d.storage, d.limiter, streamTimeout, source.New(log))
-	filesroutes.RouteFileAPI(e, handler.NewFile(files))
-	filesroutes.RouteServiceFileAPI(e, handler.NewServiceFile(files))
-	filesroutes.RouteDialogFileAPI(e, handler.NewDialogFile(files))
-	return e
+	filesroutes.RouteFileAPI(e, handler.NewFile(checker, files), requireUser)
+	filesroutes.RouteServiceFileAPI(e, handler.NewServiceFile(checker, files), requireUser)
+	filesroutes.RouteDialogFileAPI(e, handler.NewDialogFile(checker, files), requireUser)
+	filesroutes.RouteInternalAPI(e, handler.NewInternal(files))
+	return testutil.WithToken(e, testutil.SignToken(t, privateKey, uuid.New()))
 }
 
 func (d *deps) object(key string) []byte {

@@ -44,7 +44,7 @@ func TestImportFile(t *testing.T) {
 	serviceID, dialogID := d.withDialog()
 	url := serveSource(t, http.StatusOK, "image/jpeg", []byte("jpeg"))
 
-	rec := testutil.Do(t, d.server(), http.MethodPost, "/api/files/file/import", importBody(serviceID, dialogID, url))
+	rec := testutil.Do(t, d.server(t), http.MethodPost, "/internal/files/file/import", importBody(serviceID, dialogID, url))
 
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	got := testutil.DecodeJSON[filesapi.FileDto](t, rec)
@@ -77,7 +77,7 @@ func TestImportFileMimeType(t *testing.T) {
 				body["mimeType"] = tt.declared
 			}
 
-			rec := testutil.Do(t, d.server(), http.MethodPost, "/api/files/file/import", body)
+			rec := testutil.Do(t, d.server(t), http.MethodPost, "/internal/files/file/import", body)
 
 			require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 			require.Equal(t, tt.want, testutil.DecodeJSON[filesapi.FileDto](t, rec).MimeType)
@@ -133,7 +133,7 @@ func TestImportFileErrors(t *testing.T) {
 			body := importBody(serviceID, dialogID, serveSource(t, http.StatusOK, "image/jpeg", []byte("jpeg")))
 			tt.setup(t, d, body)
 
-			rec := testutil.Do(t, d.server(), http.MethodPost, "/api/files/file/import", body)
+			rec := testutil.Do(t, d.server(t), http.MethodPost, "/internal/files/file/import", body)
 
 			require.Equal(t, tt.status, rec.Code, rec.Body.String())
 			require.Nil(t, d.q.newFile)
@@ -146,7 +146,7 @@ func TestImportFileInsertFailRemovesObject(t *testing.T) {
 	serviceID, dialogID := d.withDialog()
 	d.q.err = errDB
 
-	rec := testutil.Do(t, d.server(), http.MethodPost, "/api/files/file/import",
+	rec := testutil.Do(t, d.server(t), http.MethodPost, "/internal/files/file/import",
 		importBody(serviceID, dialogID, serveSource(t, http.StatusOK, "image/jpeg", []byte("jpeg"))))
 
 	require.Equal(t, http.StatusInternalServerError, rec.Code)

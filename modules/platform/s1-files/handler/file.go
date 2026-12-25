@@ -10,53 +10,28 @@ import (
 	"github.com/labstack/echo/v4"
 
 	filesapi "s1_files_api/models"
+	"system1/platform/internal/access"
 	"system1/platform/internal/apperr"
+	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
 	"system1/platform/s1-files/service"
 )
 
 type File struct {
-	svc *service.File
+	access *access.Checker
+	svc    *service.File
 }
 
-func NewFile(svc *service.File) *File {
-	return &File{svc: svc}
-}
-
-func (h *File) ImportFile(c echo.Context) error {
-	var req filesapi.ImportFileRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
-		return err
-	}
-	serviceID, err := parseUUID("serviceId", req.ServiceId)
-	if err != nil {
-		return err
-	}
-	dialogID, err := parseUUID("dialogId", req.DialogId)
-	if err != nil {
-		return err
-	}
-	if err := checkImport(req.Source, req.Kind, req.MimeType, req.Name); err != nil {
-		return err
-	}
-	dto, err := h.svc.Import(c.Request().Context(), serviceID, dialogID, req)
-	if err != nil {
-		return err
-	}
-	return c.JSON(http.StatusCreated, dto)
+func NewFile(checker *access.Checker, svc *service.File) *File {
+	return &File{access: checker, svc: svc}
 }
 
 func (h *File) UploadFile(c echo.Context) error {
-	serviceID, err := httpx.QueryUUID(c, "serviceId")
+	serviceID, dialogID, up, err := readUploadFileParams(c)
 	if err != nil {
 		return err
 	}
-	dialogID, err := httpx.QueryUUID(c, "dialogId")
-	if err != nil {
-		return err
-	}
-	up, err := uploadParams(c)
-	if err != nil {
+	if err := h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), serviceID); err != nil {
 		return err
 	}
 	dto, err := h.svc.Upload(c.Request().Context(), serviceID, dialogID, up)
@@ -71,6 +46,9 @@ func (h *File) GetFile(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), serviceID); err != nil {
+		return err
+	}
 	dto, err := h.svc.Get(c.Request().Context(), id, serviceID)
 	if err != nil {
 		return err
@@ -83,10 +61,17 @@ func (h *File) GetFileContent(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), serviceID); err != nil {
+		return err
+	}
+	return sendFileContent(c, h.svc, id, serviceID)
+}
+
+func sendFileContent(c echo.Context, svc *service.File, id, serviceID uuid.UUID) error {
 	rc := http.NewResponseController(c.Response())
 	// Срок ставится на соединение, ошибка бывает только у записи без соединения, как в тестах.
 	setWriteDeadline := func(t time.Time) { _ = rc.SetWriteDeadline(t) }
-	dto, body, err := h.svc.Content(c.Request().Context(), id, serviceID, setWriteDeadline)
+	dto, body, err := svc.Content(c.Request().Context(), id, serviceID, setWriteDeadline)
 	if err != nil {
 		return err
 	}
@@ -111,6 +96,9 @@ func contentDisposition(name string) string {
 func (h *File) DeleteFile(c echo.Context) error {
 	id, serviceID, err := fileParams(c)
 	if err != nil {
+		return err
+	}
+	if err := h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), serviceID); err != nil {
 		return err
 	}
 	if err := h.svc.Delete(c.Request().Context(), id, serviceID); err != nil {
@@ -158,6 +146,14 @@ func (h *File) ListFiles(c echo.Context) error {
 		kind = &k
 	}
 	page, size, err := pageParams(c)
+	if err != nil {
+		return err
+	}
+	if serviceID != nil {
+		err = h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), *serviceID)
+	} else {
+		err = h.access.CheckAdmin(auth.CurrentUser(c))
+	}
 	if err != nil {
 		return err
 	}

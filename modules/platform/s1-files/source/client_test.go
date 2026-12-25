@@ -28,6 +28,7 @@ func TestClientExternalFetchHeader(t *testing.T) {
 	body, ct, err := c.Open(t.Context(), srv.URL+"/redirect", map[string]string{
 		ExternalFetchHeader: "spoofed",
 		"Authorization":     "Bearer secret",
+		"connection":        ExternalFetchHeader,
 	})
 	require.NoError(t, err)
 	defer func() { _ = body.Close() }()
@@ -39,6 +40,7 @@ func TestClientExternalFetchHeader(t *testing.T) {
 	require.Len(t, seenHeaders, 2)
 	for _, h := range seenHeaders {
 		require.Equal(t, ExternalFetchValue, h.Get(ExternalFetchHeader))
+		require.Empty(t, h.Get("Connection"))
 	}
 	require.Equal(t, "Bearer secret", seenHeaders[0].Get("Authorization"))
 }
