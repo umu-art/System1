@@ -16,19 +16,11 @@ import (
 	"system1/platform/s1-files/store/sqlc"
 )
 
-// cleanupTimeout — сколько ждём удаления объекта, если запись о файле сохранить не удалось.
-const cleanupTimeout = 10 * time.Second
-
 // Storage — хранилище содержимого файлов.
 type Storage interface {
 	Put(ctx context.Context, key string, body io.Reader, contentType string) (int64, error)
 	Get(ctx context.Context, key string) (io.ReadCloser, error)
 	Delete(ctx context.Context, key string) error
-}
-
-// Source скачивает файл по ссылке.
-type Source interface {
-	Open(ctx context.Context, url string, headers map[string]string) (io.ReadCloser, string, error)
 }
 
 type File struct {
@@ -41,149 +33,6 @@ type File struct {
 
 func NewFile(q sqlc.Querier, storage Storage, limiter *Limiter, streamTimeout time.Duration, source Source) *File {
 	return &File{q: q, storage: storage, limiter: limiter, streamTimeout: streamTimeout, source: source}
-}
-
-// fileMeta — данные нового файла из запроса.
-type fileMeta struct {
-	serviceID uuid.UUID
-	dialogID  *uuid.UUID
-	kind      filesapi.FileKind
-	mimeType  string
-	name      string
-}
-
-// Import скачивает файл диалога по ссылке и сохраняет его.
-func (s *File) Import(ctx context.Context, serviceID, dialogID uuid.UUID, req filesapi.ImportFileRequest) (filesapi.FileDto, error) {
-	if err := s.checkDialog(ctx, dialogID, serviceID); err != nil {
-		return filesapi.FileDto{}, err
-	}
-	m := fileMeta{serviceID: serviceID, dialogID: &dialogID, kind: req.Kind, mimeType: req.MimeType, name: req.Name}
-	return s.importFrom(ctx, m, req.Source)
-}
-
-// Upload — файл из тела запроса.
-type Upload struct {
-	Kind     filesapi.FileKind
-	MimeType string
-	Name     string
-	Body     io.Reader
-	// SetReadDeadline ограничивает чтение Body, иначе зависший клиент держит место загрузки дольше STREAM_TIMEOUT.
-	SetReadDeadline func(time.Time)
-}
-
-// Upload сохраняет файл диалога из тела запроса.
-func (s *File) Upload(ctx context.Context, serviceID, dialogID uuid.UUID, up Upload) (filesapi.FileDto, error) {
-	if err := s.checkDialog(ctx, dialogID, serviceID); err != nil {
-		return filesapi.FileDto{}, err
-	}
-	m := fileMeta{serviceID: serviceID, dialogID: &dialogID, kind: up.Kind, mimeType: up.MimeType, name: up.Name}
-	return s.upload(ctx, m, up)
-}
-
-func (s *File) checkDialog(ctx context.Context, dialogID, serviceID uuid.UUID) error {
-	exists, err := s.q.DialogExists(ctx, sqlc.DialogExistsParams{ID: dialogID, ServiceID: serviceID})
-	if err != nil {
-		return fmt.Errorf("check dialog: %w", err)
-	}
-	if !exists {
-		return apperr.Unprocessable("dialog not found")
-	}
-	return nil
-}
-
-// ImportService скачивает общий файл сервиса по ссылке и сохраняет его.
-func (s *File) ImportService(ctx context.Context, serviceID uuid.UUID, req filesapi.ImportServiceFileRequest) (filesapi.FileDto, error) {
-	if err := s.checkService(ctx, serviceID); err != nil {
-		return filesapi.FileDto{}, err
-	}
-	m := fileMeta{serviceID: serviceID, kind: req.Kind, mimeType: req.MimeType, name: req.Name}
-	return s.importFrom(ctx, m, req.Source)
-}
-
-// UploadService сохраняет общий файл сервиса из тела запроса.
-func (s *File) UploadService(ctx context.Context, serviceID uuid.UUID, up Upload) (filesapi.FileDto, error) {
-	if err := s.checkService(ctx, serviceID); err != nil {
-		return filesapi.FileDto{}, err
-	}
-	m := fileMeta{serviceID: serviceID, kind: up.Kind, mimeType: up.MimeType, name: up.Name}
-	return s.upload(ctx, m, up)
-}
-
-func (s *File) checkService(ctx context.Context, serviceID uuid.UUID) error {
-	exists, err := s.q.ServiceExists(ctx, serviceID)
-	if err != nil {
-		return fmt.Errorf("check service: %w", err)
-	}
-	if !exists {
-		return apperr.Unprocessable("service not found")
-	}
-	return nil
-}
-
-// importFrom скачивает файл из src в S3 и сохраняет запись о нём, ошибка чтения источника даёт 502.
-func (s *File) importFrom(ctx context.Context, m fileMeta, src filesapi.FileSource) (filesapi.FileDto, error) {
-	release, err := s.limiter.Acquire(ctx)
-	if err != nil {
-		return filesapi.FileDto{}, err
-	}
-	defer release()
-	streamCtx, cancel := context.WithTimeout(ctx, s.streamTimeout)
-	defer cancel()
-
-	body, sourceType, err := s.source.Open(streamCtx, src.Url, src.Headers)
-	if err != nil {
-		return filesapi.FileDto{}, err
-	}
-	defer func() { _ = body.Close() }()
-	tracked := &readTracker{r: body}
-	var r io.Reader
-	if m.mimeType, r, err = detectMime(m.mimeType, sourceType, tracked); err != nil {
-		return filesapi.FileDto{}, apperr.BadGateway("read source", err)
-	}
-	dto, err := s.save(ctx, streamCtx, m, r)
-	if err != nil && tracked.err != nil {
-		return filesapi.FileDto{}, apperr.BadGateway("read source", errors.Join(err, tracked.err))
-	}
-	return dto, err
-}
-
-// upload пишет тело запроса в S3 и сохраняет запись о файле.
-func (s *File) upload(ctx context.Context, m fileMeta, up Upload) (filesapi.FileDto, error) {
-	release, err := s.limiter.Acquire(ctx)
-	if err != nil {
-		return filesapi.FileDto{}, err
-	}
-	defer release()
-	streamCtx, cancel := context.WithTimeout(ctx, s.streamTimeout)
-	defer cancel()
-	deadline, _ := streamCtx.Deadline()
-	up.SetReadDeadline(deadline)
-	return s.save(ctx, streamCtx, m, up.Body)
-}
-
-// save потоково пишет body в S3 и сохраняет запись о файле, если запись не сохранилась, объект удаляется.
-func (s *File) save(ctx, streamCtx context.Context, m fileMeta, body io.Reader) (filesapi.FileDto, error) {
-	id := uuid.New()
-	key := storage.Key(m.serviceID, m.dialogID, id)
-	size, err := s.storage.Put(streamCtx, key, body, m.mimeType)
-	if err != nil {
-		return filesapi.FileDto{}, fmt.Errorf("put file: %w", err)
-	}
-	row, err := s.q.InsertFile(ctx, sqlc.InsertFileParams{
-		ID:        id,
-		Name:      optional(m.name),
-		ServiceID: m.serviceID,
-		DialogID:  m.dialogID,
-		Kind:      string(m.kind),
-		MimeType:  m.mimeType,
-		Size:      size,
-	})
-	if err != nil {
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
-		defer cancel()
-		return filesapi.FileDto{}, errors.Join(fmt.Errorf("insert file: %w", err), s.storage.Delete(cleanupCtx, key))
-	}
-	return fileDto(row), nil
 }
 
 // Get возвращает неудалённый файл сервиса.
@@ -246,18 +95,53 @@ func (c cancelOnClose) Close() error {
 	return c.ReadCloser.Close()
 }
 
-// readTracker запоминает ошибку чтения, чтобы отличить сбой источника от сбоя S3.
-type readTracker struct {
-	r   io.Reader
-	err error
+// ListDialog возвращает страницу файлов диалога, новые первыми.
+func (s *File) ListDialog(ctx context.Context, serviceID, dialogID uuid.UUID, page, size int32) (filesapi.FilePageDto, error) {
+	rows, err := s.q.ListDialogFiles(ctx, sqlc.ListDialogFilesParams{
+		DialogID: &dialogID, ServiceID: serviceID, Skip: skip(page, size), Size: size,
+	})
+	if err != nil {
+		return filesapi.FilePageDto{}, fmt.Errorf("list dialog files: %w", err)
+	}
+	total, err := s.q.CountDialogFiles(ctx, sqlc.CountDialogFilesParams{DialogID: &dialogID, ServiceID: serviceID})
+	if err != nil {
+		return filesapi.FilePageDto{}, fmt.Errorf("count dialog files: %w", err)
+	}
+	return filePage(rows, total, page, size), nil
 }
 
-func (t *readTracker) Read(p []byte) (int, error) {
-	n, err := t.r.Read(p)
-	if err != nil && !errors.Is(err, io.EOF) {
-		t.err = err
+// ListService возвращает страницу общих файлов сервиса, новые первыми.
+func (s *File) ListService(ctx context.Context, serviceID uuid.UUID, page, size int32) (filesapi.FilePageDto, error) {
+	rows, err := s.q.ListServiceFiles(ctx, sqlc.ListServiceFilesParams{ServiceID: serviceID, Skip: skip(page, size), Size: size})
+	if err != nil {
+		return filesapi.FilePageDto{}, fmt.Errorf("list service files: %w", err)
 	}
-	return n, err
+	total, err := s.q.CountServiceFiles(ctx, serviceID)
+	if err != nil {
+		return filesapi.FilePageDto{}, fmt.Errorf("count service files: %w", err)
+	}
+	return filePage(rows, total, page, size), nil
+}
+
+// List возвращает страницу файлов диалогов или общих файлов сервисов, serviceID и kind сужают выборку.
+func (s *File) List(ctx context.Context, scope filesapi.FileScope, serviceID *uuid.UUID, kind *filesapi.FileKind, page, size int32) (filesapi.FilePageDto, error) {
+	var k *string
+	if kind != nil {
+		v := string(*kind)
+		k = &v
+	}
+	dialogFiles := scope == filesapi.FILESCOPE_DIALOG
+	rows, err := s.q.ListFiles(ctx, sqlc.ListFilesParams{
+		DialogFiles: dialogFiles, ServiceID: serviceID, Kind: k, Skip: skip(page, size), Size: size,
+	})
+	if err != nil {
+		return filesapi.FilePageDto{}, fmt.Errorf("list files: %w", err)
+	}
+	total, err := s.q.CountFiles(ctx, sqlc.CountFilesParams{DialogFiles: dialogFiles, ServiceID: serviceID, Kind: k})
+	if err != nil {
+		return filesapi.FilePageDto{}, fmt.Errorf("count files: %w", err)
+	}
+	return filePage(rows, total, page, size), nil
 }
 
 func fileDto(row sqlc.FilesFile) filesapi.FileDto {
@@ -278,9 +162,14 @@ func fileDto(row sqlc.FilesFile) filesapi.FileDto {
 	return dto
 }
 
-func optional(s string) *string {
-	if s == "" {
-		return nil
+func skip(page, size int32) int64 {
+	return int64(page) * int64(size)
+}
+
+func filePage(rows []sqlc.FilesFile, total int64, page, size int32) filesapi.FilePageDto {
+	items := make([]filesapi.FileDto, len(rows))
+	for i, row := range rows {
+		items[i] = fileDto(row)
 	}
-	return &s
+	return filesapi.FilePageDto{Items: items, Page: page, Size: size, Total: int32(total)}
 }

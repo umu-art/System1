@@ -1,14 +1,14 @@
-package main
+package app
 
 import (
+	"context"
 	"log/slog"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
 
 	"system1/platform/internal/httpx"
+	"system1/platform/s1-files/service"
 	"system1/platform/s1-files/source"
-	"system1/platform/s1-files/storage"
 )
 
 // Маршруты, которые передают содержимое файлов: им не подходит общий таймаут, а загрузкам — общий лимит тела.
@@ -20,13 +20,18 @@ const (
 	serviceFileUploadPath = "/api/files/service-file/upload"
 )
 
+type objectStorage interface {
+	service.Storage
+	Ping(ctx context.Context) error
+}
+
 // newServer собирает Echo со всеми маршрутами сервиса, но не запускает его.
-func newServer(cfg Config, log *slog.Logger, pool *pgxpool.Pool, store *storage.Client) *echo.Echo {
+func newServer(cfg Config, log *slog.Logger, db database, storage objectStorage) *echo.Echo {
 	e := httpx.New(log,
 		httpx.WithoutTimeout(fileImportPath, fileUploadPath, fileContentPath, serviceFileImportPath, serviceFileUploadPath),
 		httpx.WithoutBodyLimit(fileUploadPath, serviceFileUploadPath),
 	)
-	httpx.Health(e, serviceName, cfg.Env, pool.Ping, store.Ping)
-	registerRoutes(e, cfg, pool, store, source.New(log))
+	httpx.Health(e, ServiceName, cfg.Env, db.ping, storage.Ping)
+	registerRoutes(e, newHandlers(cfg, db, storage, source.New(log)))
 	return e
 }
