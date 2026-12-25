@@ -62,14 +62,16 @@ func (s *Inbox) handle(ctx context.Context, row sqlc.ClaimInboxRow) error {
 		err = s.receive(ctx, bot, event)
 		s.opener.DisableIfUnauthorized(ctx, bot, err)
 		return err
-	case messenger.EventClientBlocked, messenger.EventClientUnblocked:
-		return s.markExistingDialogBlockedOrUnblocked(ctx, bot.ChannelID, event)
+	case messenger.EventClientBlocked:
+		return s.markExistingDialog(ctx, bot.ChannelID, event, s.dialogs.MarkDialogClientBlocked)
+	case messenger.EventClientUnblocked:
+		return s.markExistingDialog(ctx, bot.ChannelID, event, s.dialogs.MarkDialogClientUnblocked)
 	default:
 		return apperr.Invalid(fmt.Sprintf("unknown event kind %q", event.Kind))
 	}
 }
 
-func (s *Inbox) markExistingDialogBlockedOrUnblocked(ctx context.Context, channelID uuid.UUID, event messenger.Event) error {
+func (s *Inbox) markExistingDialog(ctx context.Context, channelID uuid.UUID, event messenger.Event, mark func(context.Context, uuid.UUID) error) error {
 	b, err := s.q.GetBinding(ctx, sqlc.GetBindingParams{ChannelID: channelID, ExternalChatID: event.ExternalChatID, ExternalUserID: event.ExternalUserID})
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && b.DialogID == nil {
 		return nil
@@ -78,11 +80,7 @@ func (s *Inbox) markExistingDialogBlockedOrUnblocked(ctx context.Context, channe
 		return fmt.Errorf("get binding: %w", err)
 	}
 	ctx = logx.With(ctx, slog.String("dialog.id", b.DialogID.String()))
-	if event.Kind == messenger.EventClientBlocked {
-		err = s.dialogs.MarkDialogClientBlocked(ctx, *b.DialogID)
-	} else {
-		err = s.dialogs.MarkDialogClientUnblocked(ctx, *b.DialogID)
-	}
+	err = mark(ctx, *b.DialogID)
 	if ae, ok := apperr.As(err); ok && ae.Kind == apperr.KindUnprocessable {
 		s.log.WarnContext(ctx, "update skipped: dialog removed", slog.String("exception.message", err.Error()))
 		return nil
@@ -102,7 +100,9 @@ func (s *Inbox) receive(ctx context.Context, bot channels.Bot, event messenger.E
 	}
 	ctx = logx.With(ctx, slog.String("client.id", clientID.String()))
 	if b.ClientID != nil {
-		s.updateClientProfileIfChanged(ctx, clientID, msg)
+		if err := s.updateClientProfileIfChanged(ctx, clientID, msg); err != nil {
+			s.log.WarnContext(ctx, "client profile not updated", slog.String("exception.message", err.Error()))
+		}
 	}
 	dialogID, err := s.dialog(ctx, b, clientID, bot.ServiceID)
 	if err != nil {

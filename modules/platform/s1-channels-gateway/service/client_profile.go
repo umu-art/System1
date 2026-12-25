@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"fmt"
-	"log/slog"
 
 	"github.com/google/uuid"
 
@@ -12,13 +11,7 @@ import (
 	"system1/platform/s1-channels-gateway/store/sqlc"
 )
 
-func (s *Inbox) updateClientProfileIfChanged(ctx context.Context, clientID uuid.UUID, msg messenger.Message) {
-	if err := s.compareAndUpdateClientProfile(ctx, clientID, msg); err != nil {
-		s.log.WarnContext(ctx, "client profile not updated", slog.String("exception.message", err.Error()))
-	}
-}
-
-func (s *Inbox) compareAndUpdateClientProfile(ctx context.Context, clientID uuid.UUID, msg messenger.Message) error {
+func (s *Inbox) updateClientProfileIfChanged(ctx context.Context, clientID uuid.UUID, msg messenger.Message) error {
 	stored, err := s.q.GetClientProfile(ctx, clientID)
 	if err != nil {
 		return fmt.Errorf("get client profile: %w", err)

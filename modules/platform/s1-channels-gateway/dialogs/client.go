@@ -48,20 +48,20 @@ func (c *Client) RemoveDialogs(ctx context.Context, ids []uuid.UUID) error {
 // CreateClient заводит клиента в сервисе диалогов.
 func (c *Client) CreateClient(ctx context.Context, req dialogsapi.CreateClientRequest) (dialogsapi.ClientDto, error) {
 	var dto dialogsapi.ClientDto
-	if err := c.sendJSONExpecting(ctx, http.MethodPost, "create client", "/internal/dialogs/client", req, http.StatusCreated, &dto); err != nil {
+	if err := c.sendJSONAndCheckStatus(ctx, http.MethodPost, "create client", "/internal/dialogs/client", req, http.StatusCreated, &dto); err != nil {
 		return dialogsapi.ClientDto{}, err
 	}
 	return dto, nil
 }
 
 func (c *Client) UpdateClient(ctx context.Context, req dialogsapi.UpdateClientRequest) error {
-	return c.sendJSONExpecting(ctx, http.MethodPut, "update client", "/internal/dialogs/client", req, http.StatusOK, nil)
+	return c.sendJSONAndCheckStatus(ctx, http.MethodPut, "update client", "/internal/dialogs/client", req, http.StatusOK, nil)
 }
 
 // CreateDialog создаёт личный диалог клиента с сервисом или возвращает уже существующий.
 func (c *Client) CreateDialog(ctx context.Context, req dialogsapi.CreateDialogRequest) (dialogsapi.DialogDto, error) {
 	var dto dialogsapi.DialogDto
-	if err := c.sendJSONExpecting(ctx, http.MethodPost, "create dialog", "/internal/dialogs/dialog", req, http.StatusCreated, &dto); err != nil {
+	if err := c.sendJSONAndCheckStatus(ctx, http.MethodPost, "create dialog", "/internal/dialogs/dialog", req, http.StatusCreated, &dto); err != nil {
 		return dialogsapi.DialogDto{}, err
 	}
 	return dto, nil
@@ -69,25 +69,25 @@ func (c *Client) CreateDialog(ctx context.Context, req dialogsapi.CreateDialogRe
 
 // CreateMessage сохраняет сообщение, повтор с тем же externalId не создаёт второе.
 func (c *Client) CreateMessage(ctx context.Context, req dialogsapi.CreateMessageRequest) error {
-	return c.sendJSONExpecting(ctx, http.MethodPost, "create message", "/internal/dialogs/message", req, http.StatusCreated, nil)
+	return c.sendJSONAndCheckStatus(ctx, http.MethodPost, "create message", "/internal/dialogs/message", req, http.StatusCreated, nil)
 }
 
 // ReportMessageDelivery сохраняет результат отправки ответа, повтор перезаписывает его.
 func (c *Client) ReportMessageDelivery(ctx context.Context, req dialogsapi.MessageDeliveryRequest) error {
-	return c.sendJSONExpecting(ctx, http.MethodPost, "report message delivery", "/internal/dialogs/message/delivery", req, http.StatusOK, nil)
+	return c.sendJSONAndCheckStatus(ctx, http.MethodPost, "report message delivery", "/internal/dialogs/message/delivery", req, http.StatusOK, nil)
 }
 
 func (c *Client) MarkDialogClientBlocked(ctx context.Context, dialogID uuid.UUID) error {
 	req := dialogsapi.DialogRequest{DialogId: dialogID.String()}
-	return c.sendJSONExpecting(ctx, http.MethodPost, "mark dialog client blocked", "/internal/dialogs/dialog/client-blocked", req, http.StatusOK, nil)
+	return c.sendJSONAndCheckStatus(ctx, http.MethodPost, "mark dialog client blocked", "/internal/dialogs/dialog/client-blocked", req, http.StatusOK, nil)
 }
 
 func (c *Client) MarkDialogClientUnblocked(ctx context.Context, dialogID uuid.UUID) error {
 	req := dialogsapi.DialogRequest{DialogId: dialogID.String()}
-	return c.sendJSONExpecting(ctx, http.MethodPost, "mark dialog client unblocked", "/internal/dialogs/dialog/client-unblocked", req, http.StatusOK, nil)
+	return c.sendJSONAndCheckStatus(ctx, http.MethodPost, "mark dialog client unblocked", "/internal/dialogs/dialog/client-unblocked", req, http.StatusOK, nil)
 }
 
-func (c *Client) sendJSONExpecting(ctx context.Context, method, op, path string, req any, want int, resp any) error {
+func (c *Client) sendJSONAndCheckStatus(ctx context.Context, method, op, path string, req any, want int, resp any) error {
 	status, err := c.sendJSON(ctx, method, path, req, want, resp)
 	if err != nil {
 		return fmt.Errorf("%s: %w", op, err)
