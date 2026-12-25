@@ -6,6 +6,7 @@ import (
 
 	"github.com/caarlos0/env/v11"
 
+	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/logx"
 	"system1/platform/internal/pg"
@@ -24,6 +25,10 @@ func Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	publicKey, err := auth.ParsePublicKey(cfg.JWTPublicKey)
+	if err != nil {
+		return fmt.Errorf("load config: %w", err)
+	}
 	pool, err := pg.NewPool(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
@@ -38,7 +43,7 @@ func Run(ctx context.Context) error {
 		SecretKey: cfg.S3SecretKey,
 	})
 
-	e := newServer(cfg, log, newDatabase(pool), store)
+	e := newServer(cfg, log, newDatabase(pool), publicKey, store)
 	log.Info("service started", "server.port", cfg.Port)
 	if err := httpx.Serve(ctx, e, cfg.Port); err != nil {
 		return err

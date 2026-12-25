@@ -7,33 +7,6 @@ info:
 
 paths:
   # ---------- Файлы ----------
-  /api/files/file/import:
-    post:
-      tags:
-        - file
-      operationId: importFile
-      summary: Загрузить файл диалога по ссылке
-      description: Скачивает файл по ссылке и сохраняет его как файл диалога.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ImportFileRequest'
-      responses:
-        '201':
-          description: Файл сохранён
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/FileDto'
-        '400':
-          description: Запрос не прошёл проверку, в сообщении указано, что не так
-        '422':
-          description: Диалога нет в этом сервисе или источник ответил ошибкой 4xx. Повторять не нужно.
-        '502':
-          description: Источник недоступен, не ответил вовремя или ответил ошибкой 5xx. Можно повторить позже.
-
   /api/files/file/upload:
     post:
       tags:
@@ -91,8 +64,10 @@ paths:
                 $ref: '#/components/schemas/FileDto'
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
-        '422':
-          description: Диалога нет в этом сервисе.
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
+        '404':
+          description: Сервиса или диалога нет
 
   /api/files/file:
     get:
@@ -125,8 +100,10 @@ paths:
                 $ref: '#/components/schemas/FileDto'
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
         '404':
-          description: Файла нет в этом сервисе
+          description: Сервиса или файла нет
     delete:
       tags:
         - file
@@ -153,8 +130,10 @@ paths:
           description: Файл удалён
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
         '404':
-          description: Файла нет в этом сервисе
+          description: Сервиса или файла нет
 
   /api/files/file/content:
     get:
@@ -188,8 +167,10 @@ paths:
                 format: binary
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
         '404':
-          description: Файла нет в этом сервисе
+          description: Сервиса или файла нет
 
   /api/files/file/list:
     get:
@@ -244,6 +225,12 @@ paths:
                 $ref: '#/components/schemas/FilePageDto'
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
+        '403':
+          description: Без serviceId доступно только администратору
+        '404':
+          description: Сервиса нет или он удалён
 
   # ---------- Файлы диалогов ----------
   /api/files/dialog-file/list:
@@ -294,6 +281,10 @@ paths:
                 $ref: '#/components/schemas/FilePageDto'
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
+        '404':
+          description: Сервиса или диалога нет
 
   # ---------- Общие файлы сервиса ----------
   /api/files/service-file/import:
@@ -318,6 +309,8 @@ paths:
                 $ref: '#/components/schemas/FileDto'
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
         '422':
           description: Сервиса нет или источник ответил ошибкой 4xx. Повторять не нужно.
         '502':
@@ -373,8 +366,10 @@ paths:
                 $ref: '#/components/schemas/FileDto'
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
-        '422':
-          description: Сервиса нет.
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
+        '404':
+          description: Сервиса нет или он удалён
 
   /api/files/service-file/list:
     get:
@@ -417,6 +412,10 @@ paths:
                 $ref: '#/components/schemas/FilePageDto'
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
+        '401':
+          description: Токена нет, он неверный или истёк, или владелец удалён
+        '404':
+          description: Сервиса нет или он удалён
 
   # ---------- Внутренние методы ----------
   /internal/files/file/import:
@@ -503,8 +502,8 @@ paths:
                 $ref: '#/components/schemas/FileDto'
         '400':
           description: Запрос не прошёл проверку, в сообщении указано, что не так
-        '422':
-          description: Диалога нет в этом сервисе.
+        '404':
+          description: Диалога нет в этом сервисе
 
   /internal/files/file/content:
     get:

@@ -34,8 +34,12 @@ type fileMeta struct {
 
 // Import скачивает файл диалога по ссылке и сохраняет его.
 func (s *File) Import(ctx context.Context, serviceID, dialogID uuid.UUID, req filesapi.ImportFileRequest) (filesapi.FileDto, error) {
-	if err := s.checkDialog(ctx, dialogID, serviceID); err != nil {
+	exists, err := s.dialogExists(ctx, dialogID, serviceID)
+	if err != nil {
 		return filesapi.FileDto{}, err
+	}
+	if !exists {
+		return filesapi.FileDto{}, apperr.Unprocessable(dialogNotFound)
 	}
 	m := fileMeta{serviceID: serviceID, dialogID: &dialogID, kind: req.Kind, mimeType: req.MimeType, name: req.Name}
 	return s.importFrom(ctx, m, req.Source)
@@ -53,51 +57,27 @@ type Upload struct {
 
 // Upload сохраняет файл диалога из тела запроса.
 func (s *File) Upload(ctx context.Context, serviceID, dialogID uuid.UUID, up Upload) (filesapi.FileDto, error) {
-	if err := s.checkDialog(ctx, dialogID, serviceID); err != nil {
+	exists, err := s.dialogExists(ctx, dialogID, serviceID)
+	if err != nil {
 		return filesapi.FileDto{}, err
+	}
+	if !exists {
+		return filesapi.FileDto{}, apperr.NotFound(dialogNotFound)
 	}
 	m := fileMeta{serviceID: serviceID, dialogID: &dialogID, kind: up.Kind, mimeType: up.MimeType, name: up.Name}
 	return s.upload(ctx, m, up)
 }
 
-func (s *File) checkDialog(ctx context.Context, dialogID, serviceID uuid.UUID) error {
-	exists, err := s.q.DialogExists(ctx, sqlc.DialogExistsParams{ID: dialogID, ServiceID: serviceID})
-	if err != nil {
-		return fmt.Errorf("check dialog: %w", err)
-	}
-	if !exists {
-		return apperr.Unprocessable("dialog not found")
-	}
-	return nil
-}
-
 // ImportService скачивает общий файл сервиса по ссылке и сохраняет его.
 func (s *File) ImportService(ctx context.Context, serviceID uuid.UUID, req filesapi.ImportServiceFileRequest) (filesapi.FileDto, error) {
-	if err := s.checkService(ctx, serviceID); err != nil {
-		return filesapi.FileDto{}, err
-	}
 	m := fileMeta{serviceID: serviceID, kind: req.Kind, mimeType: req.MimeType, name: req.Name}
 	return s.importFrom(ctx, m, req.Source)
 }
 
 // UploadService сохраняет общий файл сервиса из тела запроса.
 func (s *File) UploadService(ctx context.Context, serviceID uuid.UUID, up Upload) (filesapi.FileDto, error) {
-	if err := s.checkService(ctx, serviceID); err != nil {
-		return filesapi.FileDto{}, err
-	}
 	m := fileMeta{serviceID: serviceID, kind: up.Kind, mimeType: up.MimeType, name: up.Name}
 	return s.upload(ctx, m, up)
-}
-
-func (s *File) checkService(ctx context.Context, serviceID uuid.UUID) error {
-	exists, err := s.q.ServiceExists(ctx, serviceID)
-	if err != nil {
-		return fmt.Errorf("check service: %w", err)
-	}
-	if !exists {
-		return apperr.Unprocessable("service not found")
-	}
-	return nil
 }
 
 // importFrom скачивает файл из src в S3 и сохраняет запись о нём, ошибка чтения источника даёт 502.

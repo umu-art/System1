@@ -6,9 +6,9 @@ import (
 	filesroutes "s1_files_api/handlers"
 )
 
-func registerRoutes(e *echo.Echo, h handlers) {
-	filesroutes.RouteFileAPI(e, h.file)
-	filesroutes.RouteServiceFileAPI(e, h.serviceFile)
-	filesroutes.RouteDialogFileAPI(e, h.dialogFile)
+func registerRoutes(e *echo.Echo, requireUser echo.MiddlewareFunc, h handlers) {
+	filesroutes.RouteFileAPI(e, h.file, requireUser)
+	filesroutes.RouteServiceFileAPI(e, h.serviceFile, requireUser)
+	filesroutes.RouteDialogFileAPI(e, h.dialogFile, requireUser)
 	filesroutes.RouteInternalAPI(e, h.internal)
 }

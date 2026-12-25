@@ -10,53 +10,28 @@ import (
 	"github.com/labstack/echo/v4"
 
 	filesapi "s1_files_api/models"
+	"system1/platform/internal/access"
 	"system1/platform/internal/apperr"
+	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
 	"system1/platform/s1-files/service"
 )
 
 type File struct {
-	svc *service.File
+	access *access.Checker
+	svc    *service.File
 }
 
-func NewFile(svc *service.File) *File {
-	return &File{svc: svc}
-}
-
-func (h *File) ImportFile(c echo.Context) error {
-	serviceID, dialogID, req, err := readImportFileRequest(c)
-	if err != nil {
-		return err
-	}
-	dto, err := h.svc.Import(c.Request().Context(), serviceID, dialogID, req)
-	if err != nil {
-		return err
-	}
-	return c.JSON(http.StatusCreated, dto)
-}
-
-func readImportFileRequest(c echo.Context) (uuid.UUID, uuid.UUID, filesapi.ImportFileRequest, error) {
-	var req filesapi.ImportFileRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
-		return uuid.Nil, uuid.Nil, req, err
-	}
-	serviceID, err := parseUUID("serviceId", req.ServiceId)
-	if err != nil {
-		return uuid.Nil, uuid.Nil, req, err
-	}
-	dialogID, err := parseUUID("dialogId", req.DialogId)
-	if err != nil {
-		return uuid.Nil, uuid.Nil, req, err
-	}
-	if err := checkImport(req.Source, req.Kind, req.MimeType, req.Name); err != nil {
-		return uuid.Nil, uuid.Nil, req, err
-	}
-	return serviceID, dialogID, req, nil
+func NewFile(checker *access.Checker, svc *service.File) *File {
+	return &File{access: checker, svc: svc}
 }
 
 func (h *File) UploadFile(c echo.Context) error {
 	serviceID, dialogID, up, err := readUploadFileParams(c)
 	if err != nil {
+		return err
+	}
+	if err := h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), serviceID); err != nil {
 		return err
 	}
 	dto, err := h.svc.Upload(c.Request().Context(), serviceID, dialogID, up)
@@ -71,6 +46,9 @@ func (h *File) GetFile(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), serviceID); err != nil {
+		return err
+	}
 	dto, err := h.svc.Get(c.Request().Context(), id, serviceID)
 	if err != nil {
 		return err
@@ -81,6 +59,9 @@ func (h *File) GetFile(c echo.Context) error {
 func (h *File) GetFileContent(c echo.Context) error {
 	id, serviceID, err := fileParams(c)
 	if err != nil {
+		return err
+	}
+	if err := h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), serviceID); err != nil {
 		return err
 	}
 	return sendFileContent(c, h.svc, id, serviceID)
@@ -115,6 +96,9 @@ func contentDisposition(name string) string {
 func (h *File) DeleteFile(c echo.Context) error {
 	id, serviceID, err := fileParams(c)
 	if err != nil {
+		return err
+	}
+	if err := h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), serviceID); err != nil {
 		return err
 	}
 	if err := h.svc.Delete(c.Request().Context(), id, serviceID); err != nil {
@@ -162,6 +146,14 @@ func (h *File) ListFiles(c echo.Context) error {
 		kind = &k
 	}
 	page, size, err := pageParams(c)
+	if err != nil {
+		return err
+	}
+	if serviceID != nil {
+		err = h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), *serviceID)
+	} else {
+		err = h.access.CheckAdmin(auth.CurrentUser(c))
+	}
 	if err != nil {
 		return err
 	}

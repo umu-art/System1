@@ -3,8 +3,11 @@ package handler
 import (
 	"net/http"
 
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 
+	filesapi "s1_files_api/models"
+	"system1/platform/internal/httpx"
 	"system1/platform/s1-files/service"
 )
 
@@ -26,6 +29,25 @@ func (h *Internal) InternalImportFile(c echo.Context) error {
 		return err
 	}
 	return c.JSON(http.StatusCreated, dto)
+}
+
+func readImportFileRequest(c echo.Context) (uuid.UUID, uuid.UUID, filesapi.ImportFileRequest, error) {
+	var req filesapi.ImportFileRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return uuid.Nil, uuid.Nil, req, err
+	}
+	serviceID, err := parseUUID("serviceId", req.ServiceId)
+	if err != nil {
+		return uuid.Nil, uuid.Nil, req, err
+	}
+	dialogID, err := parseUUID("dialogId", req.DialogId)
+	if err != nil {
+		return uuid.Nil, uuid.Nil, req, err
+	}
+	if err := checkImport(req.Source, req.Kind, req.MimeType, req.Name); err != nil {
+		return uuid.Nil, uuid.Nil, req, err
+	}
+	return serviceID, dialogID, req, nil
 }
 
 func (h *Internal) InternalUploadFile(c echo.Context) error {

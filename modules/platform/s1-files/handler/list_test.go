@@ -21,10 +21,10 @@ func withPage(d *deps, serviceID uuid.UUID, dialogID *uuid.UUID) sqlc.FilesFile 
 
 func TestListDialogFiles(t *testing.T) {
 	d := newDeps()
-	serviceID, dialogID := uuid.New(), uuid.New()
+	serviceID, dialogID := d.withDialog()
 	row := withPage(d, serviceID, &dialogID)
 
-	rec := testutil.Do(t, d.server(), http.MethodGet,
+	rec := testutil.Do(t, d.server(t), http.MethodGet,
 		"/api/files/dialog-file/list?serviceId="+serviceID.String()+"&dialogId="+dialogID.String()+"&page=2&size=10", nil)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -39,12 +39,22 @@ func TestListDialogFiles(t *testing.T) {
 	require.Equal(t, &sqlc.CountDialogFilesParams{DialogID: &dialogID, ServiceID: serviceID}, d.q.countDialog)
 }
 
+func TestListFilesOfMissingDialog(t *testing.T) {
+	d := newDeps()
+
+	rec := testutil.Do(t, d.server(t), http.MethodGet,
+		"/api/files/dialog-file/list?serviceId="+uuid.NewString()+"&dialogId="+uuid.NewString(), nil)
+
+	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+	require.Nil(t, d.q.listDialog)
+}
+
 func TestListServiceFiles(t *testing.T) {
 	d := newDeps()
 	serviceID := uuid.New()
 	withPage(d, serviceID, nil)
 
-	rec := testutil.Do(t, d.server(), http.MethodGet, "/api/files/service-file/list?serviceId="+serviceID.String(), nil)
+	rec := testutil.Do(t, d.server(t), http.MethodGet, "/api/files/service-file/list?serviceId="+serviceID.String(), nil)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	got := testutil.DecodeJSON[filesapi.FilePageDto](t, rec)
@@ -71,7 +81,7 @@ func TestListFiles(t *testing.T) {
 			d := newDeps()
 			withPage(d, serviceID, nil)
 
-			rec := testutil.Do(t, d.server(), http.MethodGet, "/api/files/file/list?"+tt.query+"&size=5", nil)
+			rec := testutil.Do(t, d.server(t), http.MethodGet, "/api/files/file/list?"+tt.query+"&size=5", nil)
 
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 			require.Equal(t, int32(41), testutil.DecodeJSON[filesapi.FilePageDto](t, rec).Total)
@@ -97,7 +107,7 @@ func TestListErrors(t *testing.T) {
 		"/api/files/dialog-file/list?serviceId=" + sid,
 	} {
 		d := newDeps()
-		rec := testutil.Do(t, d.server(), http.MethodGet, target, nil)
+		rec := testutil.Do(t, d.server(t), http.MethodGet, target, nil)
 		require.Equal(t, http.StatusBadRequest, rec.Code, target)
 	}
 }

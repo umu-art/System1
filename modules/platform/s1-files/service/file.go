@@ -16,6 +16,8 @@ import (
 	"system1/platform/s1-files/store/sqlc"
 )
 
+const dialogNotFound = "dialog not found"
+
 // Storage — хранилище содержимого файлов.
 type Storage interface {
 	Put(ctx context.Context, key string, body io.Reader, contentType string) (int64, error)
@@ -84,6 +86,14 @@ func (s *File) get(ctx context.Context, id, serviceID uuid.UUID) (sqlc.FilesFile
 	return row, nil
 }
 
+func (s *File) dialogExists(ctx context.Context, dialogID, serviceID uuid.UUID) (bool, error) {
+	exists, err := s.q.DialogExists(ctx, sqlc.DialogExistsParams{ID: dialogID, ServiceID: serviceID})
+	if err != nil {
+		return false, fmt.Errorf("check dialog: %w", err)
+	}
+	return exists, nil
+}
+
 // cancelOnClose отменяет контекст скачивания, когда тело закрыто.
 type cancelOnClose struct {
 	io.ReadCloser
@@ -97,6 +107,13 @@ func (c cancelOnClose) Close() error {
 
 // ListDialog возвращает страницу файлов диалога, новые первыми.
 func (s *File) ListDialog(ctx context.Context, serviceID, dialogID uuid.UUID, page, size int32) (filesapi.FilePageDto, error) {
+	exists, err := s.dialogExists(ctx, dialogID, serviceID)
+	if err != nil {
+		return filesapi.FilePageDto{}, err
+	}
+	if !exists {
+		return filesapi.FilePageDto{}, apperr.NotFound(dialogNotFound)
+	}
 	rows, err := s.q.ListDialogFiles(ctx, sqlc.ListDialogFilesParams{
 		DialogID: &dialogID, ServiceID: serviceID, Skip: skip(page, size), Size: size,
 	})

@@ -27,15 +27,15 @@ func uploadService(t *testing.T, d *deps, q url.Values, body []byte) *httptest.R
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/files/service-file/upload?"+q.Encode(), bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/octet-stream")
 	rec := httptest.NewRecorder()
-	d.server().ServeHTTP(rec, req)
+	d.server(t).ServeHTTP(rec, req)
 	return rec
 }
 
 func TestImportServiceFile(t *testing.T) {
 	d := newDeps()
-	serviceID := d.withService()
+	serviceID := uuid.New()
 
-	rec := testutil.Do(t, d.server(), http.MethodPost, "/api/files/service-file/import",
+	rec := testutil.Do(t, d.server(t), http.MethodPost, "/api/files/service-file/import",
 		importServiceBody(serviceID, serveSource(t, http.StatusOK, "", pngHead)))
 
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
@@ -49,7 +49,7 @@ func TestImportServiceFile(t *testing.T) {
 
 func TestUploadServiceFile(t *testing.T) {
 	d := newDeps()
-	serviceID := d.withService()
+	serviceID := uuid.New()
 	q := url.Values{"serviceId": {serviceID.String()}, "kind": {"photo"}, "mimeType": {"image/png"}, "name": {"logo.png"}}
 
 	rec := uploadService(t, d, q, pngHead)
@@ -60,23 +60,25 @@ func TestUploadServiceFile(t *testing.T) {
 	require.Equal(t, "logo.png", got.Name)
 	require.Equal(t, pngHead, d.object(storage.Key(serviceID, nil, uuid.MustParse(got.Id))))
 
-	rec = testutil.Do(t, d.server(), http.MethodGet, fileTarget("/api/files/file", got), nil)
+	rec = testutil.Do(t, d.server(t), http.MethodGet, fileTarget("/api/files/file", got), nil)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 }
 
 func TestServiceFileErrors(t *testing.T) {
 	d := newDeps()
+	d.q.serviceVisible = false
 	missing := uuid.New()
 	url := serveSource(t, http.StatusOK, "image/png", pngHead)
 
-	rec := testutil.Do(t, d.server(), http.MethodPost, "/api/files/service-file/import", importServiceBody(missing, url))
+	rec := testutil.Do(t, d.server(t), http.MethodPost, "/api/files/service-file/import", importServiceBody(missing, url))
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
 
 	q := map[string][]string{"serviceId": {missing.String()}, "kind": {"photo"}, "mimeType": {"image/png"}}
-	require.Equal(t, http.StatusUnprocessableEntity, uploadService(t, d, q, pngHead).Code)
+	require.Equal(t, http.StatusNotFound, uploadService(t, d, q, pngHead).Code)
 
-	body := importServiceBody(d.withService(), url)
+	d.q.serviceVisible = true
+	body := importServiceBody(uuid.New(), url)
 	body["kind"] = "sticker"
-	require.Equal(t, http.StatusBadRequest, testutil.Do(t, d.server(), http.MethodPost, "/api/files/service-file/import", body).Code)
+	require.Equal(t, http.StatusBadRequest, testutil.Do(t, d.server(t), http.MethodPost, "/api/files/service-file/import", body).Code)
 	require.Nil(t, d.q.newFile)
 }

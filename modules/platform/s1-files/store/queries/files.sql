@@ -1,6 +1,3 @@
--- name: ServiceExists :one
-select exists(select 1 from owners.services where id = @id and not removed);
-
 -- name: DialogExists :one
 select exists(select 1
               from dialogs.dialogs

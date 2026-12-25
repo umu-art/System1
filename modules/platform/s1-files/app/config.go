@@ -13,6 +13,8 @@ type Config struct {
 	S3AccessKey string `env:"S3_ACCESS_KEY,required"`
 	S3SecretKey string `env:"S3_SECRET_KEY,required"`
 
+	JWTPublicKey string `env:"JWT_PUBLIC_KEY,required"`
+
 	// StreamTimeout ограничивает передачу содержимого одного файла.
 	StreamTimeout time.Duration `env:"STREAM_TIMEOUT,required"`
 	// MaxUploads — сколько файлов одновременно загружается в S3.
