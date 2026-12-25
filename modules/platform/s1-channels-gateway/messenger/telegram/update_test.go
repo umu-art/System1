@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -9,6 +10,11 @@ import (
 	"system1/platform/internal/testutil"
 	"system1/platform/s1-channels-gateway/messenger"
 )
+
+func myChatMember(chatType, status string) string {
+	return fmt.Sprintf(`{"update_id":7,"my_chat_member":{"chat":{"id":42,"type":%q},"from":{"id":43},"date":1700000000,
+		"old_chat_member":{"status":"left"},"new_chat_member":{"user":{"id":1,"is_bot":true},"status":%q}}}`, chatType, status)
+}
 
 func TestInspect(t *testing.T) {
 	a := New(APIURL, testutil.DiscardLog())
@@ -57,6 +63,28 @@ func TestInspect(t *testing.T) {
 			body: `{"update_id":7,"callback_query":{"id":"cb-1","from":{"id":43},"message":{"chat":{"id":42,"type":"private"}},"game_short_name":"g"}}`,
 		},
 		{
+			name: "bot blocked",
+			body: myChatMember("private", "kicked"),
+			want: messenger.Inspection{Store: true, ExternalChatID: "42", DedupKey: "7"},
+		},
+		{
+			name: "bot unblocked",
+			body: myChatMember("private", "member"),
+			want: messenger.Inspection{Store: true, ExternalChatID: "42", DedupKey: "7"},
+		},
+		{
+			name: "bot removed from group",
+			body: myChatMember("group", "kicked"),
+		},
+		{
+			name: "bot status without meaning for client",
+			body: myChatMember("private", "restricted"),
+		},
+		{
+			name: "bot status without fields",
+			body: `{"update_id":7,"my_chat_member":{}}`,
+		},
+		{
 			name: "not a message",
 			body: `{"update_id":7,"edited_message":{"chat":{"id":42,"type":"private"},"from":{"id":42},"text":"hi"}}`,
 		},
@@ -90,15 +118,18 @@ func TestParse(t *testing.T) {
 	got, err := a.Parse([]byte(body))
 
 	require.NoError(t, err)
-	require.Equal(t, messenger.Message{
-		ExternalChatID:    "42",
-		ExternalUserID:    "43",
-		DisplayName:       "Ann Lee",
-		Language:          "ru",
-		ExternalMessageID: "5",
-		SentAt:            time.Unix(1700000000, 0).UTC(),
-		Text:              "look",
-		Files:             []messenger.File{{Kind: messenger.KindPhoto, Ref: "big"}},
+	require.Equal(t, messenger.Event{
+		Kind:           messenger.EventMessage,
+		ExternalChatID: "42",
+		ExternalUserID: "43",
+		Message: messenger.Message{
+			DisplayName:       "Ann Lee",
+			Language:          "ru",
+			ExternalMessageID: "5",
+			SentAt:            time.Unix(1700000000, 0).UTC(),
+			Text:              "look",
+			Files:             []messenger.File{{Kind: messenger.KindPhoto, Ref: "big"}},
+		},
 	}, got)
 }
 
@@ -112,15 +143,34 @@ func TestParseCallback(t *testing.T) {
 	got, err := a.Parse([]byte(body))
 
 	require.NoError(t, err)
-	require.Equal(t, messenger.Message{
-		ExternalChatID:    "42",
-		ExternalUserID:    "43",
-		DisplayName:       "Ann Lee",
-		Language:          "ru",
-		ExternalMessageID: "cb-1",
-		Text:              "/yes",
-		CallbackID:        "cb-1",
+	require.Equal(t, messenger.Event{
+		Kind:           messenger.EventMessage,
+		ExternalChatID: "42",
+		ExternalUserID: "43",
+		Message: messenger.Message{
+			DisplayName:       "Ann Lee",
+			Language:          "ru",
+			ExternalMessageID: "cb-1",
+			Text:              "/yes",
+			CallbackID:        "cb-1",
+		},
 	}, got)
+}
+
+func TestParseMyChatMember(t *testing.T) {
+	a := New(APIURL, testutil.DiscardLog())
+	for status, kind := range map[string]messenger.EventKind{
+		"kicked": messenger.EventClientBlocked,
+		"member": messenger.EventClientUnblocked,
+	} {
+		got, err := a.Parse([]byte(myChatMember("private", status)))
+
+		require.NoError(t, err)
+		require.Equal(t, messenger.Event{Kind: kind, ExternalChatID: "42", ExternalUserID: "43"}, got)
+	}
+
+	_, err := a.Parse([]byte(myChatMember("group", "kicked")))
+	require.Error(t, err)
 }
 
 func TestParseTooLargeFile(t *testing.T) {
@@ -131,6 +181,6 @@ func TestParseTooLargeFile(t *testing.T) {
 	got, err := a.Parse([]byte(body))
 
 	require.NoError(t, err)
-	require.Empty(t, got.Files)
-	require.Equal(t, 1, got.DroppedFiles)
+	require.Empty(t, got.Message.Files)
+	require.Equal(t, 1, got.Message.DroppedFiles)
 }

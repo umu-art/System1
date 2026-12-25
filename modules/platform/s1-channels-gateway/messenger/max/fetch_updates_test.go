@@ -18,7 +18,7 @@ func TestFetchUpdatesSplitsBatch(t *testing.T) {
 		require.Equal(t, "55", q.Get("marker"))
 		require.Equal(t, "25", q.Get("timeout"))
 		require.Equal(t, "100", q.Get("limit"))
-		require.Equal(t, "message_created,bot_started,message_callback", q.Get("types"))
+		require.Equal(t, "message_created,bot_started,bot_stopped,message_callback", q.Get("types"))
 	})
 
 	got, err := a.FetchUpdates(t.Context(), token, "55", 25*time.Second)

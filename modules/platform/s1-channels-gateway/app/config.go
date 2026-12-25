@@ -1,4 +1,4 @@
-package main
+package app
 
 import "system1/platform/s1-channels-gateway/messenger"
 

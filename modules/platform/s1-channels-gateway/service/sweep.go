@@ -6,8 +6,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/google/uuid"
-
 	"system1/platform/internal/apperr"
 )
 
@@ -40,7 +38,7 @@ func (s *Channel) sweep(ctx context.Context, log *slog.Logger) {
 		return
 	}
 	for _, id := range ids {
-		err := s.sweepChannel(ctx, id)
+		err := s.Delete(ctx, id)
 		if ae, ok := apperr.As(err); ok && ae.Kind == apperr.KindNotFound {
 			continue
 		}
@@ -55,12 +53,4 @@ func (s *Channel) sweep(ctx context.Context, log *slog.Logger) {
 			return
 		}
 	}
-}
-
-func (s *Channel) sweepChannel(ctx context.Context, id uuid.UUID) error {
-	ch, err := s.q.GetSweepChannelBot(ctx, id)
-	if err != nil {
-		return channelErr(err)
-	}
-	return s.remove(ctx, id, ch.Platform, ch.Token)
 }

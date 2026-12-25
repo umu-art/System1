@@ -13,17 +13,19 @@ import (
 	"system1/platform/internal/apperr"
 	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
+	"system1/platform/s1-channels-gateway/access"
 	"system1/platform/s1-channels-gateway/service"
 )
 
 const maxTokenLen = 255
 
 type Channel struct {
-	svc *service.Channel
+	access *access.Checker
+	svc    *service.Channel
 }
 
-func NewChannel(svc *service.Channel) *Channel {
-	return &Channel{svc: svc}
+func NewChannel(checker *access.Checker, svc *service.Channel) *Channel {
+	return &Channel{access: checker, svc: svc}
 }
 
 func (h *Channel) CreateChannel(c echo.Context) error {
@@ -45,7 +47,10 @@ func (h *Channel) CreateChannel(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	dto, err := h.svc.Create(c.Request().Context(), auth.UserID(c), serviceID, req.Platform, token)
+	if err := h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), serviceID); err != nil {
+		return err
+	}
+	dto, err := h.svc.Create(c.Request().Context(), serviceID, req.Platform, token)
 	if err != nil {
 		return err
 	}
@@ -57,7 +62,10 @@ func (h *Channel) GetChannel(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	dto, err := h.svc.Get(c.Request().Context(), auth.UserID(c), id)
+	if err := h.access.CheckChannel(c.Request().Context(), auth.CurrentUser(c), id); err != nil {
+		return err
+	}
+	dto, err := h.svc.Get(c.Request().Context(), id)
 	if err != nil {
 		return err
 	}
@@ -77,7 +85,10 @@ func (h *Channel) UpdateChannel(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	dto, err := h.svc.UpdateToken(c.Request().Context(), auth.UserID(c), id, token)
+	if err := h.access.CheckChannel(c.Request().Context(), auth.CurrentUser(c), id); err != nil {
+		return err
+	}
+	dto, err := h.svc.UpdateToken(c.Request().Context(), id, token)
 	if err != nil {
 		return err
 	}
@@ -89,7 +100,10 @@ func (h *Channel) DeleteChannel(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := h.svc.Delete(c.Request().Context(), auth.UserID(c), id); err != nil {
+	if err := h.access.CheckChannel(c.Request().Context(), auth.CurrentUser(c), id); err != nil {
+		return err
+	}
+	if err := h.svc.Delete(c.Request().Context(), id); err != nil {
 		return err
 	}
 	return c.NoContent(http.StatusNoContent)
@@ -117,7 +131,10 @@ func (h *Channel) ListChannels(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	dto, err := h.svc.List(c.Request().Context(), auth.UserID(c), serviceID, status, page, size)
+	if err := h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), serviceID); err != nil {
+		return err
+	}
+	dto, err := h.svc.List(c.Request().Context(), serviceID, status, page, size)
 	if err != nil {
 		return err
 	}

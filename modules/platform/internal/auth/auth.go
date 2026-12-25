@@ -15,8 +15,6 @@ import (
 
 const CookieName = "s1_token"
 
-const userIDKey = "userID"
-
 func ParsePublicKey(value string) (ed25519.PublicKey, error) {
 	key, err := base64.StdEncoding.DecodeString(value)
 	if err != nil {
@@ -42,24 +40,6 @@ func Parse(key ed25519.PublicKey, token string) (uuid.UUID, error) {
 		return uuid.Nil, fmt.Errorf("parse token subject: %w", err)
 	}
 	return id, nil
-}
-
-func RequireUser(key ed25519.PublicKey) echo.MiddlewareFunc {
-	return func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c echo.Context) error {
-			id, err := readUserIDFromCookie(c, key)
-			if err != nil {
-				return err
-			}
-			c.Set(userIDKey, id)
-			return next(c)
-		}
-	}
-}
-
-func UserID(c echo.Context) uuid.UUID {
-	id, _ := c.Get(userIDKey).(uuid.UUID)
-	return id
 }
 
 func readUserIDFromCookie(c echo.Context, key ed25519.PublicKey) (uuid.UUID, error) {

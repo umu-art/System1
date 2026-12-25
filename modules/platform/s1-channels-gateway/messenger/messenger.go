@@ -13,7 +13,7 @@ type Adapter interface {
 	SecretFromHeader(h http.Header) string
 	Inspect(body []byte) (Inspection, error)
 
-	Parse(payload []byte) (Message, error)
+	Parse(payload []byte) (Event, error)
 	DownloadURL(ctx context.Context, token, ref string) (string, error)
 
 	SendReply(ctx context.Context, token, chatID string, r Reply) (string, error)
@@ -31,9 +31,22 @@ type Inspection struct {
 	DedupKey       string
 }
 
+type EventKind string
+
+const (
+	EventMessage         EventKind = "message"
+	EventClientBlocked   EventKind = "client_blocked"
+	EventClientUnblocked EventKind = "client_unblocked"
+)
+
+type Event struct {
+	Kind           EventKind
+	ExternalChatID string
+	ExternalUserID string
+	Message        Message
+}
+
 type Message struct {
-	ExternalChatID    string
-	ExternalUserID    string
 	DisplayName       string
 	Language          string
 	ExternalMessageID string
@@ -83,7 +96,10 @@ type Bot struct {
 	Username   string
 }
 
-var ErrMaybeSent = errors.New("request may have reached the platform")
+var (
+	ErrMaybeSent        = errors.New("request may have reached the platform")
+	ErrClientBlockedBot = errors.New("client blocked the bot")
+)
 
 type Error struct {
 	Status     int

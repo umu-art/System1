@@ -51,12 +51,9 @@ func NewChannel(q sqlc.Querier, adapters messenger.Adapters, dialogs Dialogs, bo
 	return &Channel{q: q, adapters: adapters, dialogs: dialogs, box: box, cfg: cfg}, nil
 }
 
-func (s *Channel) Create(ctx context.Context, userID, serviceID uuid.UUID, platform gatewayapi.ChannelPlatform, token string) (gatewayapi.ChannelDto, error) {
+func (s *Channel) Create(ctx context.Context, serviceID uuid.UUID, platform gatewayapi.ChannelPlatform, token string) (gatewayapi.ChannelDto, error) {
 	adapter, err := s.adapter(string(platform))
 	if err != nil {
-		return gatewayapi.ChannelDto{}, err
-	}
-	if err := s.checkServiceOwned(ctx, userID, serviceID); err != nil {
 		return gatewayapi.ChannelDto{}, err
 	}
 	bot, err := adapter.GetBot(ctx, token)
@@ -98,8 +95,8 @@ func (s *Channel) Create(ctx context.Context, userID, serviceID uuid.UUID, platf
 	return channelDto(sqlc.GetChannelRow(row)), nil
 }
 
-func (s *Channel) UpdateToken(ctx context.Context, userID, id uuid.UUID, token string) (gatewayapi.ChannelDto, error) {
-	ch, err := s.q.GetOwnedChannelBot(ctx, sqlc.GetOwnedChannelBotParams{ID: id, UserID: userID})
+func (s *Channel) UpdateToken(ctx context.Context, id uuid.UUID, token string) (gatewayapi.ChannelDto, error) {
+	ch, err := s.q.GetChannelBot(ctx, id)
 	if err != nil {
 		return gatewayapi.ChannelDto{}, channelErr(err)
 	}
@@ -135,20 +132,16 @@ func (s *Channel) UpdateToken(ctx context.Context, userID, id uuid.UUID, token s
 	return channelDto(sqlc.GetChannelRow(row)), nil
 }
 
-func (s *Channel) Delete(ctx context.Context, userID, id uuid.UUID) error {
-	ch, err := s.q.GetOwnedChannelBot(ctx, sqlc.GetOwnedChannelBotParams{ID: id, UserID: userID})
+func (s *Channel) Delete(ctx context.Context, id uuid.UUID) error {
+	ch, err := s.q.GetChannelBot(ctx, id)
 	if err != nil {
 		return channelErr(err)
 	}
-	return s.remove(ctx, id, ch.Platform, ch.Token)
-}
-
-func (s *Channel) remove(ctx context.Context, id uuid.UUID, platform string, encrypted []byte) error {
-	adapter, err := s.adapter(platform)
+	adapter, err := s.adapter(ch.Platform)
 	if err != nil {
 		return err
 	}
-	token, err := s.box.Decrypt(encrypted)
+	token, err := s.box.Decrypt(ch.Token)
 	if err != nil {
 		return err
 	}
@@ -174,18 +167,15 @@ func (s *Channel) remove(ctx context.Context, id uuid.UUID, platform string, enc
 	return nil
 }
 
-func (s *Channel) Get(ctx context.Context, userID, id uuid.UUID) (gatewayapi.ChannelDto, error) {
-	row, err := s.q.GetChannel(ctx, sqlc.GetChannelParams{ID: id, UserID: userID})
+func (s *Channel) Get(ctx context.Context, id uuid.UUID) (gatewayapi.ChannelDto, error) {
+	row, err := s.q.GetChannel(ctx, id)
 	if err != nil {
 		return gatewayapi.ChannelDto{}, channelErr(err)
 	}
 	return channelDto(row), nil
 }
 
-func (s *Channel) List(ctx context.Context, userID, serviceID uuid.UUID, status *gatewayapi.ChannelStatus, page, size int32) (gatewayapi.ChannelPageDto, error) {
-	if err := s.checkServiceOwned(ctx, userID, serviceID); err != nil {
-		return gatewayapi.ChannelPageDto{}, err
-	}
+func (s *Channel) List(ctx context.Context, serviceID uuid.UUID, status *gatewayapi.ChannelStatus, page, size int32) (gatewayapi.ChannelPageDto, error) {
 	var st *string
 	if status != nil {
 		v := string(*status)
@@ -209,17 +199,6 @@ func (s *Channel) List(ctx context.Context, userID, serviceID uuid.UUID, status 
 		items[i] = channelDto(sqlc.GetChannelRow(row))
 	}
 	return gatewayapi.ChannelPageDto{Items: items, Page: page, Size: size, Total: int32(total)}, nil
-}
-
-func (s *Channel) checkServiceOwned(ctx context.Context, userID, serviceID uuid.UUID) error {
-	owned, err := s.q.ServiceOwned(ctx, sqlc.ServiceOwnedParams{ID: serviceID, UserID: userID})
-	if err != nil {
-		return fmt.Errorf("check service: %w", err)
-	}
-	if !owned {
-		return apperr.NotFound("service not found")
-	}
-	return nil
 }
 
 func (s *Channel) adapter(platform string) (messenger.Adapter, error) {

@@ -27,7 +27,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ChannelDto'
         '401':
-          description: Токена нет, он неверный или истёк
+          description: Токена нет, он неверный или истёк, или владелец удалён
         '404':
           description: Сервиса нет
     get:
@@ -52,7 +52,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ChannelDto'
         '401':
-          description: Токена нет, он неверный или истёк
+          description: Токена нет, он неверный или истёк, или владелец удалён
         '404':
           description: Канала нет
     put:
@@ -75,7 +75,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ChannelDto'
         '401':
-          description: Токена нет, он неверный или истёк
+          description: Токена нет, он неверный или истёк, или владелец удалён
         '404':
           description: Канала нет
     delete:
@@ -96,7 +96,7 @@ paths:
         '204':
           description: Канал удалён, шлюз больше не получает сообщения бота
         '401':
-          description: Токена нет, он неверный или истёк
+          description: Токена нет, он неверный или истёк, или владелец удалён
         '404':
           description: Канала нет
 
@@ -146,7 +146,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ChannelPageDto'
         '401':
-          description: Токена нет, он неверный или истёк
+          description: Токена нет, он неверный или истёк, или владелец удалён
         '404':
           description: Сервиса нет
 
