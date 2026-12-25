@@ -19,7 +19,6 @@ import (
 
 const timeout = 3 * time.Second
 
-// Client вызывает сервис диалогов по HTTP.
 type Client struct {
 	baseURL string
 	http    *http.Client
@@ -45,7 +44,6 @@ func (c *Client) RemoveDialogs(ctx context.Context, ids []uuid.UUID) error {
 	return nil
 }
 
-// CreateClient заводит клиента в сервисе диалогов.
 func (c *Client) CreateClient(ctx context.Context, req dialogsapi.CreateClientRequest) (dialogsapi.ClientDto, error) {
 	var dto dialogsapi.ClientDto
 	if err := c.sendJSONAndCheckStatus(ctx, http.MethodPost, "create client", "/internal/dialogs/client", req, http.StatusCreated, &dto); err != nil {

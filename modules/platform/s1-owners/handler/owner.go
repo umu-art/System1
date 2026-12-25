@@ -135,7 +135,6 @@ func (h *Owner) ListOwners(c echo.Context) error {
 	return c.JSON(http.StatusOK, dto)
 }
 
-// parseUUID читает обязательное поле тела запроса в формате UUID.
 func parseUUID(name, value string) (uuid.UUID, error) {
 	if value == "" {
 		return uuid.Nil, apperr.Invalid(name + " is required")
@@ -147,7 +146,6 @@ func parseUUID(name, value string) (uuid.UUID, error) {
 	return id, nil
 }
 
-// parseName убирает пробелы по краям имени и проверяет его длину.
 func parseName(field, value string) (string, error) {
 	name := strings.TrimSpace(value)
 	if name == "" {
@@ -159,7 +157,6 @@ func parseName(field, value string) (string, error) {
 	return name, nil
 }
 
-// checkEmail проверяет, что email — один голый адрес без имени и угловых скобок.
 func checkEmail(email string) error {
 	if email == "" {
 		return apperr.Invalid("email is required")

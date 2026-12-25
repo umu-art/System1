@@ -18,12 +18,10 @@ import (
 // cleanupTimeout — сколько ждём удаления объекта, если запись о файле сохранить не удалось.
 const cleanupTimeout = 10 * time.Second
 
-// Source скачивает файл по ссылке.
 type Source interface {
 	Open(ctx context.Context, url string, headers map[string]string) (io.ReadCloser, string, error)
 }
 
-// fileMeta — данные нового файла из запроса.
 type fileMeta struct {
 	serviceID uuid.UUID
 	dialogID  *uuid.UUID
@@ -32,7 +30,6 @@ type fileMeta struct {
 	name      string
 }
 
-// Import скачивает файл диалога по ссылке и сохраняет его.
 func (s *File) Import(ctx context.Context, serviceID, dialogID uuid.UUID, req filesapi.ImportFileRequest) (filesapi.FileDto, error) {
 	exists, err := s.dialogExists(ctx, dialogID, serviceID)
 	if err != nil {
@@ -45,7 +42,6 @@ func (s *File) Import(ctx context.Context, serviceID, dialogID uuid.UUID, req fi
 	return s.importFrom(ctx, m, req.Source)
 }
 
-// Upload — файл из тела запроса.
 type Upload struct {
 	Kind     filesapi.FileKind
 	MimeType string
@@ -55,7 +51,6 @@ type Upload struct {
 	SetReadDeadline func(time.Time)
 }
 
-// Upload сохраняет файл диалога из тела запроса.
 func (s *File) Upload(ctx context.Context, serviceID, dialogID uuid.UUID, up Upload) (filesapi.FileDto, error) {
 	exists, err := s.dialogExists(ctx, dialogID, serviceID)
 	if err != nil {
@@ -68,13 +63,11 @@ func (s *File) Upload(ctx context.Context, serviceID, dialogID uuid.UUID, up Upl
 	return s.upload(ctx, m, up)
 }
 
-// ImportService скачивает общий файл сервиса по ссылке и сохраняет его.
 func (s *File) ImportService(ctx context.Context, serviceID uuid.UUID, req filesapi.ImportServiceFileRequest) (filesapi.FileDto, error) {
 	m := fileMeta{serviceID: serviceID, kind: req.Kind, mimeType: req.MimeType, name: req.Name}
 	return s.importFrom(ctx, m, req.Source)
 }
 
-// UploadService сохраняет общий файл сервиса из тела запроса.
 func (s *File) UploadService(ctx context.Context, serviceID uuid.UUID, up Upload) (filesapi.FileDto, error) {
 	m := fileMeta{serviceID: serviceID, kind: up.Kind, mimeType: up.MimeType, name: up.Name}
 	return s.upload(ctx, m, up)
@@ -107,7 +100,6 @@ func (s *File) importFrom(ctx context.Context, m fileMeta, src filesapi.FileSour
 	return dto, err
 }
 
-// upload пишет тело запроса в S3 и сохраняет запись о файле.
 func (s *File) upload(ctx context.Context, m fileMeta, up Upload) (filesapi.FileDto, error) {
 	release, err := s.limiter.Acquire(ctx)
 	if err != nil {

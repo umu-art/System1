@@ -128,7 +128,6 @@ func (h *Service) ListServices(c echo.Context) error {
 	return c.JSON(http.StatusOK, dto)
 }
 
-// parseServiceName убирает пробелы по краям названия сервиса и проверяет его длину.
 func parseServiceName(value string) (string, error) {
 	name := strings.TrimSpace(value)
 	if name == "" {
@@ -140,7 +139,6 @@ func parseServiceName(value string) (string, error) {
 	return name, nil
 }
 
-// queryOptionalUUID читает необязательный query-параметр в формате UUID, без параметра возвращает nil.
 func queryOptionalUUID(c echo.Context, name string) (*uuid.UUID, error) {
 	if c.QueryParam(name) == "" {
 		return nil, nil

@@ -33,7 +33,6 @@ func NewMessage(tx Tx, q sqlc.Querier, publisher Publisher, log *slog.Logger) *M
 	return &Message{tx: tx, q: q, publisher: publisher, log: log}
 }
 
-// MessageInput — проверенные данные нового сообщения.
 type MessageInput struct {
 	DialogID   uuid.UUID
 	ClientID   *uuid.UUID
@@ -245,7 +244,7 @@ func (s *Message) ReportDelivery(ctx context.Context, id uuid.UUID, result dialo
 	return nil
 }
 
-// publish отправляет сообщение в очередь, ошибка только пишется в лог: сообщение уже сохранено и уйдёт при повторной отправке.
+// publish отправляет сообщение в очередь, ошибка только пишется в лог, повторной отправки нет.
 func (s *Message) publish(ctx context.Context, msg sqlc.DialogsMessage) {
 	var (
 		queue string
@@ -288,7 +287,6 @@ func (s *Message) publish(ctx context.Context, msg sqlc.DialogsMessage) {
 	}
 }
 
-// Get возвращает сообщение из неудалённого диалога сервиса.
 func (s *Message) Get(ctx context.Context, id, serviceID uuid.UUID) (dialogsapi.MessageDto, error) {
 	msg, err := s.q.GetMessage(ctx, sqlc.GetMessageParams{ID: id, ServiceID: serviceID})
 	if err != nil {
@@ -297,7 +295,6 @@ func (s *Message) Get(ctx context.Context, id, serviceID uuid.UUID) (dialogsapi.
 	return messageDto(msg), nil
 }
 
-// List возвращает страницу сообщений неудалённых диалогов сервиса, новые первыми.
 func (s *Message) List(ctx context.Context, serviceID uuid.UUID, dialogID *uuid.UUID, page, size int32) (dialogsapi.MessagePageDto, error) {
 	if dialogID != nil {
 		if _, err := s.q.GetDialog(ctx, sqlc.GetDialogParams{ID: *dialogID, ServiceID: serviceID}); err != nil {

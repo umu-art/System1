@@ -36,7 +36,6 @@ func (e *Error) Unwrap() error {
 	return e.cause
 }
 
-// Wrap создаёт ошибку вида kind и сохраняет исходную ошибку для лога.
 func Wrap(kind Kind, message string, cause error) error {
 	return &Error{Kind: kind, Message: message, cause: cause}
 }
@@ -84,7 +83,6 @@ func BadGateway(message string, cause error) error {
 	return &Error{Kind: KindBadGateway, Message: message, cause: cause}
 }
 
-// As достаёт *Error из цепочки ошибок.
 func As(err error) (*Error, bool) {
 	var e *Error
 	ok := errors.As(err, &e)

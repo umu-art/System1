@@ -29,7 +29,6 @@ func readUploadFileParams(c echo.Context) (uuid.UUID, uuid.UUID, service.Upload,
 	return serviceID, dialogID, up, nil
 }
 
-// uploadParams читает kind, mimeType и name из query, а содержимое файла — из тела запроса.
 func uploadParams(c echo.Context) (service.Upload, error) {
 	up := service.Upload{
 		Kind:     filesapi.FileKind(c.QueryParam("kind")),

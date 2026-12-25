@@ -52,7 +52,6 @@ func NewSender(host, port, username, password string) *Sender {
 	}
 }
 
-// SendLoginCode отправляет на адрес to письмо с кодом входа, который действует ttl.
 func (s *Sender) SendLoginCode(ctx context.Context, to, code string, ttl time.Duration) error {
 	msg, err := s.loginMessage(to, code, ttl, time.Now())
 	if err != nil {
@@ -118,7 +117,6 @@ func writePart(parts *multipart.Writer, contentType, content string) error {
 	return nil
 }
 
-// messageID создаёт уникальный Message-ID в домене отправителя.
 func (s *Sender) messageID() (string, error) {
 	b := make([]byte, 16)
 	if _, err := rand.Read(b); err != nil {

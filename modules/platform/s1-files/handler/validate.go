@@ -24,7 +24,6 @@ const (
 	maxPageSize     = 100
 )
 
-// pageParams читает необязательные page и size.
 func pageParams(c echo.Context) (int32, int32, error) {
 	page, err := httpx.QueryInt(c, "page", defaultPage, 0, math.MaxInt32)
 	if err != nil {
@@ -37,7 +36,6 @@ func pageParams(c echo.Context) (int32, int32, error) {
 	return page, size, nil
 }
 
-// parseUUID читает обязательное поле тела запроса в формате UUID.
 func parseUUID(name, value string) (uuid.UUID, error) {
 	if value == "" {
 		return uuid.Nil, apperr.Invalid(name + " is required")
@@ -49,7 +47,6 @@ func parseUUID(name, value string) (uuid.UUID, error) {
 	return id, nil
 }
 
-// checkImport проверяет поля запроса на импорт файла по ссылке.
 func checkImport(src filesapi.FileSource, kind filesapi.FileKind, mimeType, name string) error {
 	if err := checkSource(src); err != nil {
 		return err
@@ -71,7 +68,6 @@ func checkKind(kind filesapi.FileKind) error {
 	}
 }
 
-// checkSource проверяет, что ссылка — абсолютный адрес http или https.
 func checkSource(src filesapi.FileSource) error {
 	if src.Url == "" {
 		return apperr.Invalid("source.url is required")
@@ -83,7 +79,6 @@ func checkSource(src filesapi.FileSource) error {
 	return nil
 }
 
-// checkMeta проверяет необязательные mimeType и name, пустые значения пропускаются.
 func checkMeta(mimeType, name string) error {
 	if mimeType != "" {
 		t, _, err := mime.ParseMediaType(mimeType)

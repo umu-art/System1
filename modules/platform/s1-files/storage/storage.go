@@ -22,7 +22,6 @@ const (
 	partConcurrency = 2
 )
 
-// Config — подключение к S3-хранилищу содержимого файлов.
 type Config struct {
 	Endpoint  string
 	Region    string
@@ -31,7 +30,6 @@ type Config struct {
 	SecretKey string
 }
 
-// Client хранит содержимое файлов в одном бакете S3.
 type Client struct {
 	s3       *s3.Client
 	transfer *transfermanager.Client
@@ -102,7 +100,6 @@ func (c *Client) Delete(ctx context.Context, key string) error {
 	return nil
 }
 
-// Ping проверяет, что бакет доступен.
 func (c *Client) Ping(ctx context.Context) error {
 	if _, err := c.s3.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: aws.String(c.bucket)}); err != nil {
 		return fmt.Errorf("head bucket: %w", err)

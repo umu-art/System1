@@ -33,7 +33,6 @@ func (s *Client) Get(ctx context.Context, clientID, serviceID uuid.UUID) (dialog
 	return serviceClientDto(row), nil
 }
 
-// List возвращает страницу клиентов сервиса, новые первыми; фильтр nil не ограничивает выборку.
 func (s *Client) List(ctx context.Context, serviceID uuid.UUID, blocked, restricted *bool, page, size int32) (dialogsapi.ServiceClientPageDto, error) {
 	rows, err := s.q.ListServiceClients(ctx, sqlc.ListServiceClientsParams{
 		ServiceID:  serviceID,
@@ -140,7 +139,6 @@ func deref[T any](p *T) T {
 	return *p
 }
 
-// nullIfEmpty превращает пустую строку в NULL.
 func nullIfEmpty(s string) *string {
 	if s == "" {
 		return nil

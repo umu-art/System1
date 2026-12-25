@@ -79,7 +79,6 @@ func (s *Dialog) Create(ctx context.Context, clientID, serviceID uuid.UUID, typ 
 	return dialogDto(dialog, clientIDs, state), nil
 }
 
-// Get возвращает неудалённый диалог сервиса.
 func (s *Dialog) Get(ctx context.Context, id, serviceID uuid.UUID) (dialogsapi.DialogDto, error) {
 	dialog, err := s.q.GetDialog(ctx, sqlc.GetDialogParams{ID: id, ServiceID: serviceID})
 	if err != nil {
@@ -96,7 +95,6 @@ func (s *Dialog) Get(ctx context.Context, id, serviceID uuid.UUID) (dialogsapi.D
 	return dialogDto(dialog, clientIDs, state), nil
 }
 
-// List возвращает страницу неудалённых диалогов сервиса, сначала со свежими сообщениями, диалоги без сообщений в конце.
 func (s *Dialog) List(ctx context.Context, serviceID uuid.UUID, clientID *uuid.UUID, status *dialogsapi.DialogStatus, page, size int32) (dialogsapi.DialogPageDto, error) {
 	if clientID != nil {
 		if _, err := s.q.GetServiceClient(ctx, sqlc.GetServiceClientParams{ClientID: *clientID, ServiceID: serviceID}); err != nil {
@@ -142,7 +140,6 @@ func (s *Dialog) List(ctx context.Context, serviceID uuid.UUID, clientID *uuid.U
 	return dialogsapi.DialogPageDto{Items: items, Page: page, Size: size, Total: int32(total)}, nil
 }
 
-// Remove мягко удаляет неудалённый диалог сервиса.
 func (s *Dialog) Remove(ctx context.Context, id, serviceID uuid.UUID) error {
 	n, err := s.q.RemoveDialog(ctx, sqlc.RemoveDialogParams{ID: id, ServiceID: serviceID})
 	if err != nil {

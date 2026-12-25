@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Do выполняет запрос к h и возвращает ответ, body кодируется в JSON.
 func Do(t testing.TB, h http.Handler, method, target string, body any) *httptest.ResponseRecorder {
 	t.Helper()
 	var r io.Reader
@@ -27,7 +26,6 @@ func Do(t testing.TB, h http.Handler, method, target string, body any) *httptest
 	return rec
 }
 
-// DecodeJSON разбирает тело ответа в T.
 func DecodeJSON[T any](t testing.TB, rec *httptest.ResponseRecorder) T {
 	t.Helper()
 	var v T

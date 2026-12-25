@@ -30,7 +30,6 @@ type objectStorage interface {
 	Ping(ctx context.Context) error
 }
 
-// newServer собирает Echo со всеми маршрутами сервиса, но не запускает его.
 func newServer(cfg Config, log *slog.Logger, db database, publicKey ed25519.PublicKey, storage objectStorage) *echo.Echo {
 	e := httpx.New(log,
 		httpx.WithoutTimeout(fileUploadPath, fileContentPath, serviceFileImportPath, serviceFileUploadPath,

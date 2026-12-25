@@ -18,7 +18,6 @@ const (
 	maxPageSize     = 100
 )
 
-// pageParams читает необязательные page и size.
 func pageParams(c echo.Context) (int32, int32, error) {
 	page, err := httpx.QueryInt(c, "page", defaultPage, 0, math.MaxInt32)
 	if err != nil {
@@ -47,7 +46,6 @@ func maxLen(fields ...field) error {
 	return nil
 }
 
-// parseUUID читает обязательное поле тела запроса в формате UUID.
 func parseUUID(name, value string) (uuid.UUID, error) {
 	if value == "" {
 		return uuid.Nil, apperr.Invalid(name + " is required")

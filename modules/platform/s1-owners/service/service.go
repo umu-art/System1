@@ -111,7 +111,6 @@ func serviceDto(row sqlc.OwnersService) ownersapi.ServiceDto {
 	return dto
 }
 
-// nullable превращает пустую строку в NULL.
 func nullable(s string) *string {
 	if s == "" {
 		return nil

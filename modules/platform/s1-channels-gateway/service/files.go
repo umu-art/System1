@@ -9,7 +9,6 @@ import (
 	filesapi "s1_files_api/models"
 )
 
-// Files — вызовы файлового сервиса, которые нужны шлюзу.
 type Files interface {
 	ImportFile(ctx context.Context, req filesapi.ImportFileRequest) (filesapi.FileDto, error)
 	GetFileContent(ctx context.Context, id, serviceID uuid.UUID) (io.ReadCloser, error)

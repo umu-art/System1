@@ -17,8 +17,7 @@ type Config struct {
 
 	// StreamTimeout ограничивает передачу содержимого одного файла.
 	StreamTimeout time.Duration `env:"STREAM_TIMEOUT,required"`
-	// MaxUploads — сколько файлов одновременно загружается в S3.
-	MaxUploads int `env:"MAX_UPLOADS,required"`
+	MaxUploads    int           `env:"MAX_UPLOADS,required"`
 	// UploadQueueTimeout — сколько загрузка ждёт свободного места, прежде чем сервис ответит 500.
 	UploadQueueTimeout time.Duration `env:"UPLOAD_QUEUE_TIMEOUT,required"`
 }

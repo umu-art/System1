@@ -11,7 +11,6 @@ import (
 	"system1/platform/s1-files/service"
 )
 
-// DialogFile обрабатывает файлы одного диалога.
 type DialogFile struct {
 	access *access.Checker
 	svc    *service.File

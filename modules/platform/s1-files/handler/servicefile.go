@@ -12,7 +12,6 @@ import (
 	"system1/platform/s1-files/service"
 )
 
-// ServiceFile обрабатывает общие файлы сервиса.
 type ServiceFile struct {
 	access *access.Checker
 	svc    *service.File

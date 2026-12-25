@@ -18,7 +18,6 @@ import (
 
 const dialogNotFound = "dialog not found"
 
-// Storage — хранилище содержимого файлов.
 type Storage interface {
 	Put(ctx context.Context, key string, body io.Reader, contentType string) (int64, error)
 	Get(ctx context.Context, key string) (io.ReadCloser, error)
@@ -37,7 +36,6 @@ func NewFile(q sqlc.Querier, storage Storage, limiter *Limiter, streamTimeout ti
 	return &File{q: q, storage: storage, limiter: limiter, streamTimeout: streamTimeout, source: source}
 }
 
-// Get возвращает неудалённый файл сервиса.
 func (s *File) Get(ctx context.Context, id, serviceID uuid.UUID) (filesapi.FileDto, error) {
 	row, err := s.get(ctx, id, serviceID)
 	if err != nil {
@@ -94,7 +92,6 @@ func (s *File) dialogExists(ctx context.Context, dialogID, serviceID uuid.UUID) 
 	return exists, nil
 }
 
-// cancelOnClose отменяет контекст скачивания, когда тело закрыто.
 type cancelOnClose struct {
 	io.ReadCloser
 	cancel context.CancelFunc
@@ -105,7 +102,6 @@ func (c cancelOnClose) Close() error {
 	return c.ReadCloser.Close()
 }
 
-// ListDialog возвращает страницу файлов диалога, новые первыми.
 func (s *File) ListDialog(ctx context.Context, serviceID, dialogID uuid.UUID, page, size int32) (filesapi.FilePageDto, error) {
 	exists, err := s.dialogExists(ctx, dialogID, serviceID)
 	if err != nil {
@@ -127,7 +123,6 @@ func (s *File) ListDialog(ctx context.Context, serviceID, dialogID uuid.UUID, pa
 	return filePage(rows, total, page, size), nil
 }
 
-// ListService возвращает страницу общих файлов сервиса, новые первыми.
 func (s *File) ListService(ctx context.Context, serviceID uuid.UUID, page, size int32) (filesapi.FilePageDto, error) {
 	rows, err := s.q.ListServiceFiles(ctx, sqlc.ListServiceFilesParams{ServiceID: serviceID, Skip: skip(page, size), Size: size})
 	if err != nil {
@@ -140,7 +135,6 @@ func (s *File) ListService(ctx context.Context, serviceID uuid.UUID, page, size 
 	return filePage(rows, total, page, size), nil
 }
 
-// List возвращает страницу файлов диалогов или общих файлов сервисов, serviceID и kind сужают выборку.
 func (s *File) List(ctx context.Context, scope filesapi.FileScope, serviceID *uuid.UUID, kind *filesapi.FileKind, page, size int32) (filesapi.FilePageDto, error) {
 	var k *string
 	if kind != nil {

@@ -107,7 +107,6 @@ func (h *File) DeleteFile(c echo.Context) error {
 	return c.NoContent(http.StatusNoContent)
 }
 
-// fileParams читает id файла и serviceId из query.
 func fileParams(c echo.Context) (uuid.UUID, uuid.UUID, error) {
 	id, err := httpx.QueryUUID(c, "id")
 	if err != nil {

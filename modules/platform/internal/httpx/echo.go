@@ -91,7 +91,6 @@ func WithRequestID(ctx context.Context, id string) context.Context {
 	return logx.With(ctx, slog.String(requestIDAttr, id))
 }
 
-// RequestID возвращает X-Request-ID текущего запроса.
 func RequestID(ctx context.Context) string {
 	id, _ := ctx.Value(requestIDKey{}).(string)
 	return id

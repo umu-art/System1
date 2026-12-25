@@ -22,7 +22,6 @@ import (
 // streamTimeout — сколько файловый сервис может держать скачивание или отдачу файла: UPLOAD_QUEUE_TIMEOUT + STREAM_TIMEOUT.
 const streamTimeout = 10 * time.Minute
 
-// Client вызывает файловый сервис по HTTP.
 type Client struct {
 	baseURL string
 	http    *http.Client
@@ -35,7 +34,6 @@ func New(baseURL string, log *slog.Logger) *Client {
 	}
 }
 
-// ImportFile скачивает файл диалога по ссылке в файловый сервис.
 func (c *Client) ImportFile(ctx context.Context, req filesapi.ImportFileRequest) (filesapi.FileDto, error) {
 	const op = "import file"
 	body, err := json.Marshal(req)
