@@ -157,7 +157,7 @@ func TestEveryRouteIsInTables(t *testing.T) {
 
 func TestLoginRequiredRoutes(t *testing.T) {
 	e, tokens := newTestServer(t, &fakeQueries{roleErr: pgx.ErrNoRows})
-	removedUserToken, err := tokens.Issue(uuid.New(), "admin")
+	removedUserToken, err := tokens.Issue(uuid.New())
 	require.NoError(t, err)
 
 	for _, r := range signedInRoutes() {

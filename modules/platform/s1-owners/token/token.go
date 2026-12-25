@@ -16,11 +16,6 @@ type Issuer struct {
 	ttl time.Duration
 }
 
-type claims struct {
-	jwt.RegisteredClaims
-	Role string `json:"role"`
-}
-
 func NewIssuer(privateKey string, ttl time.Duration) (*Issuer, error) {
 	seed, err := base64.StdEncoding.DecodeString(privateKey)
 	if err != nil {
@@ -36,15 +31,12 @@ func (i *Issuer) PublicKey() ed25519.PublicKey {
 	return i.key.Public().(ed25519.PublicKey)
 }
 
-func (i *Issuer) Issue(ownerID uuid.UUID, role string) (string, error) {
+func (i *Issuer) Issue(ownerID uuid.UUID) (string, error) {
 	now := time.Now()
-	token := jwt.NewWithClaims(jwt.SigningMethodEdDSA, claims{
-		RegisteredClaims: jwt.RegisteredClaims{
-			Subject:   ownerID.String(),
-			IssuedAt:  jwt.NewNumericDate(now),
-			ExpiresAt: jwt.NewNumericDate(now.Add(i.ttl)),
-		},
-		Role: role,
+	token := jwt.NewWithClaims(jwt.SigningMethodEdDSA, jwt.RegisteredClaims{
+		Subject:   ownerID.String(),
+		IssuedAt:  jwt.NewNumericDate(now),
+		ExpiresAt: jwt.NewNumericDate(now.Add(i.ttl)),
 	})
 	s, err := token.SignedString(i.key)
 	if err != nil {

@@ -22,14 +22,14 @@ func NewProfile(q sqlc.Querier) *Profile {
 }
 
 func (s *Profile) Get(ctx context.Context, id uuid.UUID) (ownersapi.OwnerDto, error) {
-	row, err := s.q.GetOwnerWithRole(ctx, id)
+	row, err := s.q.GetOwner(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ownersapi.OwnerDto{}, apperr.Unauthenticated("owner not found")
 	}
 	if err != nil {
-		return ownersapi.OwnerDto{}, fmt.Errorf("get owner with role: %w", err)
+		return ownersapi.OwnerDto{}, fmt.Errorf("get owner: %w", err)
 	}
-	return ownerWithRoleDto(row), nil
+	return ownerDto(row), nil
 }
 
 func (s *Profile) Update(ctx context.Context, id uuid.UUID, firstName, lastName string) (ownersapi.OwnerDto, error) {
@@ -45,14 +45,4 @@ func (s *Profile) Update(ctx context.Context, id uuid.UUID, firstName, lastName 
 		return ownersapi.OwnerDto{}, fmt.Errorf("update owner: %w", err)
 	}
 	return ownerDto(sqlc.GetOwnerRow(row)), nil
-}
-
-func ownerWithRoleDto(row sqlc.GetOwnerWithRoleRow) ownersapi.OwnerDto {
-	return ownersapi.OwnerDto{
-		Id:        row.ID.String(),
-		FirstName: emptyIfNil(row.FirstName),
-		LastName:  emptyIfNil(row.LastName),
-		Email:     row.Email,
-		Created:   row.Created,
-	}
 }

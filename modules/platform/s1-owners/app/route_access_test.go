@@ -13,7 +13,7 @@ func TestClassicUserIsRejectedFromForeignData(t *testing.T) {
 		t.Run(r.method+" "+r.target(), func(t *testing.T) {
 			q := &fakeQueries{role: "classic"}
 			e, tokens := newTestServer(t, q)
-			token, err := tokens.Issue(uuid.New(), "classic")
+			token, err := tokens.Issue(uuid.New())
 			require.NoError(t, err)
 
 			rec := sendWithToken(t, e, r.routeRequest, token)
@@ -31,7 +31,7 @@ func TestListScope(t *testing.T) {
 				q := &fakeQueries{role: role}
 				e, tokens := newTestServer(t, q)
 				userID := uuid.New()
-				token, err := tokens.Issue(userID, role)
+				token, err := tokens.Issue(userID)
 				require.NoError(t, err)
 
 				rec := sendWithToken(t, e, r.routeRequest, token)
@@ -53,7 +53,7 @@ func TestOwnUserRoutesUseUserFromToken(t *testing.T) {
 			q := &fakeQueries{role: "classic"}
 			e, tokens := newTestServer(t, q)
 			userID := uuid.New()
-			token, err := tokens.Issue(userID, "classic")
+			token, err := tokens.Issue(userID)
 			require.NoError(t, err)
 
 			rec := sendWithToken(t, e, r.routeRequest, token)

@@ -2,6 +2,8 @@ package token_test
 
 import (
 	"encoding/base64"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,7 +24,7 @@ func TestIssue(t *testing.T) {
 	issuer, err := token.NewIssuer(encodedKey(32), time.Hour)
 	require.NoError(t, err)
 	id := uuid.New()
-	signed, err := issuer.Issue(id, "classic")
+	signed, err := issuer.Issue(id)
 	require.NoError(t, err)
 
 	got, err := auth.Parse(issuer.PublicKey(), signed)
@@ -33,9 +35,7 @@ func TestIssue(t *testing.T) {
 	_, _, err = jwt.NewParser().ParseUnverified(signed, claims)
 	require.NoError(t, err)
 	require.Equal(t, id.String(), claims["sub"])
-	require.Equal(t, "classic", claims["role"])
-	require.Contains(t, claims, "iat")
-	require.Contains(t, claims, "exp")
+	require.ElementsMatch(t, []string{"sub", "iat", "exp"}, slices.Collect(maps.Keys(claims)))
 }
 
 func TestNewIssuerInvalidKey(t *testing.T) {

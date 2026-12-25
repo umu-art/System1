@@ -154,7 +154,7 @@ func TestCreateOwner(t *testing.T) {
 	req := newOwnerRequest()
 	req.FirstName = "  Иван "
 	adminID := uuid.New()
-	token := issueToken(t, adminID, "classic")
+	token := issueToken(t, adminID)
 
 	rec := doWithTokenBody(t, setupOwner(t, q), http.MethodPost, ownerPath, token, req)
 
@@ -174,7 +174,7 @@ func TestCreateOwner(t *testing.T) {
 
 func TestCreateOwnerByClassicUserIsForbidden(t *testing.T) {
 	q := &fakeOwners{role: "classic"}
-	token := issueToken(t, uuid.New(), "admin")
+	token := issueToken(t, uuid.New())
 
 	rec := doWithTokenBody(t, setupOwner(t, q), http.MethodPost, ownerPath, token, newOwnerRequest())
 
@@ -185,7 +185,7 @@ func TestCreateOwnerByClassicUserIsForbidden(t *testing.T) {
 
 func TestCreateOwnerByRemovedUserIsUnauthorized(t *testing.T) {
 	q := &fakeOwners{roleErr: pgx.ErrNoRows}
-	token := issueToken(t, uuid.New(), "admin")
+	token := issueToken(t, uuid.New())
 
 	rec := doWithTokenBody(t, setupOwner(t, q), http.MethodPost, ownerPath, token, newOwnerRequest())
 
@@ -451,17 +451,17 @@ func requestsForOneOwner(id uuid.UUID) map[string]requestWithExpectedResult {
 func TestOwnerCheckUsesUserFromTokenAndRoleFromDatabase(t *testing.T) {
 	ownerID := uuid.New()
 	for _, tt := range []struct {
-		role, tokenRole string
+		role            string
 		canSeeAllOwners bool
 	}{
-		{"classic", "admin", false},
-		{"admin", "classic", true},
+		{"classic", false},
+		{"admin", true},
 	} {
 		for name, req := range requestsForOneOwner(ownerID) {
 			t.Run(tt.role+" "+name, func(t *testing.T) {
 				q := &fakeOwners{role: tt.role, row: newOwnerRow(), removed: 1, ownerVisible: true}
 				userID := uuid.New()
-				token := issueToken(t, userID, tt.tokenRole)
+				token := issueToken(t, userID)
 
 				rec := doWithTokenBody(t, setupOwner(t, q), req.method, req.target, token, req.body)
 

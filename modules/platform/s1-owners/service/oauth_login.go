@@ -30,13 +30,13 @@ func (s *OAuthLogin) SignIn(ctx context.Context, cookie string, cb oauth.Callbac
 	if err != nil {
 		return "", err
 	}
-	_, token, err := s.login.signInByEmail(ctx, profile.Email, func() (sqlc.GetOwnerWithRoleRow, error) {
+	_, token, err := s.login.signInByEmail(ctx, profile.Email, func() (sqlc.GetOwnerRow, error) {
 		created, err := s.q.CreateOwnerWithNames(ctx, sqlc.CreateOwnerWithNamesParams{
 			Email:     profile.Email,
 			FirstName: nullable(trimName(profile.FirstName)),
 			LastName:  nullable(trimName(profile.LastName)),
 		})
-		return sqlc.GetOwnerWithRoleRow(created), err
+		return sqlc.GetOwnerRow(created), err
 	})
 	return token, err
 }

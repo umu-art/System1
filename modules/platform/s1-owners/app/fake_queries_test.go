@@ -36,12 +36,7 @@ func (f *fakeQueries) CreateOwner(_ context.Context, arg sqlc.CreateOwnerParams)
 
 func (f *fakeQueries) GetOwner(_ context.Context, id uuid.UUID) (sqlc.GetOwnerRow, error) {
 	f.business = append(f.business, id)
-	return sqlc.GetOwnerRow{}, nil
-}
-
-func (f *fakeQueries) GetOwnerWithRole(_ context.Context, id uuid.UUID) (sqlc.GetOwnerWithRoleRow, error) {
-	f.business = append(f.business, id)
-	return sqlc.GetOwnerWithRoleRow{ID: id}, nil
+	return sqlc.GetOwnerRow{ID: id}, nil
 }
 
 func (f *fakeQueries) UpdateOwner(_ context.Context, arg sqlc.UpdateOwnerParams) (sqlc.UpdateOwnerRow, error) {

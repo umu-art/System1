@@ -235,7 +235,7 @@ func TestFinishOAuthFormCreatesOwnerWithNames(t *testing.T) {
 		"first_name": "Иван",
 		"last_name":  "Петров",
 	}})
-	q := &fakeAuth{owner: newAuthOwner("classic"), byEmailErrs: []error{pgx.ErrNoRows}}
+	q := &fakeAuth{owner: newAuthOwner(), byEmailErrs: []error{pgx.ErrNoRows}}
 	e, tokens := setupAuthFull(t, q, &fakeSender{}, p.providers())
 	loc, cookie := startOAuth(t, e, formProvider)
 	state := loc.Query().Get("state")
@@ -278,7 +278,7 @@ func TestFinishOAuthFormCreatesOwnerWithNames(t *testing.T) {
 
 func TestFinishOAuthHeaderCreatesOwnerWithoutNames(t *testing.T) {
 	p := newFakeProvider(t, map[string]any{"id": "1", "default_email": "ivan@example.com"})
-	q := &fakeAuth{owner: newAuthOwner("classic"), byEmailErrs: []error{pgx.ErrNoRows}}
+	q := &fakeAuth{owner: newAuthOwner(), byEmailErrs: []error{pgx.ErrNoRows}}
 	e, _ := setupAuthFull(t, q, &fakeSender{}, p.providers())
 	loc, cookie := startOAuth(t, e, headerProvider)
 
@@ -304,7 +304,7 @@ func TestFinishOAuthHeaderCreatesOwnerWithoutNames(t *testing.T) {
 
 func TestFinishOAuthAllowedEmail(t *testing.T) {
 	p := newFakeProvider(t, map[string]any{"id": "1", "default_email": "Ivan@Example.com"})
-	q := &fakeAuth{owner: newAuthOwner("classic"), byEmailErrs: []error{pgx.ErrNoRows}}
+	q := &fakeAuth{owner: newAuthOwner(), byEmailErrs: []error{pgx.ErrNoRows}}
 	e, _ := setupAuthAllowed(t, q, &fakeSender{}, p.providers(), []string{"petr@example.com", "ivan@example.com"})
 	loc, cookie := startOAuth(t, e, headerProvider)
 
@@ -319,7 +319,7 @@ func TestFinishOAuthAllowedEmail(t *testing.T) {
 
 func TestFinishOAuthEmailNotAllowed(t *testing.T) {
 	p := newFakeProvider(t, map[string]any{"id": "1", "default_email": "ivan@example.com"})
-	q := &fakeAuth{owner: newAuthOwner("classic"), byEmailErrs: []error{pgx.ErrNoRows}}
+	q := &fakeAuth{owner: newAuthOwner(), byEmailErrs: []error{pgx.ErrNoRows}}
 	e, _ := setupAuthAllowed(t, q, &fakeSender{}, p.providers(), []string{"petr@example.com"})
 	loc, cookie := startOAuth(t, e, headerProvider)
 
@@ -337,7 +337,7 @@ func TestFinishOAuthEmailNotAllowed(t *testing.T) {
 
 func TestFinishOAuthExistingOwnerKeepsNames(t *testing.T) {
 	p := newFakeProvider(t, map[string]any{"default_email": "IVAN@example.com", "first_name": "Другое", "last_name": "Имя"})
-	q := &fakeAuth{owner: newAuthOwner("classic")}
+	q := &fakeAuth{owner: newAuthOwner()}
 	e, tokens := setupAuthFull(t, q, &fakeSender{}, p.providers())
 	loc, cookie := startOAuth(t, e, headerProvider)
 
@@ -355,7 +355,7 @@ func TestFinishOAuthExistingOwnerKeepsNames(t *testing.T) {
 
 func TestFinishOAuthOwnerCreatedConcurrently(t *testing.T) {
 	p := newFakeProvider(t, map[string]any{"default_email": "ivan@example.com"})
-	q := &fakeAuth{owner: newAuthOwner("classic"), byEmailErrs: []error{pgx.ErrNoRows}, createErr: pgx.ErrNoRows}
+	q := &fakeAuth{owner: newAuthOwner(), byEmailErrs: []error{pgx.ErrNoRows}, createErr: pgx.ErrNoRows}
 	e, tokens := setupAuthFull(t, q, &fakeSender{}, p.providers())
 	loc, cookie := startOAuth(t, e, headerProvider)
 
@@ -465,7 +465,7 @@ func TestFinishOAuthRejected(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			p := newFakeProvider(t, tt.userInfo)
-			q := &fakeAuth{owner: newAuthOwner("classic")}
+			q := &fakeAuth{owner: newAuthOwner()}
 			e, _ := setupAuthFull(t, q, &fakeSender{}, p.providers())
 			loc, cookie := startOAuth(t, e, tt.provider)
 			if tt.noCookie {

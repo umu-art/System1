@@ -95,52 +95,52 @@ func (s *Login) SignInWithCode(ctx context.Context, email, code string) (ownersa
 	if n == 0 {
 		return ownersapi.OwnerDto{}, "", apperr.Unauthenticated("invalid code")
 	}
-	owner, token, err := s.signInByEmail(ctx, email, func() (sqlc.GetOwnerWithRoleRow, error) {
+	owner, token, err := s.signInByEmail(ctx, email, func() (sqlc.GetOwnerRow, error) {
 		created, err := s.q.CreateOwnerByEmail(ctx, email)
-		return sqlc.GetOwnerWithRoleRow(created), err
+		return sqlc.GetOwnerRow(created), err
 	})
 	if err != nil {
 		return ownersapi.OwnerDto{}, "", err
 	}
-	return ownerWithRoleDto(owner), token, nil
+	return ownerDto(owner), token, nil
 }
 
-func (s *Login) signInByEmail(ctx context.Context, email string, create func() (sqlc.GetOwnerWithRoleRow, error)) (sqlc.GetOwnerWithRoleRow, string, error) {
+func (s *Login) signInByEmail(ctx context.Context, email string, create func() (sqlc.GetOwnerRow, error)) (sqlc.GetOwnerRow, string, error) {
 	if err := s.allowed.Check(email); err != nil {
-		return sqlc.GetOwnerWithRoleRow{}, "", err
+		return sqlc.GetOwnerRow{}, "", err
 	}
 	owner, err := s.findOrCreateOwner(ctx, email, create)
 	if err != nil {
-		return sqlc.GetOwnerWithRoleRow{}, "", err
+		return sqlc.GetOwnerRow{}, "", err
 	}
-	token, err := s.tokens.Issue(owner.ID, owner.Role)
+	token, err := s.tokens.Issue(owner.ID)
 	if err != nil {
-		return sqlc.GetOwnerWithRoleRow{}, "", err
+		return sqlc.GetOwnerRow{}, "", err
 	}
 	return owner, token, nil
 }
 
-func (s *Login) findOrCreateOwner(ctx context.Context, email string, create func() (sqlc.GetOwnerWithRoleRow, error)) (sqlc.GetOwnerWithRoleRow, error) {
+func (s *Login) findOrCreateOwner(ctx context.Context, email string, create func() (sqlc.GetOwnerRow, error)) (sqlc.GetOwnerRow, error) {
 	row, err := s.q.GetOwnerByEmail(ctx, email)
 	if err == nil {
-		return sqlc.GetOwnerWithRoleRow(row), nil
+		return sqlc.GetOwnerRow(row), nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return sqlc.GetOwnerWithRoleRow{}, fmt.Errorf("get owner by email: %w", err)
+		return sqlc.GetOwnerRow{}, fmt.Errorf("get owner by email: %w", err)
 	}
 	created, err := create()
 	if err == nil {
 		return created, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return sqlc.GetOwnerWithRoleRow{}, fmt.Errorf("create owner: %w", err)
+		return sqlc.GetOwnerRow{}, fmt.Errorf("create owner: %w", err)
 	}
 	// Владельца с этим email только что создал параллельный запрос.
 	row, err = s.q.GetOwnerByEmail(ctx, email)
 	if err != nil {
-		return sqlc.GetOwnerWithRoleRow{}, fmt.Errorf("get owner by email: %w", err)
+		return sqlc.GetOwnerRow{}, fmt.Errorf("get owner by email: %w", err)
 	}
-	return sqlc.GetOwnerWithRoleRow(row), nil
+	return sqlc.GetOwnerRow(row), nil
 }
 
 func newCode() (string, error) {

@@ -471,17 +471,17 @@ func serviceRequests(id, ownerID uuid.UUID) map[string]requestWithExpectedResult
 func TestServiceCheckUsesUserFromTokenAndRoleFromDatabase(t *testing.T) {
 	serviceID, ownerID := uuid.New(), uuid.New()
 	for _, tt := range []struct {
-		role, tokenRole string
-		admin           bool
+		role  string
+		admin bool
 	}{
-		{"classic", "admin", false},
-		{"admin", "classic", true},
+		{"classic", false},
+		{"admin", true},
 	} {
 		for name, req := range serviceRequests(serviceID, ownerID) {
 			t.Run(tt.role+" "+name, func(t *testing.T) {
 				q := &fakeQueries{role: tt.role, removed: 1, serviceVisible: true, ownerVisible: true}
 				userID := uuid.New()
-				token := issueToken(t, userID, tt.tokenRole)
+				token := issueToken(t, userID)
 
 				rec := doWithTokenBody(t, setupService(t, q), req.method, req.target, token, req.body)
 

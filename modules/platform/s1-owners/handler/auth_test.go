@@ -67,7 +67,8 @@ type fakeAuth struct {
 	createErr        error
 	created          *string
 	createdWithNames *sqlc.CreateOwnerWithNamesParams
-	owner            sqlc.GetOwnerWithRoleRow
+	owner            sqlc.GetOwnerRow
+	role             string
 	ownerErr         error
 	ownerID          uuid.UUID
 	update           *sqlc.UpdateOwnerParams
@@ -134,14 +135,14 @@ func (f *fakeAuth) CreateOwnerByEmail(_ context.Context, email string) (sqlc.Cre
 	return sqlc.CreateOwnerByEmailRow(row), nil
 }
 
-func (f *fakeAuth) GetOwnerWithRole(_ context.Context, id uuid.UUID) (sqlc.GetOwnerWithRoleRow, error) {
+func (f *fakeAuth) GetOwner(_ context.Context, id uuid.UUID) (sqlc.GetOwnerRow, error) {
 	f.calls++
 	f.ownerID = id
 	return f.owner, f.ownerErr
 }
 
 func (f *fakeAuth) GetUserRole(context.Context, uuid.UUID) (string, error) {
-	return f.owner.Role, f.ownerErr
+	return f.role, f.ownerErr
 }
 
 func (f *fakeAuth) UpdateOwner(_ context.Context, arg sqlc.UpdateOwnerParams) (sqlc.UpdateOwnerRow, error) {
@@ -201,12 +202,11 @@ func setupAuthAllowed(t *testing.T, q *fakeAuth, sender *fakeSender, providers o
 	return e, tokens
 }
 
-func newAuthOwner(role string) sqlc.GetOwnerWithRoleRow {
-	return sqlc.GetOwnerWithRoleRow{
+func newAuthOwner() sqlc.GetOwnerRow {
+	return sqlc.GetOwnerRow{
 		ID:      uuid.New(),
 		Created: time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC),
 		Email:   "ivan@example.com",
-		Role:    role,
 	}
 }
 
@@ -233,9 +233,9 @@ func doWithToken(t *testing.T, e *echo.Echo, target, token string) *httptest.Res
 	return doWithTokenBody(t, e, http.MethodGet, target, token, nil)
 }
 
-func issueToken(t *testing.T, userID uuid.UUID, role string) string {
+func issueToken(t *testing.T, userID uuid.UUID) string {
 	t.Helper()
-	token, err := newTokens(t, testPrivateKey, testTokenTTL).Issue(userID, role)
+	token, err := newTokens(t, testPrivateKey, testTokenTTL).Issue(userID)
 	require.NoError(t, err)
 	return token
 }
@@ -248,7 +248,7 @@ type requestWithExpectedResult struct {
 
 func sendAsSignedInUser(t *testing.T, e *echo.Echo, method, target string, body any) *httptest.ResponseRecorder {
 	t.Helper()
-	return doWithTokenBody(t, e, method, target, issueToken(t, uuid.New(), "classic"), body)
+	return doWithTokenBody(t, e, method, target, issueToken(t, uuid.New()), body)
 }
 
 func doWithTokenBody(t *testing.T, e *echo.Echo, method, target, token string, body any) *httptest.ResponseRecorder {
@@ -270,7 +270,7 @@ func doWithTokenBody(t *testing.T, e *echo.Echo, method, target, token string, b
 }
 
 func TestLoginExistingOwner(t *testing.T) {
-	q := &fakeAuth{owner: newAuthOwner("classic")}
+	q := &fakeAuth{owner: newAuthOwner()}
 	validCode(q)
 	e, tokens := setupAuth(t, q)
 
@@ -297,7 +297,7 @@ func TestLoginExistingOwner(t *testing.T) {
 }
 
 func TestLoginCreatesOwner(t *testing.T) {
-	q := &fakeAuth{owner: newAuthOwner("classic"), byEmailErrs: []error{pgx.ErrNoRows}}
+	q := &fakeAuth{owner: newAuthOwner(), byEmailErrs: []error{pgx.ErrNoRows}}
 	validCode(q)
 	e, _ := setupAuth(t, q)
 
@@ -313,7 +313,7 @@ func TestLoginCreatesOwner(t *testing.T) {
 
 func TestLoginOwnerCreatedConcurrently(t *testing.T) {
 	q := &fakeAuth{
-		owner:       newAuthOwner("classic"),
+		owner:       newAuthOwner(),
 		byEmailErrs: []error{pgx.ErrNoRows},
 		createErr:   pgx.ErrNoRows,
 	}
@@ -329,7 +329,7 @@ func TestLoginOwnerCreatedConcurrently(t *testing.T) {
 }
 
 func TestLoginAllowedEmail(t *testing.T) {
-	q := &fakeAuth{owner: newAuthOwner("classic"), byEmailErrs: []error{pgx.ErrNoRows}}
+	q := &fakeAuth{owner: newAuthOwner(), byEmailErrs: []error{pgx.ErrNoRows}}
 	validCode(q)
 	e, _ := setupAuthAllowed(t, q, &fakeSender{}, oauth.Providers{}, []string{"petr@example.com", " Ivan@Example.com"})
 
@@ -347,8 +347,8 @@ func TestLoginEmailNotAllowed(t *testing.T) {
 		name string
 		q    *fakeAuth
 	}{
-		{"existing owner", &fakeAuth{owner: newAuthOwner("classic")}},
-		{"new owner", &fakeAuth{owner: newAuthOwner("classic"), byEmailErrs: []error{pgx.ErrNoRows}}},
+		{"existing owner", &fakeAuth{owner: newAuthOwner()}},
+		{"new owner", &fakeAuth{owner: newAuthOwner(), byEmailErrs: []error{pgx.ErrNoRows}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -379,7 +379,7 @@ func TestLoginRejected(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			q := &fakeAuth{owner: newAuthOwner("classic")}
+			q := &fakeAuth{owner: newAuthOwner()}
 			tt.setup(q)
 			e, _ := setupAuth(t, q)
 
@@ -561,9 +561,9 @@ func TestSendCodeDBError(t *testing.T) {
 }
 
 func TestGetMe(t *testing.T) {
-	q := &fakeAuth{owner: newAuthOwner("classic")}
+	q := &fakeAuth{owner: newAuthOwner()}
 	e, tokens := setupAuth(t, q)
-	token, err := tokens.Issue(q.owner.ID, "classic")
+	token, err := tokens.Issue(q.owner.ID)
 	require.NoError(t, err)
 
 	rec := doWithToken(t, e, mePath, token)
@@ -578,7 +578,7 @@ func TestGetMe(t *testing.T) {
 func TestGetMeRemovedOwner(t *testing.T) {
 	q := &fakeAuth{ownerErr: pgx.ErrNoRows}
 	e, tokens := setupAuth(t, q)
-	token, err := tokens.Issue(uuid.New(), "classic")
+	token, err := tokens.Issue(uuid.New())
 	require.NoError(t, err)
 
 	rec := doWithToken(t, e, mePath, token)
@@ -587,9 +587,9 @@ func TestGetMeRemovedOwner(t *testing.T) {
 }
 
 func TestUpdateMe(t *testing.T) {
-	q := &fakeAuth{owner: newAuthOwner("classic")}
+	q := &fakeAuth{owner: newAuthOwner()}
 	e, tokens := setupAuth(t, q)
-	token, err := tokens.Issue(q.owner.ID, "classic")
+	token, err := tokens.Issue(q.owner.ID)
 	require.NoError(t, err)
 
 	rec := doWithTokenBody(t, e, http.MethodPut, mePath, token, ownersapi.UpdateMeRequest{FirstName: "  Иван ", LastName: "Петров"})
@@ -612,9 +612,9 @@ func TestUpdateMeInvalid(t *testing.T) {
 		"long last name":    {FirstName: "Иван", LastName: strings.Repeat("я", 256)},
 	} {
 		t.Run(name, func(t *testing.T) {
-			q := &fakeAuth{owner: newAuthOwner("classic")}
+			q := &fakeAuth{owner: newAuthOwner()}
 			e, tokens := setupAuth(t, q)
-			token, err := tokens.Issue(q.owner.ID, "classic")
+			token, err := tokens.Issue(q.owner.ID)
 			require.NoError(t, err)
 
 			rec := doWithTokenBody(t, e, http.MethodPut, mePath, token, req)
@@ -628,7 +628,7 @@ func TestUpdateMeInvalid(t *testing.T) {
 func TestUpdateMeRemovedOwner(t *testing.T) {
 	q := &fakeAuth{ownerErr: pgx.ErrNoRows}
 	e, tokens := setupAuth(t, q)
-	token, err := tokens.Issue(uuid.New(), "classic")
+	token, err := tokens.Issue(uuid.New())
 	require.NoError(t, err)
 
 	rec := doWithTokenBody(t, e, http.MethodPut, mePath, token, ownersapi.UpdateMeRequest{FirstName: "Иван", LastName: "Петров"})
@@ -637,9 +637,9 @@ func TestUpdateMeRemovedOwner(t *testing.T) {
 }
 
 func TestTokenRequired(t *testing.T) {
-	expired, err := newTokens(t, testPrivateKey, -time.Minute).Issue(uuid.New(), "classic")
+	expired, err := newTokens(t, testPrivateKey, -time.Minute).Issue(uuid.New())
 	require.NoError(t, err)
-	foreign, err := newTokens(t, otherPrivateKey, time.Hour).Issue(uuid.New(), "classic")
+	foreign, err := newTokens(t, otherPrivateKey, time.Hour).Issue(uuid.New())
 	require.NoError(t, err)
 	tests := []struct {
 		name  string
@@ -657,7 +657,7 @@ func TestTokenRequired(t *testing.T) {
 	} {
 		for _, tt := range tests {
 			t.Run(route.method+" "+route.path+" "+tt.name, func(t *testing.T) {
-				q := &fakeAuth{owner: newAuthOwner("classic")}
+				q := &fakeAuth{owner: newAuthOwner()}
 				e, _ := setupAuth(t, q)
 
 				rec := doWithTokenBody(t, e, route.method, route.path, tt.token, ownersapi.UpdateMeRequest{FirstName: "Иван", LastName: "Петров"})
