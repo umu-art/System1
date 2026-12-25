@@ -19,8 +19,6 @@ import (
 	"system1/platform/internal/httpx"
 )
 
-const timeout = 3 * time.Second
-
 // streamTimeout — сколько файловый сервис может держать скачивание или отдачу файла: UPLOAD_QUEUE_TIMEOUT + STREAM_TIMEOUT.
 const streamTimeout = 10 * time.Minute
 
@@ -28,14 +26,12 @@ const streamTimeout = 10 * time.Minute
 type Client struct {
 	baseURL string
 	http    *http.Client
-	stream  *http.Client
 }
 
 func New(baseURL string, log *slog.Logger) *Client {
 	return &Client{
 		baseURL: strings.TrimRight(baseURL, "/"),
-		http:    httpx.NewClient("files", timeout, log),
-		stream:  httpx.NewClient("files", streamTimeout, log),
+		http:    httpx.NewClient("files", streamTimeout, log),
 	}
 }
 
@@ -46,28 +42,22 @@ func (c *Client) ImportFile(ctx context.Context, req filesapi.ImportFileRequest)
 	if err != nil {
 		return filesapi.FileDto{}, fmt.Errorf("%s: %w", op, err)
 	}
-	r, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/files/file/import", bytes.NewReader(body))
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/internal/files/file/import", bytes.NewReader(body))
 	if err != nil {
 		return filesapi.FileDto{}, fmt.Errorf("%s: %w", op, err)
 	}
 	r.Header.Set("Content-Type", "application/json")
-	var dto filesapi.FileDto
-	if err := c.do(c.stream, r, op, http.StatusCreated, &dto); err != nil {
-		return filesapi.FileDto{}, err
-	}
-	return dto, nil
-}
-
-// GetFile возвращает данные файла сервиса без содержимого.
-func (c *Client) GetFile(ctx context.Context, id, serviceID uuid.UUID) (filesapi.FileDto, error) {
-	const op = "get file"
-	r, err := http.NewRequestWithContext(ctx, http.MethodGet, c.fileURL("/api/files/file", id, serviceID), nil)
+	res, err := c.http.Do(r)
 	if err != nil {
 		return filesapi.FileDto{}, fmt.Errorf("%s: %w", op, err)
 	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusCreated {
+		return filesapi.FileDto{}, statusError(op, res.StatusCode)
+	}
 	var dto filesapi.FileDto
-	if err := c.do(c.http, r, op, http.StatusOK, &dto); err != nil {
-		return filesapi.FileDto{}, err
+	if err := json.NewDecoder(res.Body).Decode(&dto); err != nil {
+		return filesapi.FileDto{}, fmt.Errorf("%s: decode: %w", op, err)
 	}
 	return dto, nil
 }
@@ -75,11 +65,12 @@ func (c *Client) GetFile(ctx context.Context, id, serviceID uuid.UUID) (filesapi
 // GetFileContent начинает отдачу содержимого файла, тело закрывает вызывающий.
 func (c *Client) GetFileContent(ctx context.Context, id, serviceID uuid.UUID) (io.ReadCloser, error) {
 	const op = "get file content"
-	r, err := http.NewRequestWithContext(ctx, http.MethodGet, c.fileURL("/api/files/file/content", id, serviceID), nil)
+	query := url.Values{"id": {id.String()}, "serviceId": {serviceID.String()}}
+	r, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/internal/files/file/content?"+query.Encode(), nil)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", op, err)
 	}
-	resp, err := c.stream.Do(r)
+	resp, err := c.http.Do(r)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", op, err)
 	}
@@ -88,26 +79,6 @@ func (c *Client) GetFileContent(ctx context.Context, id, serviceID uuid.UUID) (i
 		return nil, statusError(op, resp.StatusCode)
 	}
 	return resp.Body, nil
-}
-
-func (c *Client) fileURL(path string, id, serviceID uuid.UUID) string {
-	return c.baseURL + path + "?" + url.Values{"id": {id.String()}, "serviceId": {serviceID.String()}}.Encode()
-}
-
-// do выполняет запрос и, если пришёл статус want, разбирает ответ в resp.
-func (c *Client) do(hc *http.Client, r *http.Request, op string, want int, resp any) error {
-	res, err := hc.Do(r)
-	if err != nil {
-		return fmt.Errorf("%s: %w", op, err)
-	}
-	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode != want {
-		return statusError(op, res.StatusCode)
-	}
-	if err := json.NewDecoder(res.Body).Decode(resp); err != nil {
-		return fmt.Errorf("%s: decode: %w", op, err)
-	}
-	return nil
 }
 
 // statusError делает apperr из ответов 4xx, кроме 408 и 429, и 501: повтор того же запроса их не исправит.
