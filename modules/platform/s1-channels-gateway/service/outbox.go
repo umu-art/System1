@@ -48,6 +48,9 @@ func (s *Outbox) Execute(ctx context.Context, job queue.OutboxJob) (worker.Resul
 		return s.failSend(ctx, job)
 	}
 	externalID, err := s.send(ctx, job.Row)
+	if errors.Is(err, messenger.ErrClientBlockedBot) {
+		s.markDialogClientBlocked(ctx, job.Row.DialogID)
+	}
 	switch {
 	case err == nil:
 		s.log.DebugContext(ctx, logx.EventReplySent)
@@ -57,6 +60,12 @@ func (s *Outbox) Execute(ctx context.Context, job queue.OutboxJob) (worker.Resul
 	}
 	s.log.WarnContext(ctx, "reply not sent", slog.String("exception.message", err.Error()))
 	return s.failSend(ctx, job)
+}
+
+func (s *Outbox) markDialogClientBlocked(ctx context.Context, dialogID uuid.UUID) {
+	if err := s.dialogs.MarkDialogClientBlocked(ctx, dialogID); err != nil {
+		s.log.WarnContext(ctx, "dialog not marked as blocked by client", slog.String("dialog.id", dialogID.String()), slog.String("exception.message", err.Error()))
+	}
 }
 
 func (s *Outbox) finishEarlierAttempt(ctx context.Context, row sqlc.ClaimOutboxRow) error {

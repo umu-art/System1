@@ -77,7 +77,7 @@ func TestSetWebhook(t *testing.T) {
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&p))
 		require.Equal(t, map[string]any{
 			"url":          "https://example.com/hook",
-			"update_types": []any{"message_created", "bot_started", "message_callback"},
+			"update_types": []any{"message_created", "bot_started", "bot_stopped", "message_callback"},
 			"secret":       "s",
 		}, p)
 	})

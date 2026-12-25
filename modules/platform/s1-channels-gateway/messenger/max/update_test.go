@@ -13,6 +13,8 @@ import (
 
 const person = `{"user_id":5,"first_name":"Анна","last_name":"Петрова","is_bot":false}`
 
+const botStopped = `{"update_type":"bot_stopped","timestamp":1737500130100,"chat_id":77,"user":` + person + `}`
+
 func messageCreated(sender, chatType, body string) string {
 	return fmt.Sprintf(`{"update_type":"message_created","timestamp":1737500130200,"user_locale":"ru","message":{
 		"sender":%s,
@@ -49,6 +51,7 @@ func TestInspect(t *testing.T) {
 		{"blank text", messageCreated(person, "dialog", `{"mid":"mid.1","text":"  "}`), messenger.Inspection{}},
 		{"sticker only", messageCreated(person, "dialog", `{"mid":"mid.1","attachments":[{"type":"sticker","payload":{"url":"u"}}]}`), messenger.Inspection{}},
 		{"bot started", `{"update_type":"bot_started","timestamp":1737500130100,"chat_id":77,"user":` + person + `}`, stored("77", "bot_started:77:1737500130100")},
+		{"bot stopped", botStopped, stored("77", "bot_stopped:77:1737500130100")},
 		{"button pressed", messageCallback(person, "dialog", "/yes"), stored("77", "callback:cb-1")},
 		{"button pressed in group", messageCallback(person, "chat", "/yes"), messenger.Inspection{}},
 		{"button pressed by bot", messageCallback(`{"user_id":9,"is_bot":true}`, "dialog", "/yes"), messenger.Inspection{}},
@@ -74,6 +77,7 @@ func TestInspectInvalid(t *testing.T) {
 		`{"timestamp":1}`,
 		`{"update_type":"message_created","timestamp":1}`,
 		`{"update_type":"bot_started","timestamp":1,"chat_id":77}`,
+		`{"update_type":"bot_stopped","timestamp":1,"chat_id":77}`,
 		`{"update_type":"message_callback","timestamp":1,"message":{}}`,
 	} {
 		_, err := a.Inspect([]byte(body))
@@ -91,34 +95,40 @@ func TestParseMessage(t *testing.T) {
 		{"type":"audio","payload":{"url":"https://cdn/a","token":"t"}}
 	]}`)
 
-	msg, err := a.Parse([]byte(body))
+	got, err := a.Parse([]byte(body))
 
 	require.NoError(t, err)
-	require.Equal(t, messenger.Message{
-		ExternalChatID:    "77",
-		ExternalUserID:    "5",
-		DisplayName:       "Анна Петрова",
-		Language:          "ru",
-		ExternalMessageID: "mid.1",
-		SentAt:            time.UnixMilli(1737500130100).UTC(),
-		Text:              "смотрите",
-		Files: []messenger.File{
-			{Kind: messenger.KindPhoto, Ref: "mid.1:0"},
-			{Kind: messenger.KindDocument, Ref: "mid.1:2", Name: "a.pdf"},
-			{Kind: messenger.KindVideo, Ref: "mid.1:3"},
-			{Kind: messenger.KindAudio, Ref: "mid.1:4"},
+	require.Equal(t, messenger.Event{
+		Kind:           messenger.EventMessage,
+		ExternalChatID: "77",
+		ExternalUserID: "5",
+		Message: messenger.Message{
+			DisplayName:       "Анна Петрова",
+			Language:          "ru",
+			ExternalMessageID: "mid.1",
+			SentAt:            time.UnixMilli(1737500130100).UTC(),
+			Text:              "смотрите",
+			Files: []messenger.File{
+				{Kind: messenger.KindPhoto, Ref: "mid.1:0"},
+				{Kind: messenger.KindDocument, Ref: "mid.1:2", Name: "a.pdf"},
+				{Kind: messenger.KindVideo, Ref: "mid.1:3"},
+				{Kind: messenger.KindAudio, Ref: "mid.1:4"},
+			},
 		},
-	}, msg)
+	}, got)
 }
 
 func TestParseBotStarted(t *testing.T) {
 	a := New(APIURL, testutil.DiscardLog())
-	base := messenger.Message{
+	base := messenger.Event{
+		Kind:           messenger.EventMessage,
 		ExternalChatID: "77",
 		ExternalUserID: "5",
-		DisplayName:    "Анна Петрова",
-		Language:       "ru-RU",
-		SentAt:         time.UnixMilli(1737500130100).UTC(),
+		Message: messenger.Message{
+			DisplayName: "Анна Петрова",
+			Language:    "ru-RU",
+			SentAt:      time.UnixMilli(1737500130100).UTC(),
+		},
 	}
 
 	tests := []struct {
@@ -133,32 +143,44 @@ func TestParseBotStarted(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			body := `{"update_type":"bot_started","timestamp":1737500130100,"chat_id":77,"user_locale":"ru-RU","user":` + person + tt.payload + `}`
 
-			msg, err := a.Parse([]byte(body))
+			got, err := a.Parse([]byte(body))
 
 			want := base
-			want.Text = tt.text
+			want.Message.Text = tt.text
 			require.NoError(t, err)
-			require.Equal(t, want, msg)
+			require.Equal(t, want, got)
 		})
 	}
+}
+
+func TestParseBotStopped(t *testing.T) {
+	a := New(APIURL, testutil.DiscardLog())
+
+	got, err := a.Parse([]byte(botStopped))
+
+	require.NoError(t, err)
+	require.Equal(t, messenger.Event{Kind: messenger.EventClientBlocked, ExternalChatID: "77", ExternalUserID: "5"}, got)
 }
 
 func TestParseCallback(t *testing.T) {
 	a := New(APIURL, testutil.DiscardLog())
 
-	msg, err := a.Parse([]byte(messageCallback(person, "dialog", "/yes")))
+	got, err := a.Parse([]byte(messageCallback(person, "dialog", "/yes")))
 
 	require.NoError(t, err)
-	require.Equal(t, messenger.Message{
-		ExternalChatID:    "77",
-		ExternalUserID:    "5",
-		DisplayName:       "Анна Петрова",
-		Language:          "ru",
-		ExternalMessageID: "cb-1",
-		SentAt:            time.UnixMilli(1737500130200).UTC(),
-		Text:              "/yes",
-		CallbackID:        "cb-1",
-	}, msg)
+	require.Equal(t, messenger.Event{
+		Kind:           messenger.EventMessage,
+		ExternalChatID: "77",
+		ExternalUserID: "5",
+		Message: messenger.Message{
+			DisplayName:       "Анна Петрова",
+			Language:          "ru",
+			ExternalMessageID: "cb-1",
+			SentAt:            time.UnixMilli(1737500130200).UTC(),
+			Text:              "/yes",
+			CallbackID:        "cb-1",
+		},
+	}, got)
 }
 
 func TestParseNotFromPerson(t *testing.T) {

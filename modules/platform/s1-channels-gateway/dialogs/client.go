@@ -73,6 +73,11 @@ func (c *Client) ReportMessageDelivery(ctx context.Context, req dialogsapi.Messa
 	return c.postExpecting(ctx, "report message delivery", "/internal/dialogs/message/delivery", req, http.StatusOK, nil)
 }
 
+func (c *Client) MarkDialogClientBlocked(ctx context.Context, dialogID uuid.UUID) error {
+	req := dialogsapi.DialogRequest{DialogId: dialogID.String()}
+	return c.postExpecting(ctx, "mark dialog client blocked", "/internal/dialogs/dialog/client-blocked", req, http.StatusOK, nil)
+}
+
 func (c *Client) MarkDialogClientUnblocked(ctx context.Context, dialogID uuid.UUID) error {
 	req := dialogsapi.DialogRequest{DialogId: dialogID.String()}
 	return c.postExpecting(ctx, "mark dialog client unblocked", "/internal/dialogs/dialog/client-unblocked", req, http.StatusOK, nil)
