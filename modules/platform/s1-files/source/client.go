@@ -32,6 +32,8 @@ type markerTransport struct {
 
 func (t markerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
+	// Прокси удаляет заголовки, перечисленные в Connection, и так можно было бы снять метку.
+	r.Header.Del("Connection")
 	r.Header.Set(ExternalFetchHeader, ExternalFetchValue)
 	return t.base.RoundTrip(r)
 }
