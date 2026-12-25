@@ -157,7 +157,7 @@ func (s *Outbox) reply(ctx context.Context, serviceID uuid.UUID, msg mq.Outbound
 		if err != nil {
 			return messenger.Reply{}, apperr.Invalid("invalid file id")
 		}
-		f, err := s.fileInfo(ctx, id, serviceID)
+		f, err := s.findFile(ctx, id, serviceID)
 		if err != nil {
 			return messenger.Reply{}, err
 		}
@@ -177,7 +177,7 @@ func (s *Outbox) reply(ctx context.Context, serviceID uuid.UUID, msg mq.Outbound
 	return reply, nil
 }
 
-func (s *Outbox) fileInfo(ctx context.Context, id, serviceID uuid.UUID) (sqlc.GetFileRow, error) {
+func (s *Outbox) findFile(ctx context.Context, id, serviceID uuid.UUID) (sqlc.GetFileRow, error) {
 	f, err := s.q.GetFile(ctx, sqlc.GetFileParams{ID: id, ServiceID: serviceID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return sqlc.GetFileRow{}, apperr.NotFound("file not found")

@@ -15,7 +15,6 @@ import (
 
 const ServiceName = "s1-files"
 
-// Run собирает зависимости, запускает сервис и останавливает его по сигналу
 func Run(ctx context.Context) error {
 	cfg, err := env.ParseAs[Config]()
 	if err != nil {
