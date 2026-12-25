@@ -58,6 +58,21 @@ func TestCreateClient(t *testing.T) {
 	require.Equal(t, id.String(), dto.Id)
 }
 
+func TestUpdateClient(t *testing.T) {
+	want := dialogsapi.UpdateClientRequest{ClientId: uuid.NewString(), DisplayName: "Маша", Language: "ru", Phone: "79161234567"}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, http.MethodPut, r.Method)
+		require.Equal(t, "/internal/dialogs/client", r.URL.Path)
+		var req dialogsapi.UpdateClientRequest
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+		require.Equal(t, want, req)
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	require.NoError(t, New(srv.URL, testutil.DiscardLog()).UpdateClient(t.Context(), want))
+}
+
 func TestCreateDialog(t *testing.T) {
 	clientID, serviceID, dialogID := uuid.New(), uuid.New(), uuid.New()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

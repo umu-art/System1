@@ -101,6 +101,9 @@ func (s *Inbox) receive(ctx context.Context, bot channels.Bot, event messenger.E
 		return err
 	}
 	ctx = logx.With(ctx, slog.String("client.id", clientID.String()))
+	if b.ClientID != nil {
+		s.updateClientProfileIfChanged(ctx, clientID, msg)
+	}
 	dialogID, err := s.dialog(ctx, b, clientID, bot.ServiceID)
 	if err != nil {
 		return err
