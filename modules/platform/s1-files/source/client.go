@@ -32,8 +32,6 @@ type markerTransport struct {
 
 func (t markerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
-	// Прокси удаляет заголовки, перечисленные в Connection, и так можно было бы снять метку.
-	r.Header.Del("Connection")
 	r.Header.Set(ExternalFetchHeader, ExternalFetchValue)
 	return t.base.RoundTrip(r)
 }
@@ -44,8 +42,11 @@ func (c *Client) Open(ctx context.Context, url string, headers map[string]string
 	if err != nil {
 		return nil, "", fmt.Errorf("open source: %w", err)
 	}
-	for k, v := range headers {
-		req.Header.Set(k, v)
+	for name, value := range headers {
+		if isTransportHeader(name) {
+			return nil, "", apperr.Invalid(fmt.Sprintf("source header %q is not allowed", name))
+		}
+		req.Header.Set(name, value)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -60,4 +61,12 @@ func (c *Client) Open(ctx context.Context, url string, headers map[string]string
 		return nil, "", apperr.Unprocessable(msg)
 	}
 	return nil, "", apperr.BadGateway(msg, nil)
+}
+
+func isTransportHeader(name string) bool {
+	switch http.CanonicalHeaderKey(name) {
+	case "Host", "Content-Length", "Transfer-Encoding", "Connection", "Upgrade", "Trailer", "Proxy-Authorization", ExternalFetchHeader:
+		return true
+	}
+	return false
 }

@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"system1/platform/internal/apperr"
 )
 
 func TestClientExternalFetchHeader(t *testing.T) {
@@ -26,9 +28,7 @@ func TestClientExternalFetchHeader(t *testing.T) {
 	c := New(slog.New(slog.DiscardHandler))
 
 	body, ct, err := c.Open(t.Context(), srv.URL+"/redirect", map[string]string{
-		ExternalFetchHeader: "spoofed",
-		"Authorization":     "Bearer secret",
-		"connection":        ExternalFetchHeader,
+		"Authorization": "Bearer secret",
 	})
 	require.NoError(t, err)
 	defer func() { _ = body.Close() }()
@@ -40,7 +40,27 @@ func TestClientExternalFetchHeader(t *testing.T) {
 	require.Len(t, seenHeaders, 2)
 	for _, h := range seenHeaders {
 		require.Equal(t, ExternalFetchValue, h.Get(ExternalFetchHeader))
-		require.Empty(t, h.Get("Connection"))
 	}
 	require.Equal(t, "Bearer secret", seenHeaders[0].Get("Authorization"))
+}
+
+func TestClientRejectsTransportHeaders(t *testing.T) {
+	requested := false
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { requested = true }))
+	t.Cleanup(srv.Close)
+	c := New(slog.New(slog.DiscardHandler))
+
+	for _, name := range []string{
+		"Host", "Content-Length", "Transfer-Encoding", "Connection", "connection", "Upgrade", "Trailer",
+		"Proxy-Authorization", ExternalFetchHeader, "x-s1-external-fetch",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _, err := c.Open(t.Context(), srv.URL, map[string]string{name: "x"})
+			appErr, ok := apperr.As(err)
+			require.True(t, ok)
+			require.Equal(t, apperr.KindInvalid, appErr.Kind)
+			require.Contains(t, appErr.Message, name)
+		})
+	}
+	require.False(t, requested)
 }
