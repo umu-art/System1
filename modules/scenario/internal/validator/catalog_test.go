@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/labstack/echo/v4"
 	"s1_workflow_validator_api/models"
 )
 
@@ -157,7 +158,8 @@ func TestRejectsInvalidMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := NewServer(nil, catalog)
+	e := echo.New()
+	e.PUT("/api/workflow-validator/workflow/:workflowId/graph", (&handler{catalog: catalog}).PublishWorkflowGraph)
 	for _, test := range []struct {
 		metadata string
 		status   int

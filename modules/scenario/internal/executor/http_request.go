@@ -62,7 +62,7 @@ var workflowHTTPClient = &http.Client{
 	},
 }
 
-func (r *run) executeHTTP(ctx context.Context, id, eventText string, alreadyStarted bool) (string, string, error) {
+func (r *run) executeHTTP(ctx context.Context, id, eventText string, alreadyStarted bool, reserve reserveHTTPAttempt) (string, string, error) {
 	var params httpParameters
 	if err := json.Unmarshal(r.Graph[id].Metadata, &params); err != nil {
 		err := errors.New("Invalid HTTP block metadata")
@@ -83,7 +83,7 @@ func (r *run) executeHTTP(ctx context.Context, id, eventText string, alreadyStar
 		if ctx.Err() != nil {
 			outcome = httpIOError(ctx, ctx.Err(), "HTTP request interrupted")
 		} else {
-			result, outcome = r.requestHTTP(ctx, params, eventText)
+			result, outcome = r.requestHTTP(ctx, params, eventText, reserve)
 		}
 	}
 	if outcome.port == "success" && len(params.Response.Files) > 0 {
@@ -142,7 +142,7 @@ var (
 	errHTTPConnection      = errors.New("Could not connect to a public HTTP address")
 )
 
-func (r *run) requestHTTP(ctx context.Context, params httpParameters, eventText string) (map[string]any, httpOutcome) {
+func (r *run) requestHTTP(ctx context.Context, params httpParameters, eventText string, reserve reserveHTTPAttempt) (map[string]any, httpOutcome) {
 	var err error
 	if params.Response.Type == "file" {
 		params.uploadURL, err = r.fileUploadURL(params.Response.Kind, params.Response.Name)
@@ -157,7 +157,7 @@ func (r *run) requestHTTP(ctx context.Context, params httpParameters, eventText 
 	if err != nil {
 		return emptyHTTPResult(), httpOutcome{port: "error", err: err}
 	}
-	return performHTTP(ctx, workflowHTTPClient, req, params)
+	return performHTTP(ctx, workflowHTTPClient, req, params, reserve)
 }
 
 func emptyHTTPResult() map[string]any {

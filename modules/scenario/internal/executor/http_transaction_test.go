@@ -51,6 +51,7 @@ func TestHTTPCommitsProgressBeforeRequest(t *testing.T) {
 			{"DELETE FROM workflow_validator.workflows WHERE id=$1", []any{workflowID}},
 			{"DELETE FROM workflow.dialog_variables WHERE service_id=$1 AND dialog_id=$2", []any{service, dialogID}},
 			{"DELETE FROM dialogs.dialogs WHERE id=$1", []any{dialogID}},
+			{"DELETE FROM workflow.http_limits WHERE service_id=$1", []any{service}},
 			{"DELETE FROM owners.services WHERE id=$1", []any{service}},
 			{"DELETE FROM owners.owners WHERE id=$1", []any{owner}},
 		} {

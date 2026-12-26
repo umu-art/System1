@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -49,15 +50,27 @@ func TestWorkflowServices(t *testing.T) {
 		t.Helper()
 		request(t, validatorServer.URL, method, path, ownerID, body, result, status)
 	}
-	request(t, validatorServer.URL, "GET", "/api/workflow-validator/workflow/list", "", nil, nil, 200)
-	request(t, validatorServer.URL, "GET", "/api/workflow-validator/workflow/list", "not-a-uuid", nil, nil, 400)
-	request(t, validatorServer.URL, "GET", "/api/workflow-validator/workflow/list?userId="+ownerID+"&userId="+otherOwnerID,
-		"", nil, nil, 400)
-	call("GET", "/readyz", nil, nil, 200)
+	const listPath = "/api/workflow-validator/workflow/list"
+	request(t, validatorServer.URL, "GET", listPath, "", nil, nil, 401)
+	request(t, validatorServer.URL, "GET", listPath+"?userId="+ownerID, "", nil, nil, 401)
+	call("GET", listPath+"?userId="+ownerID, nil, nil, 200)
+	call("GET", listPath+"?userId="+otherOwnerID, nil, nil, 404)
+	for _, query := range []string{"userId=", "userId=bad", "userId=%zz", "userId=" + ownerID + "&userId=" + ownerID} {
+		call("GET", listPath+"?"+query, nil, nil, 400)
+	}
+	t.Run("readiness requires session verification", func(t *testing.T) {
+		t.Setenv("JWT_SECRET", "")
+		request(t, validatorServer.URL, "GET", "/healthz", "", nil, nil, 200)
+		request(t, validatorServer.URL, "GET", "/readyz", "", nil, nil, 503)
+	})
+	request(t, validatorServer.URL, "GET", "/readyz", "", nil, nil, 200)
 
 	var manifest validatorapi.WorkflowManifestDto
 	call("GET", "/api/workflow-validator/workflow/block/metadata", nil, nil, 404)
-	call("GET", "/api/workflow-validator/workflow/block/manifest", nil, &manifest, 200)
+	const manifestPath = "/api/workflow-validator/workflow/block/manifest"
+	request(t, validatorServer.URL, "GET", manifestPath, "", nil, &manifest, 200)
+	request(t, validatorServer.URL, "GET", manifestPath+"?serviceId="+serviceID, "", nil, nil, 401)
+	call("GET", manifestPath+"?serviceId="+serviceID, nil, nil, 200)
 	for _, kind := range []string{"http", "poll_http"} {
 		found := false
 		for _, entry := range manifest.BlockTypes {
@@ -91,7 +104,7 @@ func TestWorkflowServices(t *testing.T) {
 		t.Fatalf("another user can see the workflows: %+v", otherList)
 	}
 	voicePath := "/api/workflow-validator/workflow/" + voice.WorkflowId
-	request(t, validatorServer.URL, "GET", voicePath, "", nil, nil, 404)
+	request(t, validatorServer.URL, "GET", voicePath, "", nil, nil, 401)
 	request(t, validatorServer.URL, "GET", voicePath, otherOwnerID, nil, nil, 404)
 	call("GET", voicePath, nil, &voice, 200)
 	call("PUT", voicePath, map[string]string{"serviceId": serviceID}, &voice, 200)
@@ -152,7 +165,7 @@ func TestWorkflowServices(t *testing.T) {
 		return saved
 	}
 	var state runapi.WorkflowRunDto
-	request(t, engine.URL, "POST", "/api/workflow-engine/run", "", startBody, nil, 404)
+	request(t, engine.URL, "POST", "/api/workflow-engine/run", "", startBody, nil, 401)
 	request(t, engine.URL, "POST", "/api/workflow-engine/run", otherOwnerID, startBody, nil, 404)
 	request(t, engine.URL, "POST", "/api/workflow-engine/run", ownerID, startBody, &state, 200)
 	saved := savedRun(runID)
@@ -179,7 +192,7 @@ func TestWorkflowServices(t *testing.T) {
 	engine.Close()
 	engine = startExecutor(t, dsn)
 	runPath := "/api/workflow-engine/run/" + runID
-	request(t, engine.URL, "GET", runPath, "", nil, nil, 404)
+	request(t, engine.URL, "GET", runPath, "", nil, nil, 401)
 	request(t, engine.URL, "GET", runPath, otherOwnerID, nil, nil, 404)
 	request(t, engine.URL, "POST", runPath+"/events", otherOwnerID,
 		runapi.WorkflowTextEvent{EventId: uuid.NewString(), Text: "Чужой ответ"}, nil, 404)
@@ -266,6 +279,13 @@ func TestWorkflowServices(t *testing.T) {
 	request(t, engine.URL, "POST", "/api/workflow-engine/run", ownerID, transferStart, nil, 200)
 	call("DELETE", "/api/workflow-validator/workflow?workflowId="+voice.WorkflowId, nil, nil, 200)
 	call("GET", voicePath, nil, nil, 404)
+	if _, err := db.Exec(ctx, "UPDATE owners.owners SET removed=true WHERE id=$1", otherOwnerID); err != nil {
+		t.Fatal(err)
+	}
+	request(t, validatorServer.URL, "GET", listPath, otherOwnerID, nil, nil, 401)
+	if _, err := db.Exec(ctx, "UPDATE owners.owners SET removed=false WHERE id=$1", otherOwnerID); err != nil {
+		t.Fatal(err)
+	}
 	validatorServer.Close()
 	request(t, engine.URL, "POST", "/api/workflow-engine/run", ownerID, runapi.StartWorkflowRunRequest{
 		RunId: uuid.NewString(), WorkflowId: voice.WorkflowId, EntryBlockId: "voice.start",
@@ -308,6 +328,10 @@ func TestWorkflowServices(t *testing.T) {
 		t.Fatal(err)
 	}
 	request(t, engine.URL, "GET", transferPath, otherOwnerID, nil, nil, 404)
+	if _, err := db.Exec(ctx, "UPDATE owners.owners SET removed=true WHERE id=$1", ownerID); err != nil {
+		t.Fatal(err)
+	}
+	request(t, engine.URL, "GET", transferPath, ownerID, nil, nil, 401)
 }
 
 func repoPath(parts ...string) string {
@@ -329,6 +353,8 @@ func startExecutor(t *testing.T, dsn string) *httptest.Server {
 }
 
 func seedOwner(t *testing.T, ctx context.Context, db *pgxpool.Pool) (string, string, string, string) {
+	t.Setenv("JWT_SECRET", uuid.NewString())
+	t.Setenv("AUTH_COOKIE_NAME", "s1_token")
 	t.Helper()
 	create := func() (string, string) {
 		owner, service := uuid.NewString(), uuid.NewString()
@@ -399,9 +425,13 @@ func request(t *testing.T, base, method, path, userID string, body, result any, 
 		req.Header.Set("Authorization", "Bearer "+os.Getenv("ENGINE_PAYMENT_EVENT_TOKEN"))
 	}
 	if userID != "" {
-		query := req.URL.Query()
-		query.Set("userId", userID)
-		req.URL.RawQuery = query.Encode()
+		claims := jwt.MapClaims{"sub": userID, "exp": time.Now().Add(time.Hour).Unix()}
+		value, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(os.Getenv("JWT_SECRET")))
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		req.AddCookie(&http.Cookie{Name: "s1_token", Value: value})
 	}
 	client := &http.Client{Timeout: 10 * time.Second}
 	resp, err := client.Do(req)

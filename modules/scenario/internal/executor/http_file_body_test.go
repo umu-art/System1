@@ -38,6 +38,7 @@ func TestHTTPRequestFiles(t *testing.T) {
 	dialog, otherDialog := uuid.NewString(), uuid.NewString()
 	defer exec("DELETE FROM owners.owners WHERE id=$1", owner)
 	defer exec("DELETE FROM owners.services WHERE owner_id=$1", owner)
+	defer exec("DELETE FROM workflow.http_limits WHERE service_id=$1", service)
 	defer exec("DELETE FROM dialogs.dialogs WHERE service_id=$1", service)
 	defer exec("DELETE FROM files.files WHERE service_id IN ($1,$2)", service, otherService)
 	exec("INSERT INTO owners.owners(id,first_name,last_name,email) VALUES ($1,'File','Test',$2)", owner, owner+"@example.invalid")
@@ -133,7 +134,7 @@ func TestHTTPRequestFiles(t *testing.T) {
    "headers":{"Authorization":"Bearer test"},"retry":{"max_attempts":2,"delay_ms":0,"allow_non_idempotent":true},
    "on":{"success":"done","error":"failed"}}`, provider.URL+path, body)
 		r.Graph["job"] = block{Type: "http", Metadata: json.RawMessage(meta)}
-		next, _, err := r.executeHTTP(ctx, "job", "", false)
+		next, _, err := r.executeHTTP(ctx, "job", "", false, serviceHTTPBudget(db, service))
 		if err != nil || next != want {
 			t.Fatalf("body=%s next=%s result=%v err=%v", body, next, r.Data.Results["job"], err)
 		}

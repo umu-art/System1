@@ -24,6 +24,9 @@ func start() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	if _, err := executor.HTTPRequestsPerMinute(); err != nil {
+		return err
+	}
 	policy, err := paymentconfig.Invoice()
 	if err != nil {
 		return err

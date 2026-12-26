@@ -2,7 +2,10 @@ openapi: 3.1.0
 
 info:
   title: Workflow Engine API
-  description: Контракт сервиса s1-workflow-engine.
+  description: >-
+    Работа с запусками и настройками HTTP требует сессии владельца в cookie s1_token.
+    Значение userId, если передано, должно совпадать с владельцем сессии.
+    Платёжные события принимаются отдельно по служебному токену.
   version: 1.0.0
 
 paths:
@@ -25,6 +28,8 @@ paths:
             schema:
               $ref: '#/components/schemas/StartWorkflowRunRequest'
       responses:
+        '401':
+          description: Требуется действующая сессия владельца.
         '200':
           $ref: '#/components/responses/WorkflowRun'
         '400':
@@ -84,6 +89,8 @@ paths:
       operationId: getMessageWorkflowRun
       summary: Получить запуск, который обработал сообщение диалога
       responses:
+        '401':
+          description: Требуется действующая сессия владельца.
         '200':
           $ref: '#/components/responses/WorkflowRun'
         '400':
@@ -101,6 +108,8 @@ paths:
       operationId: getWorkflowRun
       summary: Получить состояние запуска
       responses:
+        '401':
+          description: Требуется действующая сессия владельца.
         '200':
           $ref: '#/components/responses/WorkflowRun'
         '400':
@@ -128,6 +137,8 @@ paths:
             schema:
               $ref: '#/components/schemas/WorkflowTextEvent'
       responses:
+        '401':
+          description: Требуется действующая сессия владельца.
         '200':
           $ref: '#/components/responses/WorkflowRun'
         '400':
@@ -153,6 +164,8 @@ paths:
             schema:
               $ref: '#/components/schemas/SalesWorkflowEvent'
       responses:
+        '401':
+          description: Требуется служебный токен платежей.
         '200':
           $ref: '#/components/responses/WorkflowRun'
 

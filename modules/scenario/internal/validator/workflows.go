@@ -2,7 +2,6 @@ package validator
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -27,8 +26,11 @@ func NewServer(db *pgxpool.Pool, catalog *Catalog) *echo.Echo {
 		FROM workflow_validator.workflows w
 		CROSS JOIN workflow_validator.blocks b
 		CROSS JOIN owners.services s WHERE false`)
-	workflowhttp.SetTemporaryUserID(e, func(path string) bool {
-		return path == "/api/workflow-validator/workflow" || strings.HasPrefix(path, "/api/workflow-validator/workflow/")
+	workflowhttp.RequireOwner(e, db, func(c echo.Context) bool {
+		if c.Path() == "/api/workflow-validator/workflow/block/manifest" && c.QueryParam("serviceId") == "" {
+			return false
+		}
+		return strings.HasPrefix(c.Path(), "/api/workflow-validator/")
 	})
 	h := &handler{db: db, catalog: catalog}
 	handlers.RouteWorkflowAPI(e, h)
@@ -49,7 +51,7 @@ func (h *handler) CreateWorkflow(c echo.Context) error {
 	workflow, err := scanWorkflow(h.db.QueryRow(c.Request().Context(), `
 		INSERT INTO workflow_validator.workflows (service_id)
 		SELECT id FROM owners.services WHERE id = $1 AND owner_id = $2 AND NOT removed
-		RETURNING id::text, service_id::text`, serviceID, workflowhttp.TemporaryUserID(c.Request().Context())))
+		RETURNING id::text, service_id::text`, serviceID, workflowhttp.OwnerID(c.Request().Context())))
 	if err != nil {
 		return err
 	}
@@ -72,8 +74,8 @@ func (h *handler) PublishWorkflowGraph(c echo.Context) error {
 	if err := h.validateBatch(body.Blocks); err != nil {
 		return blockResponse(c, err, http.StatusOK)
 	}
-	ctx := workflowhttp.WithOwnerRequest(c.Request())
-	userID := workflowhttp.TemporaryUserID(ctx)
+	ctx := c.Request().Context()
+	userID := workflowhttp.OwnerID(ctx)
 	err = pgx.BeginFunc(ctx, h.db, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
 			INSERT INTO workflow_validator.workflows AS w (id, service_id)
@@ -115,7 +117,7 @@ func (h *handler) ListWorkflows(c echo.Context) error {
 	rows, err := h.db.Query(c.Request().Context(), `
 		SELECT w.id::text, w.service_id::text FROM workflow_validator.workflows w
 		JOIN owners.services s ON s.id = w.service_id
-		WHERE s.owner_id = $1 AND NOT s.removed ORDER BY w.created, w.id`, workflowhttp.TemporaryUserID(c.Request().Context()))
+		WHERE s.owner_id = $1 AND NOT s.removed ORDER BY w.created, w.id`, workflowhttp.OwnerID(c.Request().Context()))
 	if err != nil {
 		return err
 	}
@@ -134,7 +136,7 @@ func (h *handler) GetWorkflow(c echo.Context) error {
 	workflow, err := scanWorkflow(h.db.QueryRow(c.Request().Context(), `
 		SELECT w.id::text, w.service_id::text FROM workflow_validator.workflows w
 		JOIN owners.services s ON s.id = w.service_id
-		WHERE w.id = $1 AND s.owner_id = $2 AND NOT s.removed`, workflowID, workflowhttp.TemporaryUserID(c.Request().Context())))
+		WHERE w.id = $1 AND s.owner_id = $2 AND NOT s.removed`, workflowID, workflowhttp.OwnerID(c.Request().Context())))
 	if err != nil {
 		return err
 	}
@@ -154,7 +156,7 @@ func (h *handler) UpdateWorkflow(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	ctx := workflowhttp.WithOwnerRequest(c.Request())
+	ctx := c.Request().Context()
 	var workflow models.WorkflowDto
 	err = pgx.BeginFunc(ctx, h.db, func(tx pgx.Tx) error {
 		var err error
@@ -163,18 +165,9 @@ func (h *handler) UpdateWorkflow(c echo.Context) error {
 			WHERE w.id = $1
 			  AND EXISTS (SELECT 1 FROM owners.services WHERE id = w.service_id AND owner_id = $2 AND NOT removed)
 			  AND EXISTS (SELECT 1 FROM owners.services WHERE id = $3 AND owner_id = $2 AND NOT removed)
-			RETURNING w.id::text, w.service_id::text`, workflowID, workflowhttp.TemporaryUserID(ctx), serviceID))
+			RETURNING w.id::text, w.service_id::text`, workflowID, workflowhttp.OwnerID(ctx), serviceID))
 		if err != nil {
 			return err
-		}
-		var plan json.RawMessage
-		if err := tx.QueryRow(ctx, "SELECT compiled_graph FROM workflow_validator.workflows WHERE id=$1", workflowID).Scan(&plan); err != nil {
-			return err
-		}
-		if workflowhttp.HasHTTPSecret(plan) {
-			if err := workflowhttp.RequireGraphOwner(ctx); err != nil {
-				return err
-			}
 		}
 		return checkEntryTriggers(ctx, tx, workflowID, serviceID)
 	})
@@ -191,7 +184,7 @@ func (h *handler) DeleteWorkflow(c echo.Context) error {
 	}
 	result, err := h.db.Exec(c.Request().Context(), `
 		DELETE FROM workflow_validator.workflows w USING owners.services s
-		WHERE w.id = $1 AND s.id = w.service_id AND s.owner_id = $2 AND NOT s.removed`, workflowID, workflowhttp.TemporaryUserID(c.Request().Context()))
+		WHERE w.id = $1 AND s.id = w.service_id AND s.owner_id = $2 AND NOT s.removed`, workflowID, workflowhttp.OwnerID(c.Request().Context()))
 	if err != nil {
 		return err
 	}
@@ -216,7 +209,7 @@ func (h *handler) withWorkflow(ctx context.Context, workflowID string, operation
 		row := tx.QueryRow(ctx, `
 			SELECT w.id::text, w.service_id::text FROM workflow_validator.workflows w
 			JOIN owners.services s ON s.id = w.service_id
-			WHERE w.id = $1 AND s.owner_id = $2 AND NOT s.removed FOR UPDATE OF w`, workflowID, workflowhttp.TemporaryUserID(ctx))
+			WHERE w.id = $1 AND s.owner_id = $2 AND NOT s.removed FOR UPDATE OF w`, workflowID, workflowhttp.OwnerID(ctx))
 		workflow, err := scanWorkflow(row)
 		if err != nil {
 			return err

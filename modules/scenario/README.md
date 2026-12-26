@@ -1,8 +1,8 @@
 # Сервисы сценариев
 
-Клиент, в том числе копилот, может получить каталог типов через `GET /api/workflow-validator/workflow/block/manifest` и опубликовать готовый граф через `PUT /api/workflow-validator/workflow/{workflowId}/graph?userId=…`. Тело запроса содержит `serviceId` и массив `blocks`. Поля `blocks[].metadata` в запросе и `blockTypes[].schema` в манифесте содержат JSON в строке. Валидатор разбирает строку параметров, проверяет объект по схеме выбранного типа и одной транзакцией создаёт или заменяет граф в `workflow_validator.workflows` и `workflow_validator.blocks`. Контракты и схемы полей лежат в [api/src](../../api/src).
+Клиент, в том числе копилот, может получить каталог типов через `GET /api/workflow-validator/workflow/block/manifest` и опубликовать готовый граф через `PUT /api/workflow-validator/workflow/{workflowId}/graph`. Тело запроса содержит `serviceId` и массив `blocks`. Поля `blocks[].metadata` в запросе и `blockTypes[].schema` в манифесте содержат JSON в строке. Валидатор разбирает строку параметров, проверяет объект по схеме выбранного типа и одной транзакцией создаёт или заменяет граф в `workflow_validator.workflows` и `workflow_validator.blocks`. Контракты и схемы полей лежат в [api/src](../../api/src).
 
-`s1-workflow-engine` читает определение непосредственно из PostgreSQL. При старте он сохраняет снимок графа и `service_id` в `workflow.runs`. Уже открытый запуск продолжает работать по снимку после редактирования или удаления определения. Чтение запуска и обработка события через API проверяют текущего владельца сервиса в `owners.services`. Временный параметр `userId` нужен до появления аутентификации. Управление графами и запусками доступно внутри кластера.
+`s1-workflow-engine` читает определение непосредственно из PostgreSQL. При старте он сохраняет снимок графа и `service_id` в `workflow.runs`. Уже открытый запуск продолжает работать по снимку после редактирования или удаления определения. Чтение запуска и обработка события через API проверяют текущего владельца сервиса в `owners.services`. Для операций владельца все три сервиса проверяют сессию System1 и актуальность учётной записи в `owners.owners`. Для совместимости с UI и Copilot можно передать `userId` вместе с сессией того же владельца.
 
 ## Исполнение в диалоге
 
@@ -11,7 +11,7 @@
 3. Исполнитель записывает новое состояние, связь `workflow.inbound_messages.run_id` и очередь ответов `workflow.outbound_messages` одной транзакцией. Затем подтверждает вход через `POST /api/dialogs/message/processed`. При повторной доставке уже обработанного ID исполнитель может повторить подтверждение. Если процесс остановился или потерял ответ `take` до сохранения состояния, повторный `take` возвращает 409. Для такого зависшего входа потребуется разбор на стороне диалогов.
 4. Исполнитель отправляет текст и/или идентификаторы файлов через `POST /api/dialogs/message` с `direction=outbound`. `s1-dialogs` публикует ответ для `s1-channels-gateway` в `s1.dialogs.outbound`. После временного сбоя исполнитель повторяет отправку. Если ответ HTTP потерян после сохранения сообщения, повтор может создать дубликат. В БД запуска `messages[].dialogsStatus` принимает значения `pending`, `accepted` или `rejected`. `accepted` означает, что `s1-dialogs` вернул HTTP 201 при сохранении сообщения. Публикация в RabbitMQ проверяется отдельно. Фактическое получение проверяется в канале клиента.
 
-В личном диалоге доступны [файлы и текст](#файлы-в-диалоге). Кнопки сохраняются во внутреннем состоянии запуска. Для запуска через API используйте `POST /api/workflow-engine/run` с `runId`, `workflowId` и `entryBlockId`, затем `POST /api/workflow-engine/run/{runId}/events` с новым `eventId`. При заданном `onError` исполнитель переходит к указанному блоку, иначе завершает запуск со статусом `failed`. Входные данные, переменные, результаты блоков и исходящие реплики хранятся в БД исполнителя для каждого запуска. API возвращает `runId`, `workflowId`, `status` и, когда применимо, `blockId` и `error`. Проверить статус можно через `GET /api/workflow-engine/run/{runId}?userId=…`. Пример графа находится в [workflow.example.json](../../docs/workflow/workflow.example.json).
+В личном диалоге доступны [файлы и текст](#файлы-в-диалоге). Кнопки сохраняются во внутреннем состоянии запуска. Для запуска через API используйте `POST /api/workflow-engine/run` с `runId`, `workflowId` и `entryBlockId`, затем `POST /api/workflow-engine/run/{runId}/events` с новым `eventId`. При заданном `onError` исполнитель переходит к указанному блоку, иначе завершает запуск со статусом `failed`. Входные данные, переменные, результаты блоков и исходящие реплики хранятся в БД исполнителя для каждого запуска. API возвращает `runId`, `workflowId`, `status` и, когда применимо, `blockId` и `error`. Проверить статус можно через `GET /api/workflow-engine/run/{runId}`. Пример графа находится в [workflow.example.json](../../docs/workflow/workflow.example.json).
 
 ## Выкладка на стенд и в production
 
@@ -19,9 +19,10 @@ ApplicationSet берёт окружения из [iac/envs](../../iac/envs), б
 
 До синхронизации подготовьте в источнике External Secrets ключ `<namespace>/s1-workflow-engine` с непустыми `DATABASE_URL` и `RABBITMQ_URL`. Имя Kubernetes Secret совпадает с именем сервиса. В обеих средах исполнитель обращается к `DIALOGS_URL=http://s1-dialogs`. Валидатор берёт `DATABASE_URL` из своего секрета, каталог включён в образ.
 
-- Примените [миграции PostgreSQL](../../db/postgres/migrations) как минимум до `V0_0_14__workflow_http_request.sql` включительно. Убедитесь в успешном завершении Flyway Job. DSN исполнителя и валидатора должны указывать на одну базу.
+- Примените [миграции PostgreSQL](../../db/postgres/migrations) как минимум до `V0_0_20__workflow_http_limits.sql` включительно. Убедитесь в успешном завершении Flyway Job. DSN исполнителя и валидатора должны указывать на одну базу.
+- До обновления задайте в секретах `s1-workflow-validator`, `s1-workflow-engine` и `s1-sales` тот же `JWT_SECRET`, что у `s1-owners`. Имя cookie задаётся через `AUTH_COOKIE_NAME`, по умолчанию `s1_token`. Всем трём ролям нужны `USAGE` на `owners` и `SELECT (id, removed)` на `owners.owners`. Без ключа или с недоступными полями `/readyz` вернёт 503. Проверяйте совпадение ключей запросом с действующей сессией.
 - Валидатору нужны `USAGE` на схемы `owners` и `workflow_validator`, `SELECT` на `owners.services`, `SELECT, INSERT, UPDATE, DELETE` на `workflow_validator.workflows` и `workflow_validator.blocks`.
-- Исполнителю нужны `USAGE` на `owners`, `workflow_validator` и `workflow`, `SELECT` на `owners.services` и обе таблицы определений. В `workflow.runs` и `workflow.inbound_messages` нужны `SELECT, INSERT, UPDATE`, в `workflow.outbound_messages` — также `DELETE`.
+- Исполнителю нужны `USAGE` на `owners`, `workflow_validator` и `workflow`, `SELECT` на `owners.services` и обе таблицы определений. В `workflow.runs`, `workflow.inbound_messages` и `workflow.http_limits` нужны `SELECT, INSERT, UPDATE`, в `workflow.outbound_messages` — также `DELETE`.
 - При переходе на маршрутизацию по сервисам сначала обновите `s1-dialogs`: движку нужен `serviceId` в ответе `message/take`. Сообщения в очереди по-прежнему содержат ID.
 - Для `RABBITMQ_URL` используйте тот же vhost, что у `s1-dialogs`. Исполнитель объявляет durable-очередь `s1.dialogs.inbound` (`configure`), читает её (`read`) и повторно публикует временно не обработанные ID через default exchange (`write` для `amq.default`). При переключении остановите потребителей старого `s1-workflow` до запуска потребителей `s1-workflow-engine`. Реплики разных версий на одной очереди могут разделить входящие сообщения.
 
@@ -41,7 +42,7 @@ kubectl -n system1-stage auth can-i create pods/portforward
 
 ## Проверка двух сообщений через curl на stage
 
-Понадобятся Bash под Linux или WSL, curl, jq, UUID владельца тестового сервиса (`OWNER_ID`) и данные активного личного диалога этого сервиса (`DIALOG_ID`, `CLIENT_ID`). Используйте отдельный тестовый чат без открытых сценариев. Для проверки последнего участка доставки этот чат уже должен быть связан работающим `s1-channels-gateway` с вашим тестовым Telegram-ботом. Два запроса создадут сообщения в этом диалоге. Откройте каждый из трёх туннелей в отдельном терминале.
+Понадобятся Bash под Linux или WSL, curl, jq, локальный файл cookie для `127.0.0.1` с сессией тестового владельца (`COOKIE_JAR`, права `0600`) и данные активного личного диалога этого сервиса (`DIALOG_ID`, `CLIENT_ID`). Используйте отдельный тестовый чат без открытых сценариев. Для проверки последнего участка доставки этот чат уже должен быть связан работающим `s1-channels-gateway` с вашим тестовым Telegram-ботом. Два запроса создадут сообщения в этом диалоге. Откройте каждый из трёх туннелей в отдельном терминале.
 
 ```bash
 kubectl -n system1-stage port-forward svc/s1-workflow-validator 8081:80
@@ -49,12 +50,12 @@ kubectl -n system1-stage port-forward svc/s1-workflow-engine 8080:80
 kubectl -n system1-stage port-forward svc/s1-dialogs 8082:80
 ```
 
-В четвёртом терминале задайте UUID владельца, диалога и участника. Следующие блоки выполняются в одной Bash-сессии. При публикации валидатор проверит владельца сервиса. Граф получает новый UUID и уникальную команду `/smoke_…`.
+В четвёртом терминале задайте путь к файлу cookie и UUID диалога и участника. Следующие блоки выполняются в одной Bash-сессии. При публикации валидатор проверит владельца сервиса. Граф получает новый UUID и уникальную команду `/smoke_…`.
 
 ```bash
 set -euo pipefail
 SERVICE_ID=00000000-0000-0000-0000-000000000101
-: "${OWNER_ID:?Задайте UUID владельца тестового сервиса}"
+: "${COOKIE_JAR:?Укажите путь к файлу cookie тестового владельца}"
 : "${DIALOG_ID:?Задайте UUID тестового диалога}" "${CLIENT_ID:?Задайте UUID участника}"
 V=http://127.0.0.1:8081
 E=http://127.0.0.1:8080
@@ -67,7 +68,7 @@ DONE="Smoke $TAG — готово"
 
 curl -fsS "$E/readyz" | jq -e '.status == "ok"'
 
-curl -fsS "$V/api/workflow-validator/workflow/block/manifest?userId=$OWNER_ID" |
+curl -fsS "$V/api/workflow-validator/workflow/block/manifest" |
   jq -e '.blockTypes | any(.type=="command" and (.schema | fromjson | type)=="object")'
 
 jq -n --arg s "$SERVICE_ID" --arg cmd "$COMMAND" --arg ask "$PROMPT" --arg done "$DONE" \
@@ -76,7 +77,7 @@ jq -n --arg s "$SERVICE_ID" --arg cmd "$COMMAND" --arg ask "$PROMPT" --arg done 
     {id:"ask",type:"send_message",metadata:{text:$ask,next:"name"}},
     {id:"name",type:"wait_message",metadata:{saveAs:"name",next:"done"}},
     {id:"done",type:"send_message",metadata:{text:$done}}]} | .blocks |= map(.metadata |= tojson)' |
-  curl -fsS -X PUT "$V/api/workflow-validator/workflow/$WF/graph?userId=$OWNER_ID" \
+  curl -fsS -b "$COOKIE_JAR" -X PUT "$V/api/workflow-validator/workflow/$WF/graph" \
     -H 'Content-Type: application/json' --data-binary @- |
   jq -e --arg wf "$WF" --arg s "$SERVICE_ID" '.workflowId==$wf and .serviceId==$s'
 ```
@@ -97,7 +98,7 @@ lookup() {
   local id=$1 deadline=$((SECONDS + 45)) code
   while (( SECONDS < deadline )); do
     code=$(curl -sS --max-time 5 -o "$response" -w '%{http_code}' \
-      "$E/api/workflow-engine/run/by-message/$id?userId=$OWNER_ID") || return 1
+      -b "$COOKIE_JAR" "$E/api/workflow-engine/run/by-message/$id") || return 1
     case "$code" in
       200) cat "$response"; return ;;
       404) sleep 1 ;;
@@ -127,7 +128,7 @@ jq -e --arg run "$RUN" --arg wf "$WF" \
 Ожидаемый результат — один `runId` для обоих ID и `status=completed`. Последний шаг — убедиться, что в том же тестовом Telegram появились обе фразы с текущим `TAG` в правильном порядке. Проверка использует только свой диалог, регистрацию тестовой команды можно снять после прогона. История запуска сохранится.
 
 ```bash
-curl -fsS -X DELETE "$V/api/workflow-validator/workflow?workflowId=$WF&userId=$OWNER_ID"
+curl -fsS -b "$COOKIE_JAR" -X DELETE "$V/api/workflow-validator/workflow?workflowId=$WF"
 ```
 
 ## Выражения и составные блоки
@@ -136,7 +137,7 @@ curl -fsS -X DELETE "$V/api/workflow-validator/workflow?workflowId=$WF&userId=$O
 
 `set` выполняет операции по порядку. При ошибке пакет откатывается и выбирается переход `invalid`. Ложное предусловие выбирает `conflict`. Успешный результат содержит `changed` и `before` с исходными значениями по полным путям. В операциях над списком `it` содержит текущий элемент, а `value` — значение операции.
 
-При первой публикации экземпляр компонента содержит `definition`. Имя и версия определяют неизменяемую запись в каталоге сервиса. Следующий граф может передать имя в `type` и только `version`, `settings`, `args` и `on` в метаданных. Каталог доступен через `GET /api/workflow-validator/workflow/block/manifest?serviceId=…&userId=…`. Публичная настройка указывает на внутренний блок и поле его метаданных через JSON Pointer. Внутри доступны `args`, `config`, `local` и результаты соседних шагов в `steps`. Переход `@имя` завершает компонент через объявленный порт.
+При первой публикации экземпляр компонента содержит `definition`. Имя и версия определяют неизменяемую запись в каталоге сервиса. Следующий граф может передать имя в `type` и только `version`, `settings`, `args` и `on` в метаданных. Каталог доступен через `GET /api/workflow-validator/workflow/block/manifest?serviceId=…`. Публичная настройка указывает на внутренний блок и поле его метаданных через JSON Pointer. Внутри доступны `args`, `config`, `local` и результаты соседних шагов в `steps`. Переход `@имя` завершает компонент через объявленный порт.
 
 [Пример обращения в поддержку](../../docs/workflow/support.component.json) включает два вложенных компонента, сохранение ответа и заглушку `handoff_support`. Заглушка возвращает ошибку с кодом `handoff_unavailable`. Клиент получает текст из ветки `onError`.
 
@@ -276,6 +277,12 @@ curl -fsS -X DELETE "$V/api/workflow-validator/workflow?workflowId=$WF&userId=$O
 
 Для проверки передачи тестового токена можно указать `"headers": {"Authorization":"Bearer demo-token"}` в метаданных запроса к своему тестовому API. Метаданные сохраняются в графе, поэтому реальные ключи требуют отдельного хранения. Перед сетевым вызовом движок сохраняет прогресс и ставит HTTP-шаг в очередь PostgreSQL. Пока шаг ожидает выполнения или ответа, запуск имеет статус `waiting_http`. Воркеры выполняют запросы разных запусков параллельно. Число воркеров на реплику задаётся переменной `WORKFLOW_HTTP_REQUEST_WORKERS` из секрета движка и по умолчанию равно 4. В рамках запуска очередь соблюдает порядок шагов графа. Завершённые HTTP-шаги остаются в `workflow.http_requests` с отметками времени, HTTP-статусом и исходом. Если аренда воркера истекла и исход запроса неизвестен, блок переходит в `on.error`. Для операций с внешними побочными эффектами используйте идемпотентность API провайдера.
 
+### Лимит исходящих запросов
+
+`WORKFLOW_HTTP_REQUESTS_PER_MINUTE` задаёт общее число попыток на один `serviceId` за календарную минуту по часам PostgreSQL. По умолчанию разрешено 600. Задайте одинаковое положительное целое число на всех репликах движка. В `workflow.http_limits` хранится одна строка на сервис. Счётчик обновляется перед каждой попыткой `http`, каждой проверкой `poll_http` и их повторами. Ошибки и таймауты расходуют резерв. В начале следующей минуты первая попытка открывает новое окно.
+
+Когда лимит исчерпан или счётчик недоступен, движок не отправляет запрос и переходит к `on.error`. `result.error` содержит `Workflow HTTP request limit exceeded` или `Workflow HTTP request limit unavailable`. Если отказ получен до первой отправки, `attempts` равен нулю. При отказе на повторе сохраняются статус последнего ответа и число сделанных попыток. Заблокированная проверка не увеличивает `checks`.
+
 
 ### Поля формы и ключи API
 
@@ -384,24 +391,26 @@ group by service_id, currency;
 
 **Настройки запуска.** Примените миграции, затем задайте переменные в Vault:
 
-- `uno/<namespace>/s1-sales`: `DATABASE_URL`, `SALES_ENCRYPTION_KEY` (32 случайных байта в Base64 для AES-GCM), `SALES_API_TOKEN`, `ENGINE_PAYMENT_EVENT_TOKEN` (два разных случайных секрета минимум по 32 символа), `SALES_MODE` (`test` или `live`), `OWNERS_URL`, `ENGINE_URL`, `YOOKASSA_API_URL`, `AUTH_COOKIE_NAME`, `SALES_INVOICE_TIMEOUT`, `SALES_WORKER_MAX_ATTEMPTS`.
-- `uno/<namespace>/s1-workflow-engine`: `DATABASE_URL`, `RABBITMQ_URL`, `RABBITMQ_INBOUND_QUEUE`, `DIALOGS_URL`, `SALES_URL`, `SALES_API_TOKEN`, `ENGINE_PAYMENT_EVENT_TOKEN`, `SALES_INVOICE_TIMEOUT`, `SALES_INVOICE_MAX_ATTEMPTS`, `SALES_INVOICE_RETRY_DELAY`.
+- `uno/<namespace>/s1-sales`: `DATABASE_URL`, `SALES_ENCRYPTION_KEY` (32 случайных байта в Base64 для AES-GCM), `SALES_API_TOKEN`, `ENGINE_PAYMENT_EVENT_TOKEN` (два разных случайных секрета минимум по 32 символа), `SALES_MODE` (`test` или `live`), `JWT_SECRET`, `ENGINE_URL`, `YOOKASSA_API_URL`, `AUTH_COOKIE_NAME`, `SALES_INVOICE_TIMEOUT`, `SALES_WORKER_MAX_ATTEMPTS`.
+- `uno/<namespace>/s1-workflow-engine`: `DATABASE_URL`, `JWT_SECRET`, `AUTH_COOKIE_NAME`, `WORKFLOW_HTTP_REQUESTS_PER_MINUTE`, `RABBITMQ_URL`, `RABBITMQ_INBOUND_QUEUE`, `DIALOGS_URL`, `SALES_URL`, `SALES_API_TOKEN`, `ENGINE_PAYMENT_EVENT_TOKEN`, `SALES_INVOICE_TIMEOUT`, `SALES_INVOICE_MAX_ATTEMPTS`, `SALES_INVOICE_RETRY_DELAY`.
 
-Для продакшена также требуется аутентификация маршрутов редактирования графа и запуска сценария, которые сейчас используют временный параметр `userId`.
+- Для `uno/<namespace>/s1-workflow-validator` задайте `DATABASE_URL`, `JWT_SECRET` и при необходимости `AUTH_COOKIE_NAME`.
 
 Параметры оплаты и интеграций (в Kubernetes задаются через Vault):
 
 | Параметр | По умолчанию | Назначение |
 | --- | --- | --- |
 | `YOOKASSA_API_URL` | `https://api.yookassa.ru/v3` | Базовый URL API ЮKassa. |
-| `AUTH_COOKIE_NAME` | `s1_token` | Имя cookie сессии владельца при проверке через `s1-owners`. |
+| `AUTH_COOKIE_NAME` | `s1_token` | Имя cookie сессии владельца для трёх сервисов. |
 | `RABBITMQ_INBOUND_QUEUE` | `s1.dialogs.inbound` | Очередь входящих сообщений для `s1-workflow-engine`. |
 | `SALES_INVOICE_TIMEOUT` | `10m` | Общий бюджет создания счёта в движке, включая повторы и паузы. Запрос создания платежа в ЮKassa также ограничен этим временем. Более ранняя отмена родительского запроса прерывает операцию. |
 | `SALES_INVOICE_MAX_ATTEMPTS` | `2` | Число попыток движка, включая первую. Значение `1` отключает повторы. Все попытки используют один ключ идемпотентности. |
 | `SALES_INVOICE_RETRY_DELAY` | `250ms` | Пауза после временного сбоя. Больший интервал из `Retry-After` учитывается в пределах общего бюджета. |
 | `SALES_WORKER_MAX_ATTEMPTS` | `8` | Лимит последовательных неудачных фоновых попыток для одного платежа или возврата. |
 
-Сервис оплаты проверяет сессию через `GET /api/owners/context`. При передаче сервиса прежнее подключение магазина недоступно новому владельцу. Для проверки границы доступа задайте `TEST_SALES_DATABASE_URL` для роли той же тестовой базы. Помимо доступа к схеме `sales`, сервису нужны `USAGE` на схемы и чтение следующих полей
+При передаче сервиса прежнее подключение магазина недоступно новому владельцу. Для проверки границы доступа задайте `TEST_SALES_DATABASE_URL` для роли той же тестовой базы. Помимо доступа к схеме `sales`, сервису нужны `USAGE` на схемы и чтение следующих полей
+
+- `owners.owners` — `id, removed`.
 
 - `owners.services` — `id, owner_id, removed`.
 - `channels_gateway.channel_bindings` — `dialog_id, client_id, channel_id`.
@@ -409,4 +418,4 @@ group by service_id, currency;
 
 Движку нужен доступ на чтение к данным платежей, подключений и возвратов в схеме `sales` для выбора тестовой кассы, повторной команды и проверки возврата перед выдачей. До тестирования обновите все экземпляры движка и s1-sales, затем интерфейс. Во время поэтапного обновления не запускайте тестовые сценарии на разных версиях движка.
 
-**Проверка в WSL.** Сгенерируйте API командой `python3 api/build.py --langs go ts`. В отдельной тестовой PostgreSQL примените все миграции и задайте её DSN в `TEST_DATABASE_URL`. Из каталога `modules/scenario` выполните `go test -count=1 -v ./internal/sales ./s1-sales`. Набор тестов запускает валидатор, движок и сервис оплаты по HTTP, использует локальные имитаторы ЮKassa и проверки сессии. Для ручного прогона с тестовым магазином запустите `go run ./s1-sales` вместе с движком и сервисом владельцев, откройте полученную ссылку и оплатите тестовой картой. Для локальной сверки выполните `go run ./s1-sales reconcile` с теми же переменными окружения. Публичный адрес для такого прогона не требуется.
+**Проверка в WSL.** Сгенерируйте API командой `python3 api/build.py --langs go ts`. В отдельной тестовой PostgreSQL примените все миграции и задайте её DSN в `TEST_DATABASE_URL`. Из каталога `modules/scenario` выполните `go test -count=1 -v ./internal/sales ./s1-sales`. Набор тестов запускает валидатор, движок и сервис оплаты по HTTP, использует локальный имитатор ЮKassa и подписанные тестовые сессии. Для ручного прогона с тестовым магазином запустите `go run ./s1-sales` вместе с движком и сервисом владельцев, откройте полученную ссылку и оплатите тестовой картой. Для локальной сверки выполните `go run ./s1-sales reconcile` с теми же переменными окружения. Публичный адрес для такого прогона не требуется.

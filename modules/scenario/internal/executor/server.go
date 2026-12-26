@@ -30,7 +30,7 @@ type handler struct {
 }
 
 func NewServer(db *pgxpool.Pool, messaging *Messaging) *echo.Echo {
-	e := workflowhttp.NewServer(db, `SELECT r.current_block_id, r.status, r.variables, r.state, r.next_http_poll_at, q.run_id, q.sequence_number, q.ready_at, q.completed_at,
+	e := workflowhttp.NewServer(db, `SELECT r.current_block_id, r.status, r.variables, r.state, r.next_http_poll_at, q.run_id, q.sequence_number, q.ready_at, q.completed_at, l.service_id, l.window_start, l.attempts,
 		r.dialog_id, r.client_id, s.owner_id, s.removed, w.service_id, b.workflow_id, b.id, b.type, b.metadata,
 		i.id, i.run_id, o.run_id, o.sequence, o.text, o.next_attempt
 		FROM workflow.runs r
@@ -40,20 +40,13 @@ func NewServer(db *pgxpool.Pool, messaging *Messaging) *echo.Echo {
 		CROSS JOIN workflow.inbound_messages i
 		CROSS JOIN workflow.outbound_messages o
 		CROSS JOIN workflow.http_requests q
+		CROSS JOIN workflow.http_limits l
 		WHERE false`)
-	workflowhttp.SetTemporaryUserID(e, func(path string) bool {
-		const prefix = "/api/workflow-engine/run"
-		return path == prefix || strings.HasPrefix(path, prefix+"/")
+	workflowhttp.RequireOwner(e, db, func(c echo.Context) bool {
+		return strings.HasPrefix(c.Path(), "/api/workflow-engine/") && c.Path() != "/api/workflow-engine/payments/:runId"
 	})
 	handlers.RouteWorkflowAPI(e, &handler{db: db, messaging: messaging})
 	return e
-}
-
-func authorizeOwnerRun(request *http.Request, snapshot graph, testPayments bool) error {
-	if !testPayments && !graphUsesCredentials(snapshot) {
-		return nil
-	}
-	return workflowhttp.RequireGraphOwner(workflowhttp.WithOwnerRequest(request))
 }
 
 func (h *handler) StartWorkflowRun(c echo.Context) error {
@@ -88,9 +81,7 @@ func (h *handler) startWorkflowRun(c echo.Context, testPayments bool) error {
 	ctx := c.Request().Context()
 	current, err := loadRun(ctx, h.db, runID, false)
 	if errors.Is(err, pgx.ErrNoRows) {
-		current, err = h.start(c.Request(), runID, workflowID, body.EntryBlockId, recipient, testPayments)
-	} else if err == nil {
-		err = authorizeOwnerRun(c.Request(), current.Graph, current.Data.TestPayments)
+		current, err = h.start(ctx, runID, workflowID, body.EntryBlockId, recipient, testPayments)
 	}
 	if err != nil {
 		return runError(err)
@@ -116,19 +107,15 @@ func readParticipant(dialogID, clientID string) (participant, error) {
 	return participant{DialogID: dialogID, ClientID: clientID}, nil
 }
 
-func (h *handler) start(request *http.Request, runID, workflowID, entry string, recipient participant, testPayments bool) (*run, error) {
-	ctx := request.Context()
+func (h *handler) start(ctx context.Context, runID, workflowID, entry string, recipient participant, testPayments bool) (*run, error) {
 	snapshot, serviceID, err := h.loadSnapshot(ctx, workflowID)
 	if err != nil {
-		return nil, err
-	}
-	if err := authorizeOwnerRun(request, snapshot, testPayments); err != nil {
 		return nil, err
 	}
 	if testPayments {
 		var connected bool
 		if err := h.db.QueryRow(ctx, `SELECT EXISTS (SELECT FROM sales.connections
-        WHERE service_id=$1 AND owner_id=$2 AND active AND test)`, serviceID, workflowhttp.TemporaryUserID(ctx)).Scan(&connected); err != nil {
+        WHERE service_id=$1 AND owner_id=$2 AND active AND test)`, serviceID, workflowhttp.OwnerID(ctx)).Scan(&connected); err != nil {
 			return nil, err
 		}
 		if !connected {
@@ -178,7 +165,7 @@ func (h *handler) start(request *http.Request, runID, workflowID, entry string, 
 		if err := current.loadDialogVariables(ctx, tx); err != nil {
 			return err
 		}
-		ownerID := workflowhttp.TemporaryUserID(ctx)
+		ownerID := workflowhttp.OwnerID(ctx)
 		inserted, err := insertRun(ctx, tx, current, serviceID, &ownerID)
 		if err != nil {
 			return err
@@ -222,7 +209,7 @@ func (h *handler) loadSnapshot(ctx context.Context, workflowID string) (graph, s
 		FROM workflow_validator.workflows w
 		JOIN owners.services s ON s.id = w.service_id
 		WHERE w.id = $1 AND s.owner_id = $2 AND NOT s.removed`,
-		workflowID, workflowhttp.TemporaryUserID(ctx)).Scan(&serviceID, &snapshot)
+		workflowID, workflowhttp.OwnerID(ctx)).Scan(&serviceID, &snapshot)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, "", echo.NewHTTPError(http.StatusNotFound, "Workflow not found")
 	}
@@ -241,9 +228,6 @@ func (h *handler) GetWorkflowRun(c echo.Context) error {
 	if err != nil {
 		return runError(err)
 	}
-	if err := authorizeOwnerRun(c.Request(), current.Graph, current.Data.TestPayments); err != nil {
-		return err
-	}
 	return writeRun(c, current)
 }
 
@@ -257,12 +241,9 @@ func (h *handler) GetMessageWorkflowRun(c echo.Context) error {
 		FROM workflow.inbound_messages i
 		JOIN workflow.runs r ON r.id = i.run_id
 		JOIN owners.services s ON s.id = r.service_id
-		WHERE i.id = $1 AND s.owner_id = $2 AND NOT s.removed`, id, workflowhttp.TemporaryUserID(ctx)))
+		WHERE i.id = $1 AND s.owner_id = $2 AND NOT s.removed`, id, workflowhttp.OwnerID(ctx)))
 	if err != nil {
 		return runError(err)
-	}
-	if err := authorizeOwnerRun(c.Request(), current.Graph, current.Data.TestPayments); err != nil {
-		return err
 	}
 	return writeRun(c, current)
 }
@@ -317,7 +298,7 @@ func (h *handler) acceptEvent(c echo.Context, body runEvent, serviceID string) e
 		var err error
 		var owner *string
 		if serviceID == "" {
-			id := workflowhttp.TemporaryUserID(ctx)
+			id := workflowhttp.OwnerID(ctx)
 			owner = &id
 			current, err = loadRun(ctx, tx, runID, true)
 		} else {
@@ -325,11 +306,6 @@ func (h *handler) acceptEvent(c echo.Context, body runEvent, serviceID string) e
 		}
 		if err != nil {
 			return err
-		}
-		if serviceID == "" {
-			if err := authorizeOwnerRun(c.Request(), current.Graph, current.Data.TestPayments); err != nil {
-				return err
-			}
 		}
 		if serviceID == "" && current.Recipient.DialogID != "" {
 			return echo.NewHTTPError(http.StatusConflict, "Dialog text must come from s1-dialogs")
@@ -400,7 +376,7 @@ func loadRun(ctx context.Context, db rowQuerier, id string, lock bool) (*run, er
 	if lock {
 		query += " FOR UPDATE OF r"
 	}
-	current, err := scanRun(db.QueryRow(ctx, query, id, workflowhttp.TemporaryUserID(ctx)))
+	current, err := scanRun(db.QueryRow(ctx, query, id, workflowhttp.OwnerID(ctx)))
 	if err != nil {
 		return nil, fmt.Errorf("load run: %w", err)
 	}
