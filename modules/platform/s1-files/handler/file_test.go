@@ -123,6 +123,9 @@ func TestImportFileErrors(t *testing.T) {
 		{"bad url", http.StatusBadRequest, func(_ *testing.T, _ *deps, body map[string]any) {
 			body["source"].(map[string]any)["url"] = "ftp://example.org/x"
 		}},
+		{"transport header", http.StatusBadRequest, func(_ *testing.T, _ *deps, body map[string]any) {
+			body["source"].(map[string]any)["headers"] = map[string]string{"Connection": "X-S1-External-Fetch"}
+		}},
 		{"bad mime type", http.StatusBadRequest, func(_ *testing.T, _ *deps, body map[string]any) { body["mimeType"] = "not a type" }},
 		{"bad dialog id", http.StatusBadRequest, func(_ *testing.T, _ *deps, body map[string]any) { body["dialogId"] = "x" }},
 	}
