@@ -19,3 +19,478 @@ paths:
             application/json:
               schema:
                 $ref: './common.yaml#/components/schemas/ServiceInfoDto'
+
+  /api/metrics/catalog:
+    get:
+      tags:
+        - metrics
+      operationId: getMetricsCatalog
+      summary: Список показателей и источников
+      description: >-
+        Доступ с cookie s1_token владельца. Доступность определяется наличием источников в платформе.
+      responses:
+        '200':
+          description: Список показателей и источников.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricsCatalogDto'
+        '401':
+          description: Требуется действительная авторизация.
+
+  /api/metrics/dashboard/overview:
+    get:
+      tags:
+        - metrics
+      operationId: getMetricsOverview
+      summary: Сводка и динамика выбранного источника
+      description: >-
+        Только для владельца сервиса с cookie s1_token. До 31 дня включительно, по часам до 7 дней.
+        Оплаты и полные возвраты учитываются по созданию платежа в RUB без тестовых магазинов.
+        Пропуск точки означает отсутствие записей.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/ServiceIdQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsFirstQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsLastQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsChannelQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsModeQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsIntervalQuery'
+      responses:
+        '200':
+          description: Сводка и динамика выбранного источника.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricsReportDto'
+        '401':
+          description: Требуется действительная авторизация.
+        '404':
+          description: Сервис отсутствует или недоступен.
+        '422':
+          description: Ошибка параметров или недоступный показатель.
+        '429':
+          description: Превышена частота запросов.
+        '503':
+          description: База недоступна или превышен лимит ожидания.
+        '409':
+          description: Нет готового снимка для части выбранных дней.
+
+  /api/metrics/timeseries:
+    get:
+      tags:
+        - metrics
+      operationId: getMetricsTimeseries
+      summary: Ряд одного показателя
+      description: >-
+        Только для владельца сервиса с cookie s1_token. До 31 дня включительно, по часам до 7 дней.
+        Оплаты и полные возвраты учитываются по созданию платежа в RUB без тестовых магазинов.
+        Пропуск точки означает отсутствие записей.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/ServiceIdQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsFirstQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsLastQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsChannelQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsModeQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsIntervalQuery'
+        - name: metric
+          in: query
+          required: true
+          description: Код доступного показателя из каталога для выбранного источника.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Ряд одного показателя.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricsReportDto'
+        '401':
+          description: Требуется действительная авторизация.
+        '404':
+          description: Сервис отсутствует или недоступен.
+        '422':
+          description: Ошибка параметров или недоступный показатель.
+        '429':
+          description: Превышена частота запросов.
+        '503':
+          description: База недоступна или превышен лимит ожидания.
+        '409':
+          description: Нет готового снимка для части выбранных дней.
+
+  /api/metrics/audience:
+    get:
+      tags:
+        - metrics
+      operationId: getMetricsAudience
+      summary: Аудитория и активность
+      description: >-
+        Только для владельца сервиса с cookie s1_token. До 31 дня включительно, по часам до 7 дней.
+        Оплаты и полные возвраты учитываются по созданию платежа в RUB без тестовых магазинов.
+        Пропуск точки означает отсутствие записей.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/ServiceIdQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsFirstQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsLastQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsChannelQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsModeQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsIntervalQuery'
+      responses:
+        '200':
+          description: Аудитория и активность.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricsReportDto'
+        '401':
+          description: Требуется действительная авторизация.
+        '404':
+          description: Сервис отсутствует или недоступен.
+        '422':
+          description: Ошибка параметров или недоступный показатель.
+        '429':
+          description: Превышена частота запросов.
+        '503':
+          description: База недоступна или превышен лимит ожидания.
+        '409':
+          description: Нет готового снимка для части выбранных дней.
+
+  /api/metrics/economics:
+    get:
+      tags:
+        - metrics
+      operationId: getMetricsEconomics
+      summary: Платежи и возвраты
+      description: >-
+        Только для владельца сервиса с cookie s1_token. До 31 дня включительно, по часам до 7 дней.
+        Оплаты и полные возвраты учитываются по созданию платежа в RUB без тестовых магазинов.
+        Пропуск точки означает отсутствие записей.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/ServiceIdQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsFirstQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsLastQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsChannelQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsModeQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsIntervalQuery'
+      responses:
+        '200':
+          description: Платежи и возвраты.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricsReportDto'
+        '401':
+          description: Требуется действительная авторизация.
+        '404':
+          description: Сервис отсутствует или недоступен.
+        '422':
+          description: Ошибка параметров или недоступный показатель.
+        '429':
+          description: Превышена частота запросов.
+        '503':
+          description: База недоступна или превышен лимит ожидания.
+        '409':
+          description: Нет готового снимка для части выбранных дней.
+
+  /api/metrics/delivery:
+    get:
+      tags:
+        - metrics
+      operationId: getMetricsDelivery
+      summary: Статусы отправки сообщений на платформу
+      description: >-
+        Только для владельца сервиса с cookie s1_token. До 31 дня включительно, по часам до 7 дней.
+        Оплаты и полные возвраты учитываются по созданию платежа в RUB без тестовых магазинов.
+        Только realtime.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/ServiceIdQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsFirstQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsLastQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsChannelQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsIntervalQuery'
+      responses:
+        '200':
+          description: Статусы отправки сообщений на платформу.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricsReportDto'
+        '401':
+          description: Требуется действительная авторизация.
+        '404':
+          description: Сервис отсутствует или недоступен.
+        '422':
+          description: Ошибка параметров или недоступный показатель.
+        '429':
+          description: Превышена частота запросов.
+        '503':
+          description: База недоступна или превышен лимит ожидания.
+        '409':
+          description: Нет готового снимка для части выбранных дней.
+
+  /api/metrics/funnel:
+    get:
+      tags:
+        - metrics
+      operationId: getMetricsFunnel
+      summary: Переход от попыток платежа к успешным платежам
+      description: >-
+        Только для владельца сервиса с cookie s1_token. До 31 дня включительно, по часам до 7 дней.
+        Оплаты и полные возвраты учитываются по созданию платежа в RUB без тестовых магазинов.
+        Только realtime.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/ServiceIdQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsFirstQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsLastQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsChannelQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsIntervalQuery'
+      responses:
+        '200':
+          description: Переход от попыток платежа к успешным платежам.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricsReportDto'
+        '401':
+          description: Требуется действительная авторизация.
+        '404':
+          description: Сервис отсутствует или недоступен.
+        '422':
+          description: Ошибка параметров или недоступный показатель.
+        '429':
+          description: Превышена частота запросов.
+        '503':
+          description: База недоступна или превышен лимит ожидания.
+        '409':
+          description: Нет готового снимка для части выбранных дней.
+
+  /api/metrics/timing:
+    get:
+      tags:
+        - metrics
+      operationId: getMetricsTiming
+      summary: Время перехода от первой активности к первой попытке оплаты за день
+      description: >-
+        Только для владельца сервиса с cookie s1_token. До 31 дня включительно, по часам до 7 дней.
+        Оплаты и полные возвраты учитываются по созданию платежа в RUB без тестовых магазинов.
+        Только snapshot, время в секундах.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/ServiceIdQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsFirstQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsLastQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsChannelQuery'
+      responses:
+        '200':
+          description: Время перехода от первой активности к первой попытке оплаты за день.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricsReportDto'
+        '401':
+          description: Требуется действительная авторизация.
+        '404':
+          description: Сервис отсутствует или недоступен.
+        '422':
+          description: Ошибка параметров или недоступный показатель.
+        '429':
+          description: Превышена частота запросов.
+        '503':
+          description: База недоступна или превышен лимит ожидания.
+        '409':
+          description: Нет готового снимка для части выбранных дней.
+
+  /api/metrics/export:
+    get:
+      tags:
+        - metrics
+      operationId: getMetricsExport
+      summary: Выгрузка ряда CSV
+      description: >-
+        Только для владельца сервиса с cookie s1_token. До 31 дня включительно, по часам до 7 дней.
+        Оплаты и полные возвраты учитываются по созданию платежа в RUB без тестовых магазинов.
+        UTF-8, колонки period,metric,value.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/ServiceIdQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsFirstQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsLastQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsChannelQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsModeQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsIntervalQuery'
+      responses:
+        '200':
+          description: Выгрузка ряда CSV.
+          content:
+            text/csv:
+              schema:
+                type: string
+        '401':
+          description: Требуется действительная авторизация.
+        '404':
+          description: Сервис отсутствует или недоступен.
+        '422':
+          description: Ошибка параметров или недоступный показатель.
+        '429':
+          description: Превышена частота запросов.
+        '503':
+          description: База недоступна или превышен лимит ожидания.
+        '409':
+          description: Нет готового снимка для части выбранных дней.
+
+  /api/metrics/internal/snapshot:
+    post:
+      tags:
+        - metrics
+      operationId: refreshMetricsSnapshot
+      summary: Пересчитать снимок завершённого дня
+      description: >-
+        Только для планировщика с X-Metrics-Key. Вызов в 00:00 по Москве за вчерашний день. Повтор заменяет тот же день атомарно.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/ServiceIdQuery'
+        - name: day
+          in: query
+          required: true
+          description: Завершённый календарный день по Москве.
+          schema:
+            type: string
+            format: date
+        - name: X-Metrics-Key
+          in: header
+          required: true
+          description: Служебный ключ планировщика.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Пересчитать снимок завершённого дня.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricsRefreshDto'
+        '401':
+          description: Требуется действительная авторизация.
+        '404':
+          description: Сервис отсутствует или недоступен.
+        '422':
+          description: Ошибка параметров или недоступный показатель.
+        '429':
+          description: Превышена частота запросов.
+        '503':
+          description: База недоступна или превышен лимит ожидания.
+
+components:
+  schemas:
+    MetricsDefinitionDto:
+      type: object
+      description: Показатель каталога.
+      required:
+        - id
+        - name
+        - unit
+        - mode
+        - available
+      properties:
+        id:
+          description: Уникальный код.
+          type: string
+        name:
+          description: Название и смысл показателя.
+          type: string
+        unit:
+          description: Единица измерения.
+          type: string
+        mode:
+          description: Источник.
+          $ref: './common.yaml#/components/schemas/MetricsMode'
+        available:
+          description: Можно запросить в текущей версии.
+          type: boolean
+
+    MetricsCatalogDto:
+      type: object
+      description: Каталог показателей.
+      required:
+        - metrics
+      properties:
+        metrics:
+          description: Определения показателей.
+          type: array
+          items:
+            $ref: '#/components/schemas/MetricsDefinitionDto'
+
+    MetricsValueDto:
+      type: object
+      description: Измерение.
+      required:
+        - id
+      properties:
+        id:
+          description: Код показателя.
+          type: string
+        value:
+          description: Числовое значение, отсутствует при неопределённом результате.
+          type: number
+          format: double
+
+    MetricsPointDto:
+      type: object
+      description: Точка временного ряда.
+      required:
+        - period
+        - values
+      properties:
+        period:
+          description: Начало интервала.
+          type: string
+          format: date-time
+        values:
+          description: Значения показателей.
+          type: array
+          items:
+            $ref: '#/components/schemas/MetricsValueDto'
+
+    MetricsReportDto:
+      type: object
+      description: Отчёт за выбранные даты.
+      required:
+        - serviceId
+        - mode
+        - asOf
+        - summary
+        - series
+      properties:
+        serviceId:
+          description: Идентификатор приложения.
+          type: string
+          format: uuid
+        mode:
+          description: Источник.
+          $ref: './common.yaml#/components/schemas/MetricsMode'
+        asOf:
+          description: Время чтения или старейшего пересчёта выбранных дней.
+          type: string
+          format: date-time
+        summary:
+          description: Итоги за период. Для скользящих показателей используется последняя дата.
+          type: array
+          items:
+            $ref: '#/components/schemas/MetricsValueDto'
+        series:
+          description: Точки по возрастанию времени.
+          type: array
+          items:
+            $ref: '#/components/schemas/MetricsPointDto'
+
+    MetricsRefreshDto:
+      type: object
+      description: Результат завершённого пересчёта.
+      required:
+        - day
+        - rows
+      properties:
+        day:
+          description: День снимка.
+          type: string
+          format: date
+        rows:
+          description: Число записанных строк.
+          type: integer

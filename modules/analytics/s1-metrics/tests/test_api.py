@@ -1,0 +1,105 @@
+import secrets
+from contextlib import contextmanager
+from time import time
+from uuid import uuid4
+
+import jwt
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+
+from main import app
+from repository import MetricsRepository
+
+ROOT = "/api/metrics"
+
+
+pytestmark = pytest.mark.integration
+
+
+def test_public():
+    with TestClient(app) as client:
+        assert client.get(ROOT + "/info").json()["service"] == "s1-metrics"
+        assert client.get(ROOT + "/catalog").status_code == 401
+        client.cookies.set("s1_token", "broken")
+        assert client.get(ROOT + "/catalog").status_code == 401
+
+
+def test_routes(monkeypatch, test_dsn, santa):
+    key = secrets.token_hex(32)
+    monkeypatch.setenv("JWT_SECRET", key)
+    monkeypatch.setenv("METRICS_JOB_KEY", key)
+    day = "2024-12-01"
+    with (
+        psycopg.connect(test_dsn) as db,
+        db.transaction(force_rollback=True),
+        TestClient(app) as client,
+    ):
+        owner, service, _ = santa(db)
+        args = {"serviceId": str(service), "first": day, "last": day}
+
+        @contextmanager
+        def repository(write=False):
+            with db.transaction():
+                yield MetricsRepository(db)
+
+        monkeypatch.setattr(app.state.metrics.db, "repository", repository)
+
+        def login(who, ttl=600):
+            client.cookies.set(
+                "s1_token",
+                jwt.encode(
+                    {"sub": str(who), "exp": int(time()) + ttl}, key, algorithm="HS256"
+                ),
+            )
+
+        def get(path, **params):
+            return client.get(ROOT + "/" + path, params={**args, **params})
+
+        def refresh(secret):
+            return client.post(
+                ROOT + "/internal/snapshot",
+                params={"serviceId": service, "day": day},
+                headers={"X-Metrics-Key": secret},
+            )
+
+        login(owner, -1)
+        assert get("dashboard/overview").status_code == 401
+        login(owner)
+        assert client.get(ROOT + "/catalog").json()["metrics"]
+        assert get("audience", mode="snapshot").status_code == 409
+        assert get("timeseries", metric="apiCost").status_code == 422
+        assert get("timeseries", metric="active", channel="invalid").status_code == 422
+        assert get("dashboard/overview", last="2025-01-02").status_code == 422
+        assert get("audience", last="2024-12-14", interval="hour").status_code == 422
+        assert get("economics", mode="snapshot", interval="hour").status_code == 422
+        result = get("dashboard/overview", last="2024-12-14")
+        assert result.status_code == 200, result.text
+        values = {r["id"]: r["value"] for r in result.json()["summary"]}
+        assert (
+            values["active"] == 1000
+            and values["gross"] == 60000
+            and values["net"] == 57000
+        )
+        assert "arppu" not in values
+        assert get(
+            "timeseries", metric="active", channel="max", last="2024-12-14"
+        ).json()["summary"] == [{"id": "active", "value": 333}]
+        for path in ["audience", "delivery", "economics", "funnel"]:
+            assert get(path, interval="hour").json()["series"]
+        csv = get("export")
+        assert csv.headers["content-type"].startswith("text/csv")
+        assert csv.text.startswith("period,metric,value") and "gross" in csv.text
+        assert refresh("bad").status_code == 401
+        a, b = refresh(key), refresh(key)
+        assert a.status_code == 200, a.text
+        assert a.json() == b.json() and a.json()["rows"] > 0
+        assert get("timing").json()["summary"][0]["value"] == 840
+        snap = get("dashboard/overview", mode="snapshot").json()
+        assert all(item.get("value", 0) is not None for item in snap["summary"])
+        vals = {r["id"]: r.get("value") for r in snap["summary"]}
+        assert vals["wau"] == vals["mau"] == 116 and "gross" not in vals
+        assert get("audience", mode="snapshot", last="2024-12-02").status_code == 409
+        login(uuid4())
+        assert get("dashboard/overview", last="2024-12-14").status_code == 404
+        assert get("timing").status_code == 404
