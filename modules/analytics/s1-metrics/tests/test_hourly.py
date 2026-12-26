@@ -5,7 +5,6 @@ from uuid import uuid4
 
 import psycopg
 import pytest
-
 from hourly import refresh, report
 
 pytestmark = pytest.mark.integration

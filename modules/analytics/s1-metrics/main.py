@@ -67,8 +67,12 @@ def throttle(key, maximum):
 
 def owner():
     key = os.getenv("JWT_SECRET")
-    cookie = request_context.get().cookies.get("s1_token")
-    if key and cookie:
+    cookie = request_context.get().cookies.get(
+        os.getenv("AUTH_COOKIE_NAME", "s1_token")
+    )
+    if cookie and not key:
+        raise HTTPException(503, "Не настроена проверка входа владельца.")
+    if cookie:
         try:
             claims = jwt.decode(
                 cookie, key, algorithms=["HS256"], options={"require": ["exp", "sub"]}
@@ -112,7 +116,13 @@ class MetricsApi(BaseMetricsApi):
         owner()
         return MetricsCatalogDto(
             metrics=[
-                dict(id=k, name=d.name, unit=d.unit, mode=d.mode, available=d.available)
+                {
+                    "id": k,
+                    "name": d.name,
+                    "unit": d.unit,
+                    "mode": d.mode,
+                    "available": d.available,
+                }
                 for k, d in CATALOG.items()
             ]
         )
@@ -139,7 +149,10 @@ class MetricsApi(BaseMetricsApi):
         def values(row):
             return (
                 [
-                    dict(id=k, value=float(row[k]) if row.get(k) is not None else None)
+                    {
+                        "id": k,
+                        "value": float(row[k]) if row.get(k) is not None else None,
+                    }
                     for k in ids
                 ]
                 if row
@@ -151,7 +164,7 @@ class MetricsApi(BaseMetricsApi):
             mode=mode or "realtime",
             asOf=stamp,
             summary=values(total),
-            series=[dict(period=r["period"], values=values(r)) for r in rows],
+            series=[{"period": r["period"], "values": values(r)} for r in rows],
         )
 
     async def get_metrics_overview(

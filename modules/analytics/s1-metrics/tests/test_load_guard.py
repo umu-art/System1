@@ -1,9 +1,8 @@
 import asyncio
 
 import pytest
-from psycopg_pool import PoolTimeout
-
 from load_guard import LoadGuard
+from psycopg_pool import PoolTimeout
 
 pytestmark = pytest.mark.unit
 

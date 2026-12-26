@@ -1,5 +1,5 @@
 from collections import OrderedDict
-from datetime import datetime, time, timedelta, timezone
+from datetime import UTC, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from threading import Lock
 from time import monotonic
@@ -66,7 +66,7 @@ def snapshot_rows(rows, days):
     for d in days:
         p = points.get(
             d["day"],
-            dict(period=datetime.combine(d["day"], time.min, MOSCOW), repeats=0),
+            {"period": datetime.combine(d["day"], time.min, MOSCOW), "repeats": 0},
         )
         p.update(
             wau=d["wau"],
@@ -75,7 +75,7 @@ def snapshot_rows(rows, days):
             retention=d["retention"],
         )
         series.append(p)
-    total = calculate(rows[0]) if rows else dict(repeats=0)
+    total = calculate(rows[0]) if rows else {"repeats": 0}
     for k in ("wau", "mau", "returning", "retention"):
         total[k] = series[-1][k]
     return total, series
@@ -117,7 +117,7 @@ class MetricsService:
                 stamp = min(d["refreshed"] for d in days)
                 version = tuple(d["refreshed"] for d in days)
             else:
-                stamp = datetime.now(timezone.utc)
+                stamp = datetime.now(UTC)
                 version = None
             key = (owner, service, first, last, platform, mode, interval, version)
             with self.lock:

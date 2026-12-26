@@ -11,7 +11,6 @@ import jwt
 import psycopg
 import pytest
 import uvicorn
-
 from main import app
 
 pytestmark = pytest.mark.e2e

@@ -2,7 +2,6 @@ from datetime import timedelta
 
 import psycopg
 import pytest
-
 from metrics_service import bounds
 from repository import Database, MetricsRepository
 
@@ -68,3 +67,46 @@ def test_refunds_and_test_shops(test_dsn, santa):
         row = live()
         assert row["gross"] == row["returned"] == row["attempts"] == 0
         assert row["active"] == 1000
+
+
+def test_provider_refund_without_local_refund(test_dsn, santa):
+    with psycopg.connect(test_dsn) as conn, conn.transaction(force_rollback=True):
+        _, service, stamp = santa(conn)
+        repo = MetricsRepository(conn)
+        start, end = bounds(stamp.date(), stamp.date() + timedelta(days=13))
+        conn.execute(
+            """update sales.payments set provider_refunded_amount=amount, run_id=null
+               where service_id=%s and order_id='7-1'""",
+            (service,),
+        )
+        repo.replace_hours(service, start, end)
+        for snapshot in (False, True):
+            row = repo.totals(service, start, end, None, snapshot)[0]
+            assert row["gross"] == 60000
+            assert row["refunds"] == 7 and row["returned"] == 3500
+
+
+def test_snapshot_identity_and_audit_columns(test_dsn, santa):
+    with psycopg.connect(test_dsn) as conn, conn.transaction(force_rollback=True):
+        _, service, stamp = santa(conn)
+        repo = MetricsRepository(conn)
+        start, end = bounds(stamp.date(), stamp.date())
+        repo.replace_hours(service, start, end)
+        repo.save_day(service, start, end)
+        hourly = conn.execute(
+            "select id,created,updated from metrics.hourly where service_id=%s limit 1",
+            (service,),
+        ).fetchone()
+        assert hourly[0] and hourly[1] and hourly[2] is None
+
+        def daily():
+            return conn.execute(
+                "select id,created,updated from metrics.daily where service_id=%s and platform='all'",
+                (service,),
+            ).fetchall()
+
+        (before,) = daily()
+        assert before[0] and before[1] and before[2] is None
+        repo.save_day(service, start, end)
+        (after,) = daily()
+        assert after[:2] == before[:2] and after[2] is not None

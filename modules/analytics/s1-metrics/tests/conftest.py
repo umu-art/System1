@@ -45,9 +45,9 @@ def temporary_dsn():
 def test_dsn(request):
     if os.getenv("METRICS_TEST_ADMIN_DSN"):
         return request.getfixturevalue("temporary_dsn")
-    dsn = os.getenv("METRICS_TEST_DSN")
+    dsn = os.getenv("TEST_DATABASE_URL") or os.getenv("METRICS_TEST_DSN")
     if not dsn:
-        pytest.skip("Set METRICS_TEST_DSN to an isolated migrated test database")
+        pytest.skip("Set TEST_DATABASE_URL to an isolated migrated test database")
     return dsn
 
 

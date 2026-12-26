@@ -23,14 +23,13 @@ with bindings as (
     left join by_client b on b.client_id = s.client_id
     where s.service_id = %(service)s and s.created >= %(start)s and s.created < %(end)s
     union all
-    select p.created, p.client_id, b.platform, 'attempt',
-           case when p.status = 'succeeded' then (p.request #>> '{amount,value}')::numeric end,
-           r.status = 'succeeded'
-    from sales.payments p
-    join sales.connections c on c.id = p.connection_id and c.service_id = p.service_id
+    select p.created, client.id, b.platform, 'attempt',
+           case when p.status = 'succeeded' then p.amount end,
+           p.refund_status = 'succeeded'
+    from sales.payment_analytics p
+    left join dialogs.clients client on client.id = p.client_id
     left join workflow.runs w on w.id = p.run_id and w.service_id = p.service_id
     left join by_dialog b on b.dialog_id = w.dialog_id
-    left join sales.refunds r on r.payment_id = p.id
-    where not %(audience_only)s and p.service_id = %(service)s and not c.test and p.request #>> '{amount,currency}' = 'RUB'
+    where not %(audience_only)s and p.service_id = %(service)s and not p.test and p.currency = 'RUB'
       and p.created >= %(start)s and p.created < %(end)s
 )

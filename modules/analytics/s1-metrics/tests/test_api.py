@@ -7,7 +7,6 @@ import jwt
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
-
 from main import app
 from repository import MetricsRepository
 
@@ -17,7 +16,8 @@ ROOT = "/api/metrics"
 pytestmark = pytest.mark.integration
 
 
-def test_public():
+def test_public(monkeypatch):
+    monkeypatch.setenv("JWT_SECRET", secrets.token_hex(32))
     with TestClient(app) as client:
         assert client.get(ROOT + "/info").json()["service"] == "s1-metrics"
         assert client.get(ROOT + "/catalog").status_code == 401
@@ -103,3 +103,35 @@ def test_routes(monkeypatch, test_dsn, santa):
         login(uuid4())
         assert get("dashboard/overview", last="2024-12-14").status_code == 404
         assert get("timing").status_code == 404
+
+
+@pytest.mark.parametrize("param", ["channel", "mode", "interval"])
+def test_generated_filters_reject_unknown_values(param):
+    with TestClient(app) as client:
+        response = client.get(
+            ROOT + "/dashboard/overview",
+            params={
+                "serviceId": str(uuid4()),
+                "first": "2024-12-01",
+                "last": "2024-12-01",
+                param: "invalid",
+            },
+        )
+        assert response.status_code == 422
+        assert response.json()["detail"][0]["loc"] == ["query", param]
+
+
+def test_owner_cookie_configuration(monkeypatch):
+    key = secrets.token_hex(32)
+    monkeypatch.setenv("AUTH_COOKIE_NAME", "test_owner")
+    monkeypatch.setenv("JWT_SECRET", key)
+    token = jwt.encode(
+        {"sub": str(uuid4()), "exp": int(time()) + 300}, key, algorithm="HS256"
+    )
+    with TestClient(app) as client:
+        client.cookies.set("s1_token", token)
+        assert client.get(ROOT + "/catalog").status_code == 401
+        client.cookies.set("test_owner", token)
+        assert client.get(ROOT + "/catalog").status_code == 200
+        monkeypatch.delenv("JWT_SECRET")
+        assert client.get(ROOT + "/catalog").status_code == 503

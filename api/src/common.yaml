@@ -96,6 +96,7 @@ components:
       in: query
       required: true
       description: Первый день включительно по Москве.
+      example: '2024-12-01'
       schema:
         type: string
         format: date
@@ -105,6 +106,7 @@ components:
       in: query
       required: true
       description: Последний день включительно по Москве.
+      example: '2024-12-14'
       schema:
         type: string
         format: date
@@ -136,6 +138,8 @@ components:
   schemas:
     MetricsChannel:
       type: string
+      default: all
+      example: all
       description: Канал по текущей привязке. Неоднозначные привязки входят в unknown.
       enum:
         - telegram
@@ -145,6 +149,8 @@ components:
 
     MetricsMode:
       type: string
+      default: realtime
+      example: realtime
       description: Источник показателей.
       enum:
         - realtime
@@ -152,6 +158,8 @@ components:
 
     MetricsInterval:
       type: string
+      default: day
+      example: day
       description: Размер интервала ряда по московскому времени.
       enum:
         - day

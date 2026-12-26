@@ -2,7 +2,7 @@
 
 import argparse
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -15,7 +15,7 @@ def scope(repo, owner, service, start, end):
     if (
         any(
             t.utcoffset() is None
-            or t.astimezone(timezone.utc).minute
+            or t.astimezone(UTC).minute
             or t.second
             or t.microsecond
             for t in (start, end)
@@ -48,7 +48,25 @@ def report(conn, owner, service, start, end, platform=None, zone="Europe/Moscow"
                 else None,
                 **{
                     k: row[k]
-                    for k in "active converted payers messages added sent failed pending attempts purchases refunds gross returned net ticket arppu conversion".split()
+                    for k in [
+                        "active",
+                        "converted",
+                        "payers",
+                        "messages",
+                        "added",
+                        "sent",
+                        "failed",
+                        "pending",
+                        "attempts",
+                        "purchases",
+                        "refunds",
+                        "gross",
+                        "returned",
+                        "net",
+                        "ticket",
+                        "arppu",
+                        "conversion",
+                    ]
                 },
             )
         )
@@ -62,7 +80,7 @@ if __name__ == "__main__":
     parser.add_argument("start", type=datetime.fromisoformat)
     parser.add_argument("end", type=datetime.fromisoformat)
     args = parser.parse_args()
-    with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as conn:
+    with psycopg.connect(os.environ["METRICS_WRITER_URL"], autocommit=True) as conn:
         repo = MetricsRepository(conn)
         scope(repo, args.owner, args.service, args.start, args.end)
         start, end = args.start.astimezone(MOSCOW), args.end.astimezone(MOSCOW)

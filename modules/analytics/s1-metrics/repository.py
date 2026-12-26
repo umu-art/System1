@@ -23,7 +23,9 @@ insert into metrics.hourly (service_id, bucket, platform, client_id, joins, inco
 )
 LIVE = EVENTS + ", source as (" + HOURS + ")"
 STORED = """with source as (
-    select * from metrics.hourly where service_id = %(service)s
+    select bucket, platform, client_id, joins, incoming, sent, failed, pending,
+           attempts, purchases, refunds, gross, returned, first_message, first_attempt
+    from metrics.hourly where service_id = %(service)s
       and bucket >= %(start)s and bucket < %(end)s
 )"""
 REPORT = _sql("report")
@@ -44,7 +46,7 @@ class MetricsRepository:
         return row[0] if row else None
 
     def replace_hours(self, service, start, end):
-        args = dict(service=service, start=start, end=end, audience_only=False)
+        args = {"service": service, "start": start, "end": end, "audience_only": False}
         self.conn.execute(
             "select pg_advisory_xact_lock(hashtextextended(%s::uuid::text,0))",
             (service,),
@@ -61,23 +63,24 @@ class MetricsRepository:
     def save_day(self, service, start, end):
         self.conn.execute(
             DAILY,
-            dict(
-                service=service,
-                date=start.date(),
-                start=start - timedelta(days=29),
-                week=start - timedelta(days=6),
-                yesterday=start - timedelta(days=1),
-                today=start,
-                end=end,
-                audience_only=True,
-            ),
+            {
+                "service": service,
+                "date": start.date(),
+                "start": start - timedelta(days=29),
+                "week": start - timedelta(days=6),
+                "yesterday": start - timedelta(days=1),
+                "today": start,
+                "end": end,
+                "audience_only": True,
+            },
         )
 
     def daily(self, service, first, last, platform):
         with self.conn.cursor(row_factory=dict_row) as cur:
             return cur.execute(
                 """
-                select day, refreshed, wau, mau, returning_count as returning_clients, retention
+                select day, coalesce(updated, created) as refreshed, wau, mau,
+                       returning_count as returning_clients, retention
                 from metrics.daily where service_id=%s and day between %s and %s and platform=%s
                 order by day
             """,
@@ -97,16 +100,16 @@ class MetricsRepository:
         with self.conn.cursor(row_factory=dict_row) as cur:
             return cur.execute(
                 (STORED if snapshot else LIVE) + "\n" + REPORT,
-                dict(
-                    service=service,
-                    start=start,
-                    end=end,
-                    zone=zone,
-                    platform=platform,
-                    snapshot=snapshot,
-                    interval=interval,
-                    audience_only=False,
-                ),
+                {
+                    "service": service,
+                    "start": start,
+                    "end": end,
+                    "zone": zone,
+                    "platform": platform,
+                    "snapshot": snapshot,
+                    "interval": interval,
+                    "audience_only": False,
+                },
             ).fetchall()
 
 

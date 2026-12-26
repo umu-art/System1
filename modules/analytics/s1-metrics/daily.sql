@@ -21,4 +21,4 @@ from channels c left join people p using (platform)
 group by c.platform
 on conflict (service_id, day, platform) do update
 set wau = excluded.wau, mau = excluded.mau, returning_count = excluded.returning_count,
-    retention = excluded.retention, refreshed = excluded.refreshed
+    retention = excluded.retention, updated = statement_timestamp()

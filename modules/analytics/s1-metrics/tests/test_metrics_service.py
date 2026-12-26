@@ -2,9 +2,8 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from unittest.mock import MagicMock
 
-import pytest
-
 import metrics_service
+import pytest
 from metrics_service import (
     MetricsService,
     bounds,
