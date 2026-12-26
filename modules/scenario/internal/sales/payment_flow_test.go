@@ -14,7 +14,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -22,7 +24,6 @@ import (
 	engine "s1_workflow_engine_api/models"
 	graph "s1_workflow_validator_api/models"
 	"system1/scenario/internal/executor"
-	"system1/scenario/internal/testsession"
 	"system1/scenario/internal/validator"
 )
 
@@ -98,7 +99,9 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 		exec("DELETE FROM workflow_validator.workflows WHERE service_id=$1", service)
 		exec("DELETE FROM owners.services WHERE id=$1", service)
 	})
-	testsession.Configure(t)
+	sessionKey := uuid.NewString()
+	t.Setenv("JWT_SECRET", sessionKey)
+	t.Setenv("AUTH_COOKIE_NAME", "s1_token")
 	runner := httptest.NewServer(executor.NewServer(db, nil))
 	defer runner.Close()
 	setOwner := func(id string) { exec("UPDATE owners.services SET owner_id=$1 WHERE id=$2", id, service) }
@@ -322,7 +325,16 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 		}
 	}
 	path := api.URL + "/api/sales/services/" + service + "/connection"
-	session := testsession.Cookie(t, owner)
+	ownerCookie := func(ownerID string) *http.Cookie {
+		t.Helper()
+		claims := jwt.MapClaims{"sub": ownerID, "exp": time.Now().Add(time.Hour).Unix()}
+		value, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(sessionKey))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &http.Cookie{Name: "s1_token", Value: value}
+	}
+	session := ownerCookie(owner)
 	cookie := session.String()
 	conn := models.SalesConnection{}
 	settings := models.SalesConnectionSettings{ShopId: shop, SecretKey: key, ReturnUrl: returnURL}
@@ -331,7 +343,7 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 	}
 	call("PUT", path, settings, nil, 401)
 	call("GET", path+"?userId="+owner, nil, nil, 401)
-	call("GET", path, nil, nil, 401, "Cookie", testsession.Cookie(t, uuid.NewString()).String())
+	call("GET", path, nil, nil, 401, "Cookie", ownerCookie(uuid.NewString()).String())
 	if liveScenario {
 		call("PUT", path, models.SalesConnectionSettings{ShopId: "7890", SecretKey: "live-shop-secret", ReturnUrl: returnURL}, nil, 200, "Cookie", cookie)
 	}

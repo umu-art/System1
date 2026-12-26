@@ -15,7 +15,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"system1/scenario/internal/testsession"
 	"system1/scenario/internal/validator"
 )
 
@@ -137,13 +136,13 @@ func testHTTPPollFromPostgreSQL(t *testing.T, limited bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	testsession.Configure(t)
+	cookieFor := ownerCookies(t)
 	validatorServer := validator.NewServer(db, catalog)
 	engine := NewServer(db, nil)
 	call := func(server http.Handler, method, path, payload string) *httptest.ResponseRecorder {
 		t.Helper()
 		req := httptest.NewRequest(method, path, bytes.NewBufferString(payload))
-		req.AddCookie(testsession.Cookie(t, owner))
+		req.AddCookie(cookieFor(owner))
 		req.Header.Set("Content-Type", "application/json")
 		res := httptest.NewRecorder()
 		server.ServeHTTP(res, req)

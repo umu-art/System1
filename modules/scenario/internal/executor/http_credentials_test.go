@@ -14,12 +14,28 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"system1/scenario/internal/testsession"
 	"system1/scenario/internal/validator"
 )
+
+func ownerCookies(t *testing.T) func(string) *http.Cookie {
+	t.Helper()
+	key := uuid.NewString()
+	t.Setenv("JWT_SECRET", key)
+	t.Setenv("AUTH_COOKIE_NAME", "s1_token")
+	return func(ownerID string) *http.Cookie {
+		t.Helper()
+		claims := jwt.MapClaims{"sub": ownerID, "exp": time.Now().Add(time.Hour).Unix()}
+		value, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(key))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &http.Cookie{Name: "s1_token", Value: value}
+	}
+}
 
 func TestWorkflowHTTPCredentialFromStorageToProvider(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
@@ -27,7 +43,7 @@ func TestWorkflowHTTPCredentialFromStorageToProvider(t *testing.T) {
 		t.Skip("requires migrated TEST_DATABASE_URL")
 	}
 	t.Setenv(httpCredentialEncryptionKey, base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32)))
-	testsession.Configure(t)
+	cookieFor := ownerCookies(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	db, err := pgxpool.New(ctx, dsn)
@@ -97,7 +113,7 @@ func TestWorkflowHTTPCredentialFromStorageToProvider(t *testing.T) {
 		req := httptest.NewRequest(method, path, bytes.NewReader(data))
 		req.Header.Set("Content-Type", "application/json")
 		if ownerID != "" {
-			req.AddCookie(testsession.Cookie(t, ownerID))
+			req.AddCookie(cookieFor(ownerID))
 		}
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, req)

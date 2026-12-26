@@ -4,22 +4,19 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
-
-	"system1/scenario/internal/testsession"
 )
 
-func TestSessionOwner(t *testing.T) {
-	testsession.Configure(t)
+func TestOwnerFromCookie(t *testing.T) {
+	key := uuid.NewString()
+	t.Setenv("JWT_SECRET", key)
 	t.Setenv("AUTH_COOKIE_NAME", "owner_session")
 	id := uuid.NewString()
-	key := os.Getenv("JWT_SECRET")
 	future := jwt.NewNumericDate(time.Now().Add(time.Hour))
 	signed := func(subject string, expires *jwt.NumericDate, method jwt.SigningMethod, secret string) string {
 		t.Helper()
@@ -29,11 +26,12 @@ func TestSessionOwner(t *testing.T) {
 		}
 		return value
 	}
+	valid := signed(id, future, jwt.SigningMethodHS256, key)
 	for _, tc := range []struct {
 		name, value string
 		want        int
 	}{
-		{"owner", testsession.Cookie(t, id).Value, 200},
+		{"owner", valid, 200},
 		{"empty", "", 401},
 		{"invalid", "invalid", 401},
 		{"expired", signed(id, jwt.NewNumericDate(time.Now().Add(-time.Hour)), jwt.SigningMethodHS256, key), 401},
@@ -42,7 +40,7 @@ func TestSessionOwner(t *testing.T) {
 		{"other issuer key", signed(id, future, jwt.SigningMethodHS256, uuid.NewString()), 401},
 		{"empty subject", signed("", future, jwt.SigningMethodHS256, key), 401},
 		{"zero uuid", signed(uuid.Nil.String(), future, jwt.SigningMethodHS256, key), 401},
-		{"missing configuration", testsession.Cookie(t, id).Value, 503},
+		{"missing configuration", valid, 503},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.want == 503 {

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -21,7 +22,6 @@ import (
 	validatorapi "s1_workflow_validator_api/models"
 
 	"system1/scenario/internal/executor"
-	"system1/scenario/internal/testsession"
 	"system1/scenario/internal/validator"
 )
 
@@ -353,7 +353,8 @@ func startExecutor(t *testing.T, dsn string) *httptest.Server {
 }
 
 func seedOwner(t *testing.T, ctx context.Context, db *pgxpool.Pool) (string, string, string, string) {
-	testsession.Configure(t)
+	t.Setenv("JWT_SECRET", uuid.NewString())
+	t.Setenv("AUTH_COOKIE_NAME", "s1_token")
 	t.Helper()
 	create := func() (string, string) {
 		owner, service := uuid.NewString(), uuid.NewString()
@@ -424,7 +425,13 @@ func request(t *testing.T, base, method, path, userID string, body, result any, 
 		req.Header.Set("Authorization", "Bearer "+os.Getenv("ENGINE_PAYMENT_EVENT_TOKEN"))
 	}
 	if userID != "" {
-		req.AddCookie(testsession.Cookie(t, userID))
+		claims := jwt.MapClaims{"sub": userID, "exp": time.Now().Add(time.Hour).Unix()}
+		value, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(os.Getenv("JWT_SECRET")))
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		req.AddCookie(&http.Cookie{Name: "s1_token", Value: value})
 	}
 	client := &http.Client{Timeout: 10 * time.Second}
 	resp, err := client.Do(req)
