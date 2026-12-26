@@ -21,7 +21,10 @@ CATALOG = {
         "Доля активных с покупкой за период", "percent", "audience"
     ),
     "sent": Definition("Сообщения, принятые платформой", "messages", "delivery"),
-    "failed": Definition("Ошибки отправки сообщений", "messages", "delivery"),
+    "failed": Definition("Ошибки после попытки отправки", "messages", "delivery"),
+    "skipped": Definition(
+        "Ответы без подтверждённой попытки отправки", "messages", "delivery"
+    ),
     "pending": Definition("Сообщения в ожидании отправки", "messages", "delivery"),
     "successRate": Definition(
         "Доля успешных среди завершённых отправок", "percent", "delivery"
@@ -31,7 +34,17 @@ CATALOG = {
     "payers": Definition(
         "Уникальные идентифицированные покупатели", "clients", "economics"
     ),
-    "paymentRate": Definition("Доля успешных попыток оплаты", "percent", "economics"),
+    "successfulAttempts": Definition(
+        "Успешные из созданных попыток", "payments", "economics"
+    ),
+    "completedAttempts": Definition("Завершённые попытки", "payments", "economics"),
+    "paymentRate": Definition("Успешные среди всех попыток", "percent", "economics"),
+    "completedPaymentRate": Definition(
+        "Успешные среди завершённых попыток", "percent", "economics"
+    ),
+    "orders": Definition("Начатые заказы", "orders", "funnel"),
+    "paidOrders": Definition("Оплаченные из начатых заказов", "orders", "funnel"),
+    "orderConversion": Definition("Доля оплаченных заказов", "percent", "funnel"),
     "gross": Definition("Сумма оплат", "RUB", "economics"),
     "refunds": Definition("Полные возвраты", "payments", "economics"),
     "returned": Definition("Сумма возвратов", "RUB", "economics"),
@@ -47,7 +60,7 @@ CATALOG = {
         "Активные сегодня и ранее за 30 дней", "clients", "audience", "snapshot"
     ),
     "retention": Definition(
-        "Вчерашние новые клиенты, активные сегодня (D1)",
+        "Подключившиеся вчера клиенты, активные сегодня (D1)",
         "percent",
         "audience",
         "snapshot",
@@ -65,13 +78,13 @@ CATALOG = {
         "snapshot",
     ),
     "median": Definition(
-        "Медиана от первого сообщения до первой попытки оплаты за день",
+        "Медиана от первого сообщения запуска до первого списания",
         "seconds",
         "timing",
         "snapshot",
     ),
     "p95": Definition(
-        "P95 от первого сообщения до первой попытки оплаты за день",
+        "P95 от первого сообщения запуска до первого списания",
         "seconds",
         "timing",
         "snapshot",

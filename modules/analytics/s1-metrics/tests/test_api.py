@@ -80,6 +80,9 @@ def test_routes(monkeypatch, test_dsn, santa, issuer):
             and values["net"] == 57000
         )
         assert "arppu" not in values
+        assert values["orders"] == 1000 and values["paidOrders"] == 100
+        assert values["orderConversion"] == 10
+        assert values["paymentRate"] == values["completedPaymentRate"] == 70.59
         assert get(
             "timeseries", metric="active", channel="max", last="2024-12-14"
         ).json()["summary"] == [{"id": "active", "value": 333}]
@@ -106,6 +109,25 @@ def test_routes(monkeypatch, test_dsn, santa, issuer):
         export = get("export", mode="snapshot", last="2024-12-02")
         assert export.headers["X-Metrics-Complete"] == "false"
         assert export.headers["X-Metrics-Missing-Dates"] == "2024-12-02"
+        db.execute(
+            "update sales.payments set provider_refunded_amount=100 where service_id=%s and order_id='21-1'",
+            (service,),
+        )
+        day = "2024-12-07"
+        assert refresh(key).status_code == 200
+        assert (
+            db.execute(
+                "select sum(returned) from metrics.hourly where service_id=%s and client_id=(select client from sample where i=21)",
+                (service,),
+            ).fetchone()[0]
+            == 100
+        )
+        assert len(MetricsRepository(db).daily(service, "2024-12-01", day, None)) == 2
+        db.execute(
+            "update metrics.daily set calculation_version=1 where service_id=%s and day=%s",
+            (service, day),
+        )
+        assert not MetricsRepository(db).daily(service, day, day, None)
         outsider = uuid4()
         login(outsider)
         assert client.get(ROOT + "/catalog").status_code == 401

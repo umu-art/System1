@@ -11,14 +11,14 @@
     where e.client_id is not null and e.kind in ('incoming', 'join')
     group by c.platform, e.client_id
 )
-insert into metrics.daily (service_id, day, platform, wau, mau, returning_count, retention)
+insert into metrics.daily (service_id, day, platform, wau, mau, returning_count, retention, calculation_version)
 select %(service)s, %(date)s, c.platform,
        count(*) filter (where weekly), count(*) filter (where monthly),
        count(*) filter (where active and prior),
        round(100.0 * count(*) filter (where cohort and active)
-             / nullif(count(*) filter (where cohort), 0), 2)
+             / nullif(count(*) filter (where cohort), 0), 2), 2
 from channels c left join people p using (platform)
 group by c.platform
 on conflict (service_id, day, platform) do update
 set wau = excluded.wau, mau = excluded.mau, returning_count = excluded.returning_count,
-    retention = excluded.retention, updated = statement_timestamp()
+    retention = excluded.retention, calculation_version = excluded.calculation_version, updated = statement_timestamp()

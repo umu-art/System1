@@ -17,14 +17,16 @@ INSERT = (
     EVENTS
     + """
 insert into metrics.hourly (service_id, bucket, platform, client_id, joins, incoming,
-    sent, failed, pending, attempts, purchases, refunds, gross, returned, first_message, first_attempt)
+    sent, failed, pending, attempts, purchases, refunds, gross, returned, first_message, first_attempt,
+    skipped, successful_attempts, completed_attempts, orders, paid_orders, payment_seconds)
 """
     + HOURS
 )
 LIVE = EVENTS + ", source as (" + HOURS + ")"
 STORED = """with source as (
     select bucket, platform, client_id, joins, incoming, sent, failed, pending,
-           attempts, purchases, refunds, gross, returned, first_message, first_attempt
+           attempts, purchases, refunds, gross, returned, first_message, first_attempt,
+           skipped, successful_attempts, completed_attempts, orders, paid_orders, payment_seconds
     from metrics.hourly where service_id = %(service)s
       and bucket >= %(start)s and bucket < %(end)s
 )"""
@@ -98,7 +100,7 @@ class MetricsRepository:
                 """
                 select day, coalesce(updated, created) as refreshed, wau, mau,
                        returning_count as returning_clients, retention
-                from metrics.daily where service_id=%s and day between %s and %s and platform=%s
+                from metrics.daily where service_id=%s and day between %s and %s and platform=%s and calculation_version=2
                 order by day
             """,
                 (service, first, last, platform or "all"),

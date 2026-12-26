@@ -6,8 +6,14 @@ select %(service)s::uuid as service_id, date_trunc('hour', created, 'UTC') as bu
        count(*) filter (where kind = 'failed') as failed,
        count(*) filter (where kind = 'pending') as pending,
        count(*) filter (where kind = 'attempt') as attempts,
-       count(amount) as purchases, count(amount) filter (where refunded) as refunds,
-       coalesce(sum(amount), 0) as gross, coalesce(sum(amount) filter (where refunded), 0) as returned,
+       count(amount) as purchases, count(amount) filter (where returned = amount) as refunds,
+       coalesce(sum(amount), 0) as gross, coalesce(sum(returned), 0) as returned,
        min(created) filter (where kind = 'incoming') as first_message,
-       min(created) filter (where kind = 'attempt') as first_attempt
+       min(created) filter (where kind = 'attempt') as first_attempt,
+       count(*) filter (where kind = 'skipped') as skipped,
+       count(*) filter (where kind = 'attempt' and status = 'succeeded') as successful_attempts,
+       count(*) filter (where kind = 'attempt' and status in ('succeeded','canceled')) as completed_attempts,
+       count(*) filter (where kind = 'order') as orders,
+       count(*) filter (where kind = 'order' and status = 'succeeded') as paid_orders,
+       array_agg(seconds order by seconds) filter (where seconds is not null) as payment_seconds
 from events group by 2, 3, 4

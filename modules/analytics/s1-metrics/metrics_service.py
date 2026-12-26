@@ -29,9 +29,13 @@ def calculate(row):
         net=row["gross"] - row["returned"],
         conversion=ratio(row["converted"], row["active"], 100),
         ticket=ratio(row["gross"], row["purchases"]),
-        paymentRate=ratio(row["purchases"], row["attempts"], 100),
+        paymentRate=ratio(row["successfulAttempts"], row["attempts"], 100),
+        completedPaymentRate=ratio(
+            row["successfulAttempts"], row["completedAttempts"], 100
+        ),
+        orderConversion=ratio(row["paidOrders"], row["orders"], 100),
         successRate=ratio(row["sent"], row["sent"] + row["failed"], 100),
-        arpu=ratio(row["gross"], row["active"]),
+        arpu=ratio(row["active_gross"], row["active"]),
         arppu=ratio(row["identified"], row["payers"]),
     )
 
@@ -64,7 +68,14 @@ def fields(section, mode, metric):
         and (section == "overview" or d.section == section)
     ]
     if section == "funnel":
-        ids = ["attempts", "purchases", "paymentRate"]
+        ids += [
+            "attempts",
+            "successfulAttempts",
+            "completedAttempts",
+            "paymentRate",
+            "completedPaymentRate",
+            "purchases",
+        ]
     if metric is not None:
         if metric not in ids:
             raise InvalidRequest("Показатель недоступен для этого источника")
@@ -113,6 +124,11 @@ class MetricsService:
         with self.db.repository(write=True) as repo:
             if not repo.owner(service):
                 raise PermissionError
+            # Revisit only existing snapshots, leaving gaps visible to the dashboard.
+            for previous in repo.daily(service, day - 6 * DAY, day - DAY, None):
+                prior = datetime.combine(previous["day"], time.min, MOSCOW)
+                repo.replace_hours(service, prior, prior + DAY)
+                repo.save_day(service, prior, prior + DAY)
             count = repo.replace_hours(service, start, end)
             repo.save_day(service, start, end)
         return count

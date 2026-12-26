@@ -33,6 +33,11 @@ def test_financial_denominators():
         "active": 8,
         "purchases": 4,
         "attempts": 5,
+        "successfulAttempts": 3,
+        "completedAttempts": 4,
+        "paidOrders": 1,
+        "orders": 2,
+        "active_gross": 800,
         "sent": 2,
         "failed": 1,
         "identified": 900,
@@ -41,10 +46,12 @@ def test_financial_denominators():
     result = calculate(row)
     assert result["net"] == 750
     assert result["ticket"] == 250
-    assert result["arpu"] == 125
+    assert result["arpu"] == 100
     assert result["arppu"] == 300
     assert result["conversion"] == 25
-    assert result["paymentRate"] == 80
+    assert result["paymentRate"] == 60
+    assert result["completedPaymentRate"] == 75
+    assert result["orderConversion"] == 50
     assert result["successRate"] == Decimal("66.67")
     empty = calculate(dict.fromkeys(row, 0))
     for key in ("ticket", "arpu", "arppu", "conversion", "paymentRate", "successRate"):

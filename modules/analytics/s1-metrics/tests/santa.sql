@@ -21,15 +21,18 @@ insert into dialogs.messages(dialog_id,client_id,direction,text,processing_statu
 select dialog,client,'inbound','demo','processed',t + n * interval '1 minute'
 from sample cross join generate_series(1,8) as a(n)
 union all select dialog,client,'inbound','demo','processed',t + interval '1 day' from sample where i <= 200;
-insert into dialogs.messages(dialog_id,direction,text,delivery_status,created)
+insert into dialogs.messages(dialog_id,direction,text,delivery_status,created,updated)
 select dialog,'outbound','demo',case when i <= 10 then 'failed' when i <= 15 then 'pending' else 'sent' end,
-       t + interval '10 minutes' from sample;
+       t + interval '10 minutes', t + interval '11 minutes' from sample;
 insert into workflow.runs(id,workflow_id,service_id,entry_block_id,status,snapshot,variables,state,dialog_id,client_id,created)
 select run,gen_random_uuid(),%(service)s,'start','completed','{}','{}','{}',dialog,client,t from sample;
-insert into sales.payments(connection_id,attempt_id,service_id,run_id,client_id,order_id,request,provider_request,status,created)
+insert into workflow.inbound_messages(id,run_id)
+select m.id,s.run from sample s join dialogs.messages m on m.dialog_id=s.dialog where m.direction='inbound';
+insert into sales.payments(connection_id,attempt_id,service_id,run_id,client_id,order_id,request,provider_request,status,created,captured_at)
 select c.id,gen_random_uuid(),c.service_id,run,client,i::text || '-' || n,
        '{"amount":{"value":"500.00","currency":"RUB"}}','{}',
-       case when i <= 100 then 'succeeded' else 'canceled' end,t + n * interval '15 minutes'
+       case when i <= 100 then 'succeeded' else 'canceled' end,t + n * interval '15 minutes',
+       case when i <= 100 then t + n * interval '15 minutes' end
 from sample cross join generate_series(1,2) as a(n) cross join sales.connections c
 where c.service_id=%(service)s and (i <= 20 or (n=1 and i<=150));
 insert into sales.refunds(payment_id,request_key,status,created)
