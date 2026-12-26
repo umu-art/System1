@@ -121,6 +121,7 @@ class BenchmarkTest(unittest.TestCase):
             {"role": "user", "content": self.case["query"]}, {"role": "assistant", "content": "Done."}],
             "validation": {}, "specification": {"workflows": [{}]}, "workflow_builds": [{"status": "ready"}]}
         tester.return_value.evaluate.return_value = None
+        tester.return_value.evaluate_product.return_value = None
         with patch("sys.argv", argv + ["--resume", str(output)]):
             run.main()
         service.snapshot.assert_called_once_with("session")
@@ -151,6 +152,7 @@ class BenchmarkTest(unittest.TestCase):
                     "specification": {"workflows": [{}]}, "workflow_builds": [{"status": "ready"}]}
 
         service.submit.side_effect = submit
+        tester.return_value.evaluate_product.return_value = None
         tester.return_value.evaluate.return_value = {
             "solutions_applicable": False, "commands_hygiene": True, "wow_effect": False,
             "no_dumb_questions_count": 0, "question_assessments": [],

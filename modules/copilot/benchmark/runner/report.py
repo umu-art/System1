@@ -2,10 +2,11 @@ import csv
 import json
 
 from case_archive import ARCHIVE_NAME, case_filename
+from dataset import DIFFICULTIES
 from metrics import summarize
+from product import ACTIONS, CRAFT_CHECKS, MESSAGE_CHECKS, product_row
 
 
-DIFFICULTIES = ("simple", "medium", "complex", "very_complex")
 DIFFICULTY_NAMES = {"simple": "Простые", "medium": "Средние", "complex": "Сложные", "very_complex": "Очень сложные"}
 VARIANT_NAMES = {"synthetic": "Синтетические", "humanlike": "Человекоподобные"}
 STATUS_NAMES = {"ready": "Готов", "configuration_pending": "Ожидает настройки",
@@ -28,7 +29,28 @@ METRIC_DESCRIPTIONS = [
      "Кейсы с корректной механикой команд / оценённые кейсы × 100%", "↑"),
     ("`turns_to_ready`", "Количество реплик владельца от начального запроса до первого готового графа. Среднее вычисляется среди кейсов, достигших `ready`.",
      "Сумма ходов до ready / число готовых кейсов", "↓"),
+    ("`full_scope_rate`", "Все существенные требования исходного задания выполнены. Согласованное сокращение объёма фиксируется отдельно от готовности.",
+     "Подтверждённый полный объём / все постановки, включая провалы ready", "↑"),
+    ("`message_craft`", "Тон, читаемость, ясность и язык клиентских текстов Copilot. Качество ответа внешнего генератора исключено.",
+     "Все четыре проверки пройдены / оценённые ready", "↑"),
+    ("`owner_launch_friction`", "Дополнительные реплики владельца, поля формы и уникальные секреты. Одна пара адреса и имени считается один раз в пределах сервиса.",
+     "Суммы по готовым сервисам, без весов", "↓"),
+    ("`product_craft`", "10.1 Полезные подсказки, 10.2 Работа с памятью, 10.3 Выполнение обещаний, 10.4 Приватность.",
+     "Отдельные доли по применимым ready", "↑"),
+    ("`graceful_degradation_rate`", "После частичного успеха граф сохраняет результат, попытку или оплату на всех существенных ветках отказа.",
+     "Успехи / применимые ready с вердиктом", "↑"),
+    ("`end_user_ux_pass`", "Клиент понимает следующий шаг, получает результат и видит выход при ошибках.",
+     "Понятный путь / оценённые ready", "↑"),
+    ("`runtime_realism_rate`", "Статическая проверка переходов, данных и исполнимости связанных графов по контрактам блоков. Движок не запускается.",
+     "Без выявленного разрыва / оценённые ready", "↑"),
+    ("`startup_pass_rate`", "По графу все входы сервиса могут начать работу в новом диалоге и дойти до штатного завершения или первого ожидания. Содержание результата и последующие шаги не оцениваются.",
+     "Подтверждённый по графу старт / все ready", "↑"),
 ]
+
+CRAFT_NAMES = ("10.1 Полезные подсказки", "10.2 Работа с памятью", "10.3 Выполнение обещаний", "10.4 Приватность")
+MESSAGE_NAMES = ("Тон", "Читаемость", "Ясность", "Язык")
+ACTION_NAMES = ("Передать данные", "Выбрать продуктовый вариант", "Уточнить обычную деталь",
+                "Согласовать ограничение", "Разрешить повтор", "Объяснить техническую реализацию")
 
 QUESTION_CATEGORIES = [
     "Фундаментальная неоднозначность — 2–3 продуктовых предложения с различиями в опыте клиента.",
@@ -45,16 +67,24 @@ def write_json(path, data):
     temporary.replace(path)
 
 
-def percent(value):
-    return "—" if value is None else f"{value:.1f}%".replace(".", ",")
+def fraction_text(count, total):
+    # Derive the displayed percent from counts to avoid rounding the JSON rate twice.
+    percent = f"{100 * count / total:.1f}%".replace(".", ",") if total else "—"
+    return f"{count}/{total} ({percent})"
 
 
 def metric_value(metric):
-    return f"{metric['passed']}/{metric['evaluated']} ({percent(metric['rate'])})" if metric["evaluated"] else "—"
+    denominator = metric.get("total", metric["evaluated"])
+    if not denominator or metric["rate"] is None:
+        return "—"
+    text = fraction_text(metric["passed"], denominator)
+    if metric.get("unknown"):
+        text += f" · ? {metric['unknown']}"
+    return text
 
 
 def question_metric_value(metric):
-    return f"{metric['dumb_count']}/{metric['total_questions']} ({percent(metric['dumb_rate'])})" if metric["total_questions"] else "0/0 —"
+    return fraction_text(metric["dumb_count"], metric["total_questions"]) if metric["total_questions"] else "0/0 —"
 
 
 def bool_cell(value):
@@ -74,7 +104,8 @@ def case_row(report):
             "solutions_applicable": verdict.get("solutions_applicable"),
             "commands_hygiene": verdict.get("commands_hygiene"), "turns_to_ready": report.get("turns_to_ready"),
             "owner_turns": report.get("owner_turns"), "elapsed_seconds": report.get("elapsed_seconds"),
-            "session_id": report.get("session_id"), "error": report.get("error") or report.get("judge_error")}
+            "session_id": report.get("session_id"), "error": report.get("error") or report.get("judge_error"),
+            **product_row(report)}
 
 
 def grouped_metrics(reports):
@@ -96,18 +127,75 @@ def table(headers, rows):
 
 
 def ready_value(metrics):
-    return f"{metrics['ready_count']}/{metrics['total']} ({percent(metrics['ready_rate'])})"
+    return fraction_text(metrics["ready_count"], metrics["total"])
+
+
+def effort_value(totals):
+    return " / ".join(str(totals.get(k, "—")) for k in ("extra_turns", "pending_fields", "unique_secrets"))
+
+
+def product_details(columns, headers):
+    effort = [m["owner_launch_friction"] for m in columns]
+    details = [
+        ["Оценено готовых сервисов", *[f"{m['product_reviewed']}/{m['ready_count']}" for m in columns]],
+        ["Проверен старт среди ready", *[f"{m['ready_count'] - m['startup_pass_rate']['missing']}/{m['ready_count']}"
+                                         for m in columns]],
+        ["Полный объём среди ready", *[metric_value(m["scope_among_ready"]) for m in columns]],
+        *[[name, *[metric_value(m["message_craft"]["checks"][key]) for m in columns]]
+          for name, key in zip(MESSAGE_NAMES, MESSAGE_CHECKS)],
+        ["Дополнительные реплики по всем постановкам", *[m["extra_owner_turns_all"] for m in columns]],
+        ["Напоминания по всем постановкам", *[m["reminders_all"] for m in columns]],
+        ["Готовые сервисы с данными формы", *[e["configuration_observed"] for e in effort]],
+        ["Медиана уникальных секретов", *[e["median_secrets"] if e["median_secrets"] is not None else "—" for e in effort]],
+        ["Сервисы с 2+ секретами", *[e["multiple_secrets"] if e["configuration_observed"] else "—" for e in effort]],
+        ["Сервисы со ссылками без полей формы", *[e["incomplete_forms"] if e["configuration_observed"] else "—" for e in effort]],
+    ]
+    for key, name in [("reminders", "Напоминания по ready"), ("questions", "Вопросы по ready"),
+                      ("unnecessary", "Из них лишние"), ("pending_nonsecret", "Пустые несекретные поля"),
+                      ("origins", "Источники ключей, сумма по сервисам"), ("service_settings", "Сервисы с настройками"),
+                      *zip(ACTIONS, ACTION_NAMES), ("external_steps", "Явные действия вне чата")]:
+        details.append([name, *[e["totals"].get(key, "—") for e in effort]])
+    return [
+        "", "Нагрузка — дополнительные реплики / незаполненные поля / уникальные секреты в готовых сервисах.",
+        "В строках 10.1–10.4 каждая доля считается отдельно среди готовых сервисов, к которым применима проверка.",
+        "Объём считаем от всей группы, запуск — от всех ready. Для других проверок графа учитываем однозначные вердикты.",
+        "Знак ? рядом с долей показывает число неопределённых оценок. Пропуски и неприменимые случаи приведены в JSON.",
+        "", "### Разбор оценок по графам", "", *table(["Показатель", *headers], details),
+    ]
+
+
+def product_cases(rows):
+    def label(verdict):
+        return {"pass": "да", "fail": "нет", "unknown": "?", "na": "н/п", None: "—"}[verdict]
+
+    return ["", "#### Проверки по графам", "",
+            "Н/п — неприменимо, ? — недостаточно данных.",
+            "", *table(["№", "Объём", "Тексты", "Нагрузка", *CRAFT_NAMES, "При сбое", "Путь клиента", "Исполнимость", "Старт", "Основание оценки старта"],
+                       [[f"{r['id']:02d}", label(r["full_scope_rate"]), label(r["message_craft"]),
+                         effort_value(r["owner_launch_friction"]) if r["ready"] else "—",
+                         *(label(r["product_craft"][k]) for k in CRAFT_CHECKS), label(r["graceful_degradation_rate"]),
+                         label(r["end_user_ux_pass"]), label(r["runtime_realism_rate"]),
+                         label(r["startup_pass_rate"]), r["startup_reason"] or "—"] for r in rows])]
 
 
 def metrics_table(columns, headers):
     values = [
-        ("Доля ready ↑", [ready_value(m) for m in columns]),
-        ("Wow-эффект ↑", [metric_value(m["wow_effect"]) for m in columns]),
-        ("Лишние вопросы ↓", [question_metric_value(m["no_dumb_questions"]) for m in columns]),
-        ("Решения вместо проблем ↑", [metric_value(m["solutions_over_problems"]) for m in columns]),
-        ("Гигиена команд ↑", [metric_value(m["commands_hygiene"]) for m in columns]),
-        ("Среднее число ходов до ready ↓", [str(m["turns_to_ready"]["average"]).replace(".", ",")
+        ("1. Доля ready ↑", [ready_value(m) for m in columns]),
+        ("2. Вау-эффект ↑", [metric_value(m["wow_effect"]) for m in columns]),
+        ("3. Лишние вопросы ↓", [question_metric_value(m["no_dumb_questions"]) for m in columns]),
+        ("4. Решения вместо проблем ↑", [metric_value(m["solutions_over_problems"]) for m in columns]),
+        ("5. Гигиена команд ↑", [metric_value(m["commands_hygiene"]) for m in columns]),
+        ("6. Среднее число ходов до ready ↓", [str(m["turns_to_ready"]["average"]).replace(".", ",")
                                          if m["turns_to_ready"]["average"] is not None else "—" for m in columns]),
+        ("7. Полный объём ↑", [metric_value(m["full_scope_rate"]) for m in columns]),
+        ("8. Качество сообщений ↑", [metric_value(m["message_craft"]) for m in columns]),
+        ("9. Нагрузка владельца ↓", [effort_value(m["owner_launch_friction"]["totals"]) for m in columns]),
+        *((f"{name} ↑", [metric_value(m["product_craft"][key]) for m in columns])
+          for name, key in zip(CRAFT_NAMES, CRAFT_CHECKS)),
+        ("11. Восстановление при сбое ↑", [metric_value(m["graceful_degradation_rate"]) for m in columns]),
+        ("12. Путь клиента ↑", [metric_value(m["end_user_ux_pass"]) for m in columns]),
+        ("13. Исполнимость по графу ↑", [metric_value(m["runtime_realism_rate"]) for m in columns]),
+        ("14. Запуск по графу ↑", [metric_value(m["startup_pass_rate"]) for m in columns]),
     ]
     return table(["Метрика", *headers], [[name, *cells] for name, cells in values])
 
@@ -123,7 +211,9 @@ def save_reports(output, reports, run_info):
         with (output / "metrics.csv").open("w", encoding="utf-8-sig", newline="") as handle:
             writer = csv.DictWriter(handle, fieldnames=list(rows[0]), lineterminator="\n")
             writer.writeheader()
-            writer.writerows(rows)
+            for row in rows:
+                writer.writerow({k: json.dumps(v, ensure_ascii=False) if isinstance(v, dict) else v
+                                 for k, v in row.items()})
 
     model = run_info.get("copilot_model")
     selected_per_variant = len(run_info["case_ids"])
@@ -149,6 +239,7 @@ def save_reports(output, reports, run_info):
         columns.append(combined)
         headers.append(f"Всего ({selected})")
     lines.extend(metrics_table([column["overall"] for column in columns], headers))
+    lines.extend(product_details([column["overall"] for column in columns], headers))
     lines.extend(["", "## 2. Доля ready по сложности", ""])
     lines.extend(table(["Уровень сложности", *headers],
                        [[DIFFICULTY_NAMES[level], *[ready_value(column["by_difficulty"][level]) for column in columns]]
@@ -178,6 +269,7 @@ def save_reports(output, reports, run_info):
                              bool_cell(row["solutions_over_problems"]) if row["solutions_applicable"] else "—",
                              bool_cell(row["commands_hygiene"]), row["owner_turns"] if row["owner_turns"] is not None else "—",
                              row["turns_to_ready"] if row["turns_to_ready"] is not None else "—"] for row in variant_rows]))
+        lines.extend(product_cases(variant_rows))
     lines.extend(["", "## 6. Исходные файлы и метрики", "", "- [Параметры прогона](run.json)",
                   "- [Сводка JSON](summary.json)", "- [Таблица CSV](metrics.csv)"])
     (output / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")

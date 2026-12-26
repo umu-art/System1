@@ -9,9 +9,10 @@ import time
 
 from case_archive import ARCHIVE_NAME, CaseArchive
 from client import CopilotClient, DEFAULT_BASE_URL, StageError
-from dataset import CONTINUATIONS, VARIANTS, load_cases
+from dataset import CONTINUATIONS, DIFFICULTIES, VARIANTS, load_cases
 from metrics import assess, last_reply, strict_ready
-from report import DIFFICULTIES, save_reports, write_json
+from product import PRODUCT_VERSION
+from report import save_reports, write_json
 from tester import CodexTester, MODEL, REASONING_EFFORT, TesterError
 from utils import regrade, rescore
 
@@ -131,13 +132,20 @@ def run_case(case, archive, client, tester):
             report["metrics"] = tester.evaluate(case, state)
         except (TesterError, ValueError, KeyError) as error:
             report["judge_error"] = str(error)
+        if report["ready"]:
+            archive.save(report)
+            try:
+                report["product_review"] = tester.evaluate_product(case, state)
+                report.pop("product_error", None)
+            except (TesterError, ValueError, KeyError) as error:
+                report["product_error"] = str(error)
     report["owner_turns"] = len(report["turns"])
     report["elapsed_seconds"] = round(time.monotonic() - started, 1)
     report["completed"] = True
     archive.save(report)
     progress("case_done", id=case["id"], variant=report["variant"], task=case["task"], status=report.get("status"),
              ready=report["ready"], turns=report["owner_turns"], elapsed_seconds=report["elapsed_seconds"],
-             error=report.get("error") or report.get("judge_error"))
+             error=report.get("error") or report.get("judge_error") or report.get("product_error"))
     return report
 
 
@@ -229,6 +237,7 @@ def main():
             parser.error("Results already exist at --output; use --resume instead")
         run_info = {"base_url": base_url, "tester_model": MODEL, "tester_reasoning_effort": REASONING_EFFORT,
                     "dataset_sha256": dataset_hash, "case_ids": case_ids, "max_owner_turns": MAX_TURNS,
+                    "product_rubric_version": PRODUCT_VERSION,
                     "dataset_hashes": hashes, "variant": variant, "selected_count": selected_count,
                     "start_time": datetime.now().astimezone().isoformat(), "creation_only": True}
 
