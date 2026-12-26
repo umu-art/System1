@@ -51,7 +51,7 @@ func TestClientRejectsTransportHeaders(t *testing.T) {
 	c := New(slog.New(slog.DiscardHandler))
 
 	for _, name := range []string{
-		"Host", "Content-Length", "Transfer-Encoding", "Connection", "connection", "Upgrade", "Trailer",
+		"Host", "Content-Length", "Transfer-Encoding", "Connection", "connection", "CoNnEcTiOn", "Upgrade", "Trailer",
 		"Proxy-Authorization", ExternalFetchHeader, "x-s1-external-fetch",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -60,6 +60,30 @@ func TestClientRejectsTransportHeaders(t *testing.T) {
 			require.True(t, ok)
 			require.Equal(t, apperr.KindInvalid, appErr.Kind)
 			require.Contains(t, appErr.Message, name)
+		})
+	}
+	require.False(t, requested)
+}
+
+func TestClientRejectsInvalidHeaders(t *testing.T) {
+	requested := false
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { requested = true }))
+	t.Cleanup(srv.Close)
+	c := New(slog.New(slog.DiscardHandler))
+
+	for _, tc := range []struct{ name, header, value string }{
+		{"empty name", "", "secret"},
+		{"space in name", "connection ", "secret"},
+		{"colon in name", ":authority", "secret"},
+		{"line break in value", "Authorization", "secret\r\nX-Other: 1"},
+		{"control character in value", "Authorization", "secret\x00"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, err := c.Open(t.Context(), srv.URL, map[string]string{tc.header: tc.value})
+			appErr, ok := apperr.As(err)
+			require.True(t, ok)
+			require.Equal(t, apperr.KindInvalid, appErr.Kind)
+			require.NotContains(t, appErr.Message, "secret")
 		})
 	}
 	require.False(t, requested)

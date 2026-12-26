@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"net/http"
 
+	"golang.org/x/net/http/httpguts"
+
 	"system1/platform/internal/apperr"
 	"system1/platform/internal/httpx"
 )
@@ -43,6 +45,12 @@ func (c *Client) Open(ctx context.Context, url string, headers map[string]string
 		return nil, "", fmt.Errorf("open source: %w", err)
 	}
 	for name, value := range headers {
+		if !httpguts.ValidHeaderFieldName(name) {
+			return nil, "", apperr.Invalid(fmt.Sprintf("source header name %q is invalid", name))
+		}
+		if !httpguts.ValidHeaderFieldValue(value) {
+			return nil, "", apperr.Invalid(fmt.Sprintf("source header %q has an invalid value", name))
+		}
 		if isTransportHeader(name) {
 			return nil, "", apperr.Invalid(fmt.Sprintf("source header %q is not allowed", name))
 		}
