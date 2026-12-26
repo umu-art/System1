@@ -1,10 +1,14 @@
+import base64
 import os
 from datetime import UTC, datetime
 from pathlib import Path
+from time import time
 from uuid import uuid4
 
+import jwt
 import psycopg
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
@@ -63,3 +67,30 @@ def santa():
         return owner, service, start
 
     return seed
+
+
+@pytest.fixture
+def issuer(monkeypatch):
+    private = Ed25519PrivateKey.generate()
+    monkeypatch.setenv(
+        "JWT_PUBLIC_KEY",
+        base64.b64encode(private.public_key().public_bytes_raw()).decode(),
+    )
+
+    def issue(user_id, ttl=600, role="classic"):
+        now = int(time())
+        return jwt.encode(
+            {"sub": str(user_id), "iat": now, "exp": now + ttl, "role": role},
+            private,
+            algorithm="EdDSA",
+        )
+
+    return issue
+
+
+@pytest.fixture(autouse=True)
+def isolated_settings(monkeypatch):
+    for key in ("DATABASE_URL", "METRICS_WRITER_URL"):
+        monkeypatch.setenv(key, "host=127.0.0.1 port=1 dbname=unconfigured")
+    monkeypatch.setenv("METRICS_JOB_KEY", "test-job")
+    monkeypatch.delenv("METRICS_REQUESTS_PER_MINUTE", raising=False)

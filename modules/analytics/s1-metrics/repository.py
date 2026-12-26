@@ -35,6 +35,23 @@ class MetricsRepository:
     def __init__(self, conn):
         self.conn = conn
 
+    def user_role(self, user_id):
+        row = self.conn.execute(
+            "select role from owners.owners where id = %s and not removed", (user_id,)
+        ).fetchone()
+        return row[0] if row else None
+
+    def can_see_service(self, service_id, user_id, can_see_all):
+        return self.conn.execute(
+            """
+            select exists (
+                select 1 from owners.services
+                where id = %s and not removed and (%s::boolean or owner_id = %s)
+            )
+            """,
+            (service_id, can_see_all, user_id),
+        ).fetchone()[0]
+
     def owner(self, service):
         row = self.conn.execute(
             """
@@ -151,6 +168,12 @@ class Database:
                 conn.execute("set local lock_timeout = '300ms'")
                 conn.execute("set local max_parallel_workers_per_gather = 0")
             yield MetricsRepository(conn)
+
+    def check_ready(self):
+        if self.read is None:
+            raise ConnectionError("Read pool not configured")
+        with self.read.connection(timeout=0.5) as conn:
+            ConnectionPool.check_connection(conn)
 
     def close(self):
         for pool in (self.read, self.write):

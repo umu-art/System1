@@ -3,11 +3,10 @@ import io
 import secrets
 import socket
 from threading import Thread
-from time import monotonic, sleep, time
+from time import monotonic, sleep
 from uuid import uuid4
 
 import httpx
-import jwt
 import psycopg
 import pytest
 import uvicorn
@@ -18,19 +17,18 @@ ROOT = "/api/metrics"
 
 
 @pytest.fixture
-def backend(temporary_dsn, santa, monkeypatch):
+def backend(temporary_dsn, santa, monkeypatch, issuer):
     with psycopg.connect(temporary_dsn) as conn:
         owner, service, stamp = santa(conn)
-    secret, job = secrets.token_hex(32), secrets.token_hex(32)
+        other = uuid4()
+        conn.execute(
+            "insert into owners.owners(id,email) values (%s,%s)",
+            (other, f"{other}@example.invalid"),
+        )
+    job = secrets.token_hex(32)
     monkeypatch.setenv("DATABASE_URL", temporary_dsn)
     monkeypatch.setenv("METRICS_WRITER_URL", temporary_dsn)
-    monkeypatch.setenv("JWT_SECRET", secret)
     monkeypatch.setenv("METRICS_JOB_KEY", job)
-
-    def token(identity):
-        return jwt.encode(
-            {"sub": str(identity), "exp": int(time()) + 300}, secret, algorithm="HS256"
-        )
 
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -50,7 +48,7 @@ def backend(temporary_dsn, santa, monkeypatch):
             ) as client:
                 day = stamp.date().isoformat()
                 params = {"serviceId": str(service), "first": day, "last": day}
-                yield client, params, token(owner), token(uuid4()), job
+                yield client, params, issuer(owner), issuer(other, role="admin"), job
         finally:
             server.should_exit = True
             thread.join(timeout=10)
@@ -96,13 +94,15 @@ def test_scheduler_to_dashboard(backend):
 
     def refresh(key):
         return client.post(
-            ROOT + "/internal/snapshot",
+            "/internal/metrics/snapshot",
             params={"serviceId": params["serviceId"], "day": params["first"]},
             headers={"X-Metrics-Key": key},
         )
 
     assert refresh("wrong").status_code == 401
-    assert snapshot().status_code == 409
+    assert client.post(ROOT + "/internal/snapshot").status_code == 404
+    assert client.get("/readyz").status_code == 200
+    assert snapshot().raise_for_status().json()["missingDates"] == [params["first"]]
     client.cookies.clear()
     first = refresh(job).raise_for_status().json()
     assert first["rows"] > 0 and first["day"] == params["first"]
@@ -116,3 +116,35 @@ def test_scheduler_to_dashboard(backend):
     repeated = snapshot().raise_for_status().json()
     assert repeated["summary"] == report["summary"]
     assert repeated["asOf"] != report["asOf"]
+
+
+def test_snapshot_gap_is_invalidated_after_refresh(backend):
+    client, params, token, _, job = backend
+    client.cookies.set("s1_token", token)
+
+    def refresh(day):
+        client.post(
+            "/internal/metrics/snapshot",
+            params={"serviceId": params["serviceId"], "day": day},
+            headers={"X-Metrics-Key": job},
+        ).raise_for_status()
+
+    def report():
+        return (
+            client.get(
+                ROOT + "/dashboard/overview",
+                params={**params, "last": "2024-12-03", "mode": "snapshot"},
+            )
+            .raise_for_status()
+            .json()
+        )
+
+    refresh("2024-12-01")
+    refresh("2024-12-03")
+    gap = report()
+    assert gap["missingDates"] == ["2024-12-02"] and not gap["complete"]
+    assert len(gap["series"]) == 2 and gap["summary"] == []
+    refresh("2024-12-02")
+    full = report()
+    assert full["complete"] and full["missingDates"] == []
+    assert len(full["series"]) == 3 and full["summary"]

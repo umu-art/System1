@@ -5,13 +5,14 @@ from threading import Lock
 from time import monotonic
 from zoneinfo import ZoneInfo
 
+from access import InactiveUser, User
 from catalog import CATALOG
 
 MOSCOW = ZoneInfo("Europe/Moscow")
 DAY = timedelta(days=1)
 
 
-class MissingSnapshot(Exception):
+class InvalidRequest(ValueError):
     pass
 
 
@@ -37,10 +38,21 @@ def calculate(row):
 
 def bounds(first, last):
     if not 0 <= (last - first).days < 31 or first.year < 1971 or last.year > 9998:
-        raise ValueError("Ожидается период от 1 до 31 дня")
+        raise InvalidRequest("Ожидается период от 1 до 31 дня")
     return datetime.combine(first, time.min, MOSCOW), datetime.combine(
         last + DAY, time.min, MOSCOW
     )
+
+
+def coverage(first, last, mode, stamp, series):
+    requested = [first + DAY * n for n in range((last - first).days + 1)]
+    if mode == "snapshot":
+        ready = {row["period"].astimezone(MOSCOW).date() for row in series}
+        return [day for day in requested if day not in ready], []
+    today = stamp.astimezone(MOSCOW).date()
+    return [day for day in requested if day > today], [
+        today
+    ] if today in requested else []
 
 
 def fields(section, mode, metric):
@@ -55,7 +67,7 @@ def fields(section, mode, metric):
         ids = ["attempts", "purchases", "paymentRate"]
     if metric is not None:
         if metric not in ids:
-            raise ValueError("Показатель недоступен для этого источника")
+            raise InvalidRequest("Показатель недоступен для этого источника")
         return [metric]
     return ids
 
@@ -87,10 +99,17 @@ class MetricsService:
         self.cache = OrderedDict()
         self.lock = Lock()
 
+    def active_user(self, identity):
+        with self.db.repository() as repo:
+            role = repo.user_role(identity)
+        if role is None:
+            raise InactiveUser
+        return User(identity, role)
+
     def refresh(self, service, day):
         start, end = bounds(day, day)
         if day >= datetime.now(MOSCOW).date():
-            raise ValueError("Нужен завершённый день")
+            raise InvalidRequest("Нужен завершённый день")
         with self.db.repository(write=True) as repo:
             if not repo.owner(service):
                 raise PermissionError
@@ -99,27 +118,26 @@ class MetricsService:
         return count
 
     def read(
-        self, owner, service, first, last, channel, mode, interval, section, metric
+        self, user: User, service, first, last, channel, mode, interval, section, metric
     ):
         start, end = bounds(first, last)
         snapshot = mode == "snapshot"
         if interval == "hour" and (snapshot or (last - first).days >= 7):
-            raise ValueError("Почасовой ряд доступен в realtime до семи дней")
+            raise InvalidRequest("Почасовой ряд доступен в realtime до семи дней")
         ids = fields(section, mode, metric)
         platform = None if channel == "all" else channel
         with self.db.repository() as repo:
-            if repo.owner(service) != owner:
-                raise PermissionError
+            user.check_service(repo, service)
             if snapshot:
                 days = repo.daily(service, first, last, platform)
-                if len(days) != (last - first).days + 1:
-                    raise MissingSnapshot
+                if not days:
+                    return ids, None, {}, []
                 stamp = min(d["refreshed"] for d in days)
-                version = tuple(d["refreshed"] for d in days)
+                version = tuple((d["day"], d["refreshed"]) for d in days)
             else:
                 stamp = datetime.now(UTC)
                 version = None
-            key = (owner, service, first, last, platform, mode, interval, version)
+            key = (user.id, service, first, last, platform, mode, interval, version)
             with self.lock:
                 hit = self.cache.get(key)
             if hit and hit[0] > monotonic():
@@ -127,6 +145,8 @@ class MetricsService:
             rows = repo.totals(service, start, end, platform, snapshot, interval)
         if snapshot:
             total, series = snapshot_rows(rows, days)
+            if len(days) != (last - first).days + 1:
+                total = {}
         else:
             total = calculate(rows[0]) if rows else {}
             series = list(map(calculate, rows[1:]))

@@ -6,6 +6,8 @@ from uuid import uuid4
 import jwt
 import psycopg
 import pytest
+from access import User
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 from main import app
 from repository import MetricsRepository
@@ -16,8 +18,7 @@ ROOT = "/api/metrics"
 pytestmark = pytest.mark.integration
 
 
-def test_public(monkeypatch):
-    monkeypatch.setenv("JWT_SECRET", secrets.token_hex(32))
+def test_public(issuer):
     with TestClient(app) as client:
         assert client.get(ROOT + "/info").json()["service"] == "s1-metrics"
         assert client.get(ROOT + "/catalog").status_code == 401
@@ -25,9 +26,8 @@ def test_public(monkeypatch):
         assert client.get(ROOT + "/catalog").status_code == 401
 
 
-def test_routes(monkeypatch, test_dsn, santa):
+def test_routes(monkeypatch, test_dsn, santa, issuer):
     key = secrets.token_hex(32)
-    monkeypatch.setenv("JWT_SECRET", key)
     monkeypatch.setenv("METRICS_JOB_KEY", key)
     day = "2024-12-01"
     with (
@@ -46,19 +46,14 @@ def test_routes(monkeypatch, test_dsn, santa):
         monkeypatch.setattr(app.state.metrics.db, "repository", repository)
 
         def login(who, ttl=600):
-            client.cookies.set(
-                "s1_token",
-                jwt.encode(
-                    {"sub": str(who), "exp": int(time()) + ttl}, key, algorithm="HS256"
-                ),
-            )
+            client.cookies.set("s1_token", issuer(who, ttl))
 
         def get(path, **params):
             return client.get(ROOT + "/" + path, params={**args, **params})
 
         def refresh(secret):
             return client.post(
-                ROOT + "/internal/snapshot",
+                "/internal/metrics/snapshot",
                 params={"serviceId": service, "day": day},
                 headers={"X-Metrics-Key": secret},
             )
@@ -67,7 +62,10 @@ def test_routes(monkeypatch, test_dsn, santa):
         assert get("dashboard/overview").status_code == 401
         login(owner)
         assert client.get(ROOT + "/catalog").json()["metrics"]
-        assert get("audience", mode="snapshot").status_code == 409
+        missing = get("audience", mode="snapshot").json()
+        assert missing["complete"] is False and missing["missingDates"] == [day]
+        assert missing["summary"] == missing["series"] == []
+        assert "asOf" not in missing
         assert get("timeseries", metric="apiCost").status_code == 422
         assert get("timeseries", metric="active", channel="invalid").status_code == 422
         assert get("dashboard/overview", last="2025-01-02").status_code == 422
@@ -99,15 +97,41 @@ def test_routes(monkeypatch, test_dsn, santa):
         assert all(item.get("value", 0) is not None for item in snap["summary"])
         vals = {r["id"]: r.get("value") for r in snap["summary"]}
         assert vals["wau"] == vals["mau"] == 116 and "gross" not in vals
-        assert get("audience", mode="snapshot", last="2024-12-02").status_code == 409
-        login(uuid4())
+        assert snap["complete"] and not snap["missingDates"]
+        incomplete = get("audience", mode="snapshot", last="2024-12-02").json()
+        assert (
+            incomplete["missingDates"] == ["2024-12-02"] and not incomplete["complete"]
+        )
+        assert len(incomplete["series"]) == 1 and not incomplete["summary"]
+        export = get("export", mode="snapshot", last="2024-12-02")
+        assert export.headers["X-Metrics-Complete"] == "false"
+        assert export.headers["X-Metrics-Missing-Dates"] == "2024-12-02"
+        outsider = uuid4()
+        login(outsider)
+        assert client.get(ROOT + "/catalog").status_code == 401
+        db.execute(
+            "insert into owners.owners(id,email,role) values(%s,%s,'admin')",
+            (outsider, f"{outsider}@example.invalid"),
+        )
+        assert get("dashboard/overview", last="2024-12-14").status_code == 200
+        assert get("timing").status_code == 200
+        assert get("export").status_code == 200
+        db.execute("update owners.owners set role='classic' where id=%s", (outsider,))
         assert get("dashboard/overview", last="2024-12-14").status_code == 404
         assert get("timing").status_code == 404
+        assert get("export").status_code == 404
+        db.execute("update owners.owners set removed=true where id=%s", (outsider,))
+        assert get("dashboard/overview").status_code == 401
+        assert client.get(ROOT + "/catalog").status_code == 401
 
 
 @pytest.mark.parametrize("param", ["channel", "mode", "interval"])
-def test_generated_filters_reject_unknown_values(param):
+def test_generated_filters_reject_unknown_values(param, issuer, monkeypatch):
     with TestClient(app) as client:
+        monkeypatch.setattr(
+            app.state.metrics, "active_user", lambda identity: User(identity, "classic")
+        )
+        client.cookies.set("s1_token", issuer(uuid4()))
         response = client.get(
             ROOT + "/dashboard/overview",
             params={
@@ -121,17 +145,114 @@ def test_generated_filters_reject_unknown_values(param):
         assert response.json()["detail"][0]["loc"] == ["query", param]
 
 
-def test_owner_cookie_configuration(monkeypatch):
-    key = secrets.token_hex(32)
-    monkeypatch.setenv("AUTH_COOKIE_NAME", "test_owner")
-    monkeypatch.setenv("JWT_SECRET", key)
-    token = jwt.encode(
-        {"sub": str(uuid4()), "exp": int(time()) + 300}, key, algorithm="HS256"
-    )
+@pytest.mark.parametrize("value", ["", "invalid!", "YWJj"])
+def test_required_public_key(monkeypatch, value):
+    monkeypatch.setenv("JWT_PUBLIC_KEY", value)
+    with pytest.raises(ValueError, match="JWT_PUBLIC_KEY"), TestClient(app):
+        pass
+
+
+def test_reject_other_signers_and_invalid_subject(issuer):
+    claims = {"sub": str(uuid4()), "exp": int(time()) + 600}
     with TestClient(app) as client:
-        client.cookies.set("s1_token", token)
-        assert client.get(ROOT + "/catalog").status_code == 401
-        client.cookies.set("test_owner", token)
-        assert client.get(ROOT + "/catalog").status_code == 200
-        monkeypatch.delenv("JWT_SECRET")
-        assert client.get(ROOT + "/catalog").status_code == 503
+        for bad in (
+            jwt.encode(claims, secrets.token_hex(32), algorithm="HS256"),
+            jwt.encode(claims, Ed25519PrivateKey.generate(), algorithm="EdDSA"),
+            issuer("invalid"),
+            issuer(uuid4(), ttl=-1),
+        ):
+            client.cookies.set("s1_token", bad)
+            assert client.get(ROOT + "/catalog").status_code == 401
+
+
+@pytest.mark.parametrize(
+    "key", ["DATABASE_URL", "METRICS_WRITER_URL", "METRICS_JOB_KEY"]
+)
+def test_missing_settings_fail_startup(issuer, monkeypatch, key):
+    monkeypatch.delenv(key)
+    with pytest.raises(ValueError, match=key), TestClient(app):
+        pass
+
+
+def test_readiness_and_error_boundaries(issuer, monkeypatch):
+    def offline():
+        raise ConnectionError("private diagnostic")
+
+    def unexpected(*args):
+        raise ValueError("private diagnostic")
+
+    with TestClient(app) as client:
+        monkeypatch.setattr(app.state.metrics.db, "check_ready", offline)
+        assert client.get("/healthz").status_code == 200
+        assert client.get("/readyz").status_code == 503
+        monkeypatch.setattr(app.state.metrics, "active_user", unexpected)
+        client.cookies.set("s1_token", issuer(uuid4()))
+        result = client.get(ROOT + "/catalog")
+        assert result.status_code == 500
+        assert "private diagnostic" not in result.text
+
+
+def test_snapshot_is_independent_of_report_timeouts_and_request_rate(
+    issuer, monkeypatch
+):
+    from psycopg_pool import PoolTimeout
+
+    def slow(*args):
+        raise PoolTimeout
+
+    with TestClient(app) as client:
+        service = app.state.metrics
+        monkeypatch.setattr(
+            service, "active_user", lambda identity: User(identity, "classic")
+        )
+        monkeypatch.setattr(service, "read", slow)
+        monkeypatch.setattr(service, "refresh", lambda *_: 1)
+        client.cookies.set("s1_token", issuer(uuid4()))
+        for _ in range(6):
+            params = {
+                "serviceId": str(uuid4()),
+                "first": "2024-12-01",
+                "last": "2024-12-01",
+            }
+            assert (
+                client.get(ROOT + "/dashboard/overview", params=params).status_code
+                == 503
+            )
+        client.cookies.clear()
+        for _ in range(100):
+            response = client.post(
+                "/internal/metrics/snapshot",
+                params={"serviceId": str(uuid4()), "day": "2024-12-01"},
+                headers={"X-Metrics-Key": "test-job"},
+            )
+            assert response.status_code == 200
+
+
+def test_realtime_partial_day_even_when_empty(issuer, monkeypatch):
+    from datetime import UTC, datetime
+
+    with TestClient(app) as client:
+        service = app.state.metrics
+        monkeypatch.setattr(
+            service, "active_user", lambda identity: User(identity, "classic")
+        )
+        monkeypatch.setattr(
+            service,
+            "read",
+            lambda *_: ([], datetime(2024, 12, 1, 21, tzinfo=UTC), {}, []),
+        )
+        client.cookies.set("s1_token", issuer(uuid4()))
+        params = {
+            "serviceId": str(uuid4()),
+            "first": "2024-12-01",
+            "last": "2024-12-02",
+        }
+        data = client.get(ROOT + "/dashboard/overview", params=params).json()
+        assert data["complete"] is False
+        assert data["partialDates"] == ["2024-12-02"] and data["missingDates"] == []
+        assert (
+            client.get(ROOT + "/export", params=params).headers[
+                "X-Metrics-Partial-Dates"
+            ]
+            == "2024-12-02"
+        )

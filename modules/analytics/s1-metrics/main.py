@@ -7,15 +7,16 @@ from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from io import StringIO
 from time import monotonic
-from uuid import UUID
 
-import jwt
 import psycopg
 import uvicorn
+from access import InactiveUser
+from auth import authenticated_id, parse_public_key
 from catalog import CATALOG
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from load_guard import LoadGuard
-from metrics_service import MetricsService, MissingSnapshot
+from load_guard import LoadGuard, ReadGuards
+from metrics_service import InvalidRequest, MetricsService, coverage
+from psycopg.conninfo import conninfo_to_dict
 from psycopg_pool import PoolTimeout, TooManyRequests
 from repository import Database
 from s1_metrics_api.apis.metrics_api import router
@@ -32,6 +33,18 @@ request_context = ContextVar("metrics_request")
 async def bind_request(request: Request):
     token = request_context.set(request)
     try:
+        if request.scope["route"].path not in {
+            "/api/metrics/info",
+            "/internal/metrics/snapshot",
+        }:
+            identity = authenticated_id(request)
+            throttle(identity, request.app.state.requests_per_minute)
+            request.state.user = await execute(
+                request.app.state.metrics.active_user,
+                identity,
+                identity=identity,
+                login=True,
+            )
         yield
     finally:
         request_context.reset(token)
@@ -39,10 +52,24 @@ async def bind_request(request: Request):
 
 @asynccontextmanager
 async def lifespan(app):
-    db = Database(os.getenv("DATABASE_URL"), os.getenv("METRICS_WRITER_URL"))
+    app.state.jwt_public_key = parse_public_key(os.getenv("JWT_PUBLIC_KEY", ""))
+    for key in ("DATABASE_URL", "METRICS_WRITER_URL", "METRICS_JOB_KEY"):
+        if not os.getenv(key, "").strip():
+            raise ValueError(f"{key} is required")
+    for key in ("DATABASE_URL", "METRICS_WRITER_URL"):
+        try:
+            conninfo_to_dict(os.environ[key])
+        except psycopg.Error:
+            raise ValueError(f"{key} is invalid") from None
+    app.state.job_key = os.environ["METRICS_JOB_KEY"].encode()
+    app.state.requests_per_minute = int(os.getenv("METRICS_REQUESTS_PER_MINUTE", "30"))
+    if app.state.requests_per_minute < 1:
+        raise ValueError("METRICS_REQUESTS_PER_MINUTE must be positive")
+    db = Database(os.environ["DATABASE_URL"], os.environ["METRICS_WRITER_URL"])
     app.state.metrics = MetricsService(db)
     app.state.limits = OrderedDict()
-    app.state.guard = LoadGuard()
+    app.state.read_guards = ReadGuards()
+    app.state.jobs = LoadGuard(capacity=1)
     try:
         yield
     finally:
@@ -65,47 +92,31 @@ def throttle(key, maximum):
     hits.append(now)
 
 
-def owner():
-    key = os.getenv("JWT_SECRET")
-    cookie = request_context.get().cookies.get(
-        os.getenv("AUTH_COOKIE_NAME", "s1_token")
-    )
-    if cookie and not key:
-        raise HTTPException(503, "Не настроена проверка входа владельца.")
-    if cookie:
-        try:
-            claims = jwt.decode(
-                cookie, key, algorithms=["HS256"], options={"require": ["exp", "sub"]}
-            )
-            identity = UUID(claims["sub"])
-            if identity.int:
-                return identity
-        except (
-            jwt.InvalidTokenError,
-            ValueError,
-            TypeError,
-            AttributeError,
-            OverflowError,
-        ):
-            pass
-    raise HTTPException(401, "Требуется вход")
-
-
-async def execute(fn, *args):
+async def execute(fn, *args, identity=None, login=False):
+    state = request_context.get().app.state
     try:
-        guard = request_context.get().app.state.guard
-        return await guard.run(fn, args, run_in_threadpool)
+        if identity is None:
+            return await state.jobs.run(fn, args, run_in_threadpool)
+        return await state.read_guards.run(identity, login, fn, args, run_in_threadpool)
+    except InactiveUser:
+        raise HTTPException(401, "Требуется вход") from None
     except PermissionError:
         raise HTTPException(404, "Сервис недоступен")
-    except MissingSnapshot:
-        raise HTTPException(409, "Снимок за выбранные дни ещё не готов")
-    except ValueError as exc:
+    except InvalidRequest as exc:
         raise HTTPException(422, str(exc))
     except (psycopg.Error, PoolTimeout, TooManyRequests, ConnectionError) as exc:
         logging.getLogger(__name__).warning(
-            "Metrics unavailable (%s)", type(exc).__name__
+            "Operation %s unavailable: %s SQLSTATE=%s",
+            fn.__name__,
+            type(exc).__name__,
+            getattr(exc, "sqlstate", None),
         )
-        raise HTTPException(503, "Аналитика временно недоступна")
+        raise HTTPException(503, "Аналитика временно недоступна") from None
+    except ValueError:
+        logging.getLogger(__name__).exception(
+            "Invalid internal value in %s", fn.__name__
+        )
+        raise HTTPException(500, "Ошибка обработки данных") from None
 
 
 class MetricsApi(BaseMetricsApi):
@@ -113,7 +124,6 @@ class MetricsApi(BaseMetricsApi):
         return ServiceInfoDto(service="s1-metrics", env=os.getenv("S1_ENV", "local"))
 
     async def get_metrics_catalog(self):
-        owner()
         return MetricsCatalogDto(
             metrics=[
                 {
@@ -130,12 +140,10 @@ class MetricsApi(BaseMetricsApi):
     async def _read(
         self, service_id, first, last, channel, mode, interval, section, metric=None
     ):
-        identity = owner()
-        throttle(identity, 30)
-        service = request_context.get().app.state.metrics
+        request = request_context.get()
         ids, stamp, total, rows = await execute(
-            service.read,
-            identity,
+            request.app.state.metrics.read,
+            request.state.user,
             service_id,
             first,
             last,
@@ -144,7 +152,9 @@ class MetricsApi(BaseMetricsApi):
             interval or "day",
             section,
             metric,
+            identity=request.state.user.id,
         )
+        missing, partial = coverage(first, last, mode, stamp, rows)
 
         def values(row):
             return (
@@ -163,6 +173,9 @@ class MetricsApi(BaseMetricsApi):
             serviceId=service_id,
             mode=mode or "realtime",
             asOf=stamp,
+            complete=not (missing or partial),
+            missingDates=missing,
+            partialDates=partial,
             summary=values(total),
             series=[{"period": r["period"], "values": values(r)} for r in rows],
         )
@@ -231,16 +244,18 @@ class MetricsApi(BaseMetricsApi):
         return Response(
             out.getvalue(),
             media_type="text/csv",
-            headers={"Content-Disposition": "attachment; filename=metrics.csv"},
+            headers={
+                "Content-Disposition": "attachment; filename=metrics.csv",
+                "X-Metrics-Complete": str(report.complete).lower(),
+                "X-Metrics-Missing-Dates": ",".join(map(str, report.missing_dates)),
+                "X-Metrics-Partial-Dates": ",".join(map(str, report.partial_dates)),
+            },
         )
 
     async def refresh_metrics_snapshot(self, service_id, day, x_metrics_key):
-        secret = os.getenv("METRICS_JOB_KEY")
-        if not secret or not secrets.compare_digest(
-            secret.encode(), x_metrics_key.encode()
-        ):
+        secret = request_context.get().app.state.job_key
+        if not secrets.compare_digest(secret, x_metrics_key.encode()):
             raise HTTPException(401, "Неверный ключ планировщика")
-        throttle("snapshot", 60)
         rows = await execute(
             request_context.get().app.state.metrics.refresh, service_id, day
         )
@@ -269,8 +284,17 @@ async def private_responses(request, call_next):
 
 
 @app.get("/healthz")
-@app.get("/readyz")
 def health():
+    return {"status": "ok"}
+
+
+@app.get("/readyz")
+def ready(request: Request):
+    try:
+        request.app.state.metrics.db.check_ready()
+    except (psycopg.Error, PoolTimeout, TooManyRequests, ConnectionError) as exc:
+        logging.getLogger(__name__).warning("Readiness failed: %s", type(exc).__name__)
+        raise HTTPException(503, "Аналитика временно недоступна") from None
     return {"status": "ok"}
 
 

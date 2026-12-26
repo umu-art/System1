@@ -4,6 +4,7 @@ from unittest.mock import MagicMock
 
 import metrics_service
 import pytest
+from access import User
 from metrics_service import (
     MetricsService,
     bounds,
@@ -97,7 +98,7 @@ def test_rolling_metrics_use_last_day_even_without_events():
 def test_cache_respects_channel_expiration_and_revoked_access(monkeypatch):
     db = MagicMock()
     repo = db.repository.return_value.__enter__.return_value
-    repo.owner.return_value = "owner"
+    repo.can_see_service.return_value = True
     repo.totals.return_value = []
     service = MetricsService(db)
     now = 100
@@ -105,7 +106,15 @@ def test_cache_respects_channel_expiration_and_revoked_access(monkeypatch):
 
     def read(channel):
         return service.read(
-            "owner", "app", DAY, DAY, channel, "realtime", "day", "overview", None
+            User("owner", "classic"),
+            "app",
+            DAY,
+            DAY,
+            channel,
+            "realtime",
+            "day",
+            "overview",
+            None,
         )
 
     read("all")
@@ -117,7 +126,17 @@ def test_cache_respects_channel_expiration_and_revoked_access(monkeypatch):
     now += 1
     read("all")
     assert repo.totals.call_count == 3
-    repo.owner.return_value = "another"
+    repo.can_see_service.return_value = False
     with pytest.raises(PermissionError):
         read("all")
     assert repo.totals.call_count == 3
+
+
+def test_coverage_uses_moscow_day_at_read_time():
+    stamp = datetime(2024, 12, 1, 21, 0, tzinfo=UTC)
+    missing, partial = metrics_service.coverage(
+        DAY, DAY + 2 * timedelta(days=1), "realtime", stamp, []
+    )
+    assert partial == [date(2024, 12, 2)]
+    assert missing == [date(2024, 12, 3)]
+    assert metrics_service.coverage(DAY, DAY, "realtime", stamp, []) == ([], [])
