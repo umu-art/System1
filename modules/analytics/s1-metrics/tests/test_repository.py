@@ -1,0 +1,112 @@
+from datetime import timedelta
+
+import psycopg
+import pytest
+from metrics_service import bounds
+from repository import Database, MetricsRepository
+
+pytestmark = pytest.mark.integration
+
+
+def test_reader_cannot_mutate_data(test_dsn):
+    db = Database(test_dsn)
+    try:
+        with (
+            pytest.raises(psycopg.errors.ReadOnlySqlTransaction),
+            db.repository() as repo,
+        ):
+            repo.conn.execute("delete from metrics.daily where false")
+        with db.repository() as repo:
+            assert repo.conn.execute("show statement_timeout").fetchone() == ("3s",)
+            assert repo.conn.execute(
+                "show max_parallel_workers_per_gather"
+            ).fetchone() == ("0",)
+    finally:
+        db.close()
+
+
+def test_snapshot_rollback_preserves_previous_day(test_dsn, santa):
+    with psycopg.connect(test_dsn) as conn, conn.transaction(force_rollback=True):
+        _, service, stamp = santa(conn)
+        repo = MetricsRepository(conn)
+        day = stamp.date()
+        start, end = bounds(day, day)
+        repo.replace_hours(service, start, end)
+        repo.save_day(service, start, end)
+
+        def stored():
+            return repo.totals(service, start, end, None, True), repo.daily(
+                service, day, day, None
+            )
+
+        before = stored()
+        assert before[0][0]["active"] == before[1][0]["wau"] == 116
+        with pytest.raises(psycopg.errors.DivisionByZero), conn.transaction():
+            conn.execute(
+                "update sales.connections set test=true where service_id=%s", (service,)
+            )
+            repo.replace_hours(service, start, end)
+            assert stored()[0][0]["gross"] == 0
+            conn.execute("select 1/0")
+        assert stored() == before
+
+
+def test_refunds_and_test_shops(test_dsn, santa):
+    with psycopg.connect(test_dsn) as conn, conn.transaction(force_rollback=True):
+        _, service, stamp = santa(conn)
+        repo = MetricsRepository(conn)
+        start, end = bounds(stamp.date(), stamp.date() + timedelta(days=13))
+
+        def live():
+            return repo.totals(service, start, end, None, False)[0]
+
+        assert live()["returned"] == 3000
+        conn.execute(
+            "update sales.connections set test=true where service_id=%s", (service,)
+        )
+        row = live()
+        assert row["gross"] == row["returned"] == row["attempts"] == 0
+        assert row["active"] == 1000
+
+
+def test_provider_refund_without_local_refund(test_dsn, santa):
+    with psycopg.connect(test_dsn) as conn, conn.transaction(force_rollback=True):
+        _, service, stamp = santa(conn)
+        repo = MetricsRepository(conn)
+        start, end = bounds(stamp.date(), stamp.date() + timedelta(days=13))
+        conn.execute(
+            """update sales.payments set provider_refunded_amount=amount, run_id=null
+               where service_id=%s and order_id='7-1'""",
+            (service,),
+        )
+        repo.replace_hours(service, start, end)
+        for snapshot in (False, True):
+            row = repo.totals(service, start, end, None, snapshot)[0]
+            assert row["gross"] == 60000
+            assert row["refunds"] == 7 and row["returned"] == 3500
+
+
+def test_snapshot_identity_and_audit_columns(test_dsn, santa):
+    with psycopg.connect(test_dsn) as conn, conn.transaction(force_rollback=True):
+        _, service, stamp = santa(conn)
+        repo = MetricsRepository(conn)
+        start, end = bounds(stamp.date(), stamp.date())
+        repo.replace_hours(service, start, end)
+        repo.save_day(service, start, end)
+        hourly = conn.execute(
+            "select id,created,updated from metrics.hourly where service_id=%s limit 1",
+            (service,),
+        ).fetchone()
+        assert hourly[0] and hourly[1] and hourly[2] is None
+
+        def daily():
+            return conn.execute(
+                "select id,created,updated from metrics.daily where service_id=%s and platform='all'",
+                (service,),
+            ).fetchall()
+
+        (before,) = daily()
+        assert before[0] and before[1] and before[2] is None
+        repo.save_day(service, start, end)
+        (after,) = daily()
+        assert after[:2] == before[:2] and after[2] is not None
