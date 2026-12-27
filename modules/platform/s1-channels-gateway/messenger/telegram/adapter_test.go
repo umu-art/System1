@@ -85,7 +85,7 @@ func TestSetWebhook(t *testing.T) {
 		require.Equal(t, map[string]any{
 			"url":             "https://example.com/hook",
 			"secret_token":    "s",
-			"allowed_updates": []any{"message", "callback_query"},
+			"allowed_updates": []any{"message", "callback_query", "my_chat_member"},
 		}, p)
 	})
 

@@ -24,9 +24,20 @@ func withDialog(d *deps) (clientID, dialogID uuid.UUID) {
 	return clientID, dialogID
 }
 
+var dialogStatesWithoutReply = map[dialogsapi.SendRestriction]func(d *deps){
+	dialogsapi.SENDRESTRICTION_CLIENT_BLOCKED_BOT: func(d *deps) { d.q.dialog.Status = "client_blocked_bot" },
+	dialogsapi.SENDRESTRICTION_CLIENT_BLOCKED:     func(d *deps) { d.q.blocked, d.q.participant.Blocked = true, true },
+	dialogsapi.SENDRESTRICTION_CLIENT_RESTRICTED:  func(d *deps) { d.q.restricted, d.q.participant.Restricted = true, true },
+}
+
 func postMessage(t *testing.T, d *deps, body map[string]any) (int, dialogsapi.MessageDto) {
 	t.Helper()
-	rec := testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/message", body)
+	return postMessageTo(t, d, "/api/dialogs/message", body)
+}
+
+func postMessageTo(t *testing.T, d *deps, path string, body map[string]any) (int, dialogsapi.MessageDto) {
+	t.Helper()
+	rec := testutil.Do(t, d.server(t), http.MethodPost, path, body)
 	if rec.Code != http.StatusCreated {
 		return rec.Code, dialogsapi.MessageDto{}
 	}
@@ -58,6 +69,17 @@ func TestCreateMessageInbound(t *testing.T) {
 	require.Empty(t, got.DeliveryStatus)
 	require.True(t, d.q.touched)
 	require.Equal(t, []published{{queue: "s1.dialogs.inbound", body: `{"messageId":"` + got.Id + `"}`}}, d.publisher.msgs)
+}
+
+func TestCreateMessageInboundByOwner(t *testing.T) {
+	d := newDeps()
+	d.q.role = "classic"
+	clientID, dialogID := withDialog(d)
+
+	code, got := postMessage(t, d, inbound(clientID, dialogID))
+
+	require.Equal(t, http.StatusCreated, code)
+	require.Equal(t, clientID.String(), got.ClientId)
 }
 
 func TestCreateMessageOnlyFiles(t *testing.T) {
@@ -128,20 +150,33 @@ func TestCreateMessageOutboundButtons(t *testing.T) {
 	}}, d.publisher.msgs)
 }
 
-func TestCreateMessageOutboundNotServed(t *testing.T) {
-	for name, set := range map[string]func(d *deps){
-		"клиент заблокирован или тариф не позволяет": func(d *deps) { d.q.unserved = true },
-		"клиент заблокировал бота":                   func(d *deps) { d.q.dialog.Status = "client_blocked_bot" },
-	} {
-		t.Run(name, func(t *testing.T) {
+func TestInternalCreateMessageOutboundNotServed(t *testing.T) {
+	for restriction, set := range dialogStatesWithoutReply {
+		t.Run(string(restriction), func(t *testing.T) {
 			d := newDeps()
 			_, dialogID := withDialog(d)
 			set(d)
 
-			code, got := postMessage(t, d, map[string]any{"dialogId": dialogID, "direction": "outbound", "text": "Ответ"})
+			code, got := postMessageTo(t, d, "/internal/dialogs/message", map[string]any{"dialogId": dialogID, "direction": "outbound", "text": "Ответ"})
 
 			require.Equal(t, http.StatusCreated, code)
 			require.Equal(t, dialogsapi.MESSAGEDELIVERYSTATUS_FAILED, got.DeliveryStatus)
+			require.Empty(t, d.publisher.msgs)
+		})
+	}
+}
+
+func TestCreateMessageOutboundNotServed(t *testing.T) {
+	for restriction, set := range dialogStatesWithoutReply {
+		t.Run(string(restriction), func(t *testing.T) {
+			d := newDeps()
+			_, dialogID := withDialog(d)
+			set(d)
+
+			code, _ := postMessage(t, d, map[string]any{"dialogId": dialogID, "direction": "outbound", "text": "Ответ"})
+
+			require.Equal(t, http.StatusConflict, code)
+			require.Nil(t, d.q.newMessage)
 			require.Empty(t, d.publisher.msgs)
 		})
 	}
@@ -166,12 +201,8 @@ func TestCreateMessageDuplicateExternalID(t *testing.T) {
 }
 
 func TestCreateMessageNotForEngine(t *testing.T) {
-	for name, set := range map[string]func(d *deps){
-		"клиент заблокирован владельцем": func(d *deps) { d.q.participant.Blocked = true },
-		"тариф не позволяет":             func(d *deps) { d.q.participant.Restricted = true },
-		"клиент заблокировал бота":       func(d *deps) { d.q.dialog.Status = "client_blocked_bot" },
-	} {
-		t.Run(name, func(t *testing.T) {
+	for restriction, set := range dialogStatesWithoutReply {
+		t.Run(string(restriction), func(t *testing.T) {
 			d := newDeps()
 			clientID, dialogID := withDialog(d)
 			set(d)
@@ -216,6 +247,25 @@ func TestCreateMessageNotFound(t *testing.T) {
 		require.Nil(t, d.q.newMessage)
 		require.Empty(t, d.publisher.msgs)
 	})
+}
+
+func TestCreateMessageForeignDialogLooksMissing(t *testing.T) {
+	d := newDeps()
+	d.q.role = "classic"
+	d.q.serviceVisible = false
+	_, foreignDialogID := withDialog(d)
+	server := d.server(t)
+
+	foreign := testutil.Do(t, server, http.MethodPost, "/api/dialogs/message",
+		map[string]any{"dialogId": foreignDialogID, "direction": "outbound", "text": "Ответ"})
+	missing := testutil.Do(t, server, http.MethodPost, "/api/dialogs/message",
+		map[string]any{"dialogId": uuid.New(), "direction": "outbound", "text": "Ответ"})
+
+	require.Equal(t, http.StatusNotFound, foreign.Code, foreign.Body.String())
+	require.Equal(t, http.StatusNotFound, missing.Code, missing.Body.String())
+	require.Equal(t, missing.Body.String(), foreign.Body.String())
+	require.Nil(t, d.q.newMessage)
+	require.Empty(t, d.publisher.msgs)
 }
 
 func TestCreateMessageInvalid(t *testing.T) {
@@ -271,14 +321,14 @@ func withInbound(d *deps, status string) *sqlc.DialogsMessage {
 
 func takeMessage(t *testing.T, d *deps, body map[string]any) int {
 	t.Helper()
-	return testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/message/take", body).Code
+	return testutil.Do(t, d.server(t), http.MethodPost, "/internal/dialogs/message/take", body).Code
 }
 
 func TestTakeMessage(t *testing.T) {
 	d := newDeps()
 	msg := withInbound(d, "pending")
 
-	rec := testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/message/take", map[string]any{"messageId": msg.ID})
+	rec := testutil.Do(t, d.server(t), http.MethodPost, "/internal/dialogs/message/take", map[string]any{"messageId": msg.ID})
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	got := testutil.DecodeJSON[dialogsapi.MessageDto](t, rec)
@@ -354,17 +404,21 @@ func TestTakeMessageDBError(t *testing.T) {
 
 func markProcessed(t *testing.T, d *deps, body map[string]any) *httptest.ResponseRecorder {
 	t.Helper()
-	return testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/message/processed", body)
+	return testutil.Do(t, d.server(t), http.MethodPost, "/api/dialogs/message/processed", body)
 }
 
 func TestMarkMessageProcessed(t *testing.T) {
-	d := newDeps()
-	d.q.markRows = 1
+	for _, path := range []string{"/api/dialogs/message/processed", "/internal/dialogs/message/processed"} {
+		t.Run(path, func(t *testing.T) {
+			d := newDeps()
+			d.q.markRows = 1
 
-	rec := markProcessed(t, d, map[string]any{"messageId": uuid.New()})
+			rec := testutil.Do(t, d.server(t), http.MethodPost, path, map[string]any{"messageId": uuid.New()})
 
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	require.Empty(t, rec.Body.String())
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			require.Empty(t, rec.Body.String())
+		})
+	}
 }
 
 func TestMarkMessageProcessedNotFound(t *testing.T) {
@@ -394,7 +448,7 @@ func TestMarkMessageProcessedDBError(t *testing.T) {
 
 func reportDelivery(t *testing.T, d *deps, body map[string]any) int {
 	t.Helper()
-	return testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/message/delivery", body).Code
+	return testutil.Do(t, d.server(t), http.MethodPost, "/internal/dialogs/message/delivery", body).Code
 }
 
 func TestReportMessageDeliverySent(t *testing.T) {
@@ -402,7 +456,7 @@ func TestReportMessageDeliverySent(t *testing.T) {
 	d := newDeps()
 	d.q.deliveryRows = 1
 
-	rec := testutil.Do(t, d.server(), http.MethodPost, "/api/dialogs/message/delivery",
+	rec := testutil.Do(t, d.server(t), http.MethodPost, "/internal/dialogs/message/delivery",
 		map[string]any{"messageId": id.String(), "result": "sent", "externalId": "4522"})
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -456,7 +510,7 @@ func TestReportMessageDeliveryInvalid(t *testing.T) {
 
 func getMessage(t *testing.T, d *deps, id, serviceID string) (int, string) {
 	t.Helper()
-	rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/message?id="+id+"&serviceId="+serviceID, nil)
+	rec := testutil.Do(t, d.server(t), http.MethodGet, "/api/dialogs/message?id="+id+"&serviceId="+serviceID, nil)
 	return rec.Code, rec.Body.String()
 }
 
@@ -476,7 +530,7 @@ func TestGetMessage(t *testing.T) {
 	}
 	msg := d.q.message
 
-	rec := testutil.Do(t, d.server(), http.MethodGet,
+	rec := testutil.Do(t, d.server(t), http.MethodGet,
 		"/api/dialogs/message?id="+msg.ID.String()+"&serviceId="+d.q.messageService.String(), nil)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -532,6 +586,7 @@ func TestGetMessageDBError(t *testing.T) {
 func TestListMessages(t *testing.T) {
 	d := newDeps()
 	serviceID, dialogID := uuid.New(), uuid.New()
+	d.q.dialog = &sqlc.DialogsDialog{ID: dialogID, ServiceID: serviceID}
 	d.q.messages = []sqlc.DialogsMessage{{
 		ID:             uuid.New(),
 		DialogID:       dialogID,
@@ -542,7 +597,7 @@ func TestListMessages(t *testing.T) {
 	}}
 	msg := d.q.messages[0]
 
-	rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/message/list?serviceId="+serviceID.String()+
+	rec := testutil.Do(t, d.server(t), http.MethodGet, "/api/dialogs/message/list?serviceId="+serviceID.String()+
 		"&dialogId="+dialogID.String()+"&page=3&size=2", nil)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -563,11 +618,22 @@ func TestListMessages(t *testing.T) {
 	require.Equal(t, sqlc.CountMessagesParams{ServiceID: serviceID, DialogID: &dialogID}, *d.q.countMessages)
 }
 
+func TestListMessagesDialogOfAnotherService(t *testing.T) {
+	d := newDeps()
+	_, dialogID := withDialog(d)
+
+	rec := testutil.Do(t, d.server(t), http.MethodGet,
+		"/api/dialogs/message/list?serviceId="+uuid.NewString()+"&dialogId="+dialogID.String(), nil)
+
+	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+	require.Nil(t, d.q.listMessages)
+}
+
 func TestListMessagesDefaults(t *testing.T) {
 	d := newDeps()
 	serviceID := uuid.New()
 
-	rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/message/list?serviceId="+serviceID.String(), nil)
+	rec := testutil.Do(t, d.server(t), http.MethodGet, "/api/dialogs/message/list?serviceId="+serviceID.String(), nil)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Equal(t, dialogsapi.MessagePageDto{Items: []dialogsapi.MessageDto{}, Page: 0, Size: 20, Total: 0},
@@ -587,7 +653,7 @@ func TestListMessagesInvalid(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			d := newDeps()
 
-			rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/message/list?"+query, nil)
+			rec := testutil.Do(t, d.server(t), http.MethodGet, "/api/dialogs/message/list?"+query, nil)
 
 			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 			require.Zero(t, d.q.calls)
@@ -599,7 +665,7 @@ func TestListMessagesDBError(t *testing.T) {
 	d := newDeps()
 	d.q.err = errors.New("connection refused")
 
-	rec := testutil.Do(t, d.server(), http.MethodGet, "/api/dialogs/message/list?serviceId="+uuid.NewString(), nil)
+	rec := testutil.Do(t, d.server(t), http.MethodGet, "/api/dialogs/message/list?serviceId="+uuid.NewString(), nil)
 
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 }

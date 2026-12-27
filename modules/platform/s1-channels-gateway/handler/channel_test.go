@@ -12,8 +12,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	gatewayroutes "s1_channels_gateway_api/handlers"
+	sharedaccess "system1/platform/internal/access"
+	accesssqlc "system1/platform/internal/access/sqlc"
 	"system1/platform/internal/httpx"
 	"system1/platform/internal/testutil"
+	"system1/platform/s1-channels-gateway/access"
 	"system1/platform/s1-channels-gateway/handler"
 	"system1/platform/s1-channels-gateway/messenger"
 	"system1/platform/s1-channels-gateway/service"
@@ -29,6 +32,14 @@ func (f *fakeAdapter) GetBot(_ context.Context, token string) (messenger.Bot, er
 	return messenger.Bot{}, nil
 }
 
+type allowAllAccess struct {
+	accesssqlc.Querier
+}
+
+func (allowAllAccess) CanUserSeeService(context.Context, accesssqlc.CanUserSeeServiceParams) (bool, error) {
+	return true, nil
+}
+
 func setup(t *testing.T, a *fakeAdapter) *echo.Echo {
 	e := httpx.New(slog.New(slog.DiscardHandler))
 	adapters := messenger.Adapters{"telegram": a}
@@ -37,7 +48,8 @@ func setup(t *testing.T, a *fakeAdapter) *echo.Echo {
 		ReceiveModes: messenger.ReceiveModes{"telegram": messenger.ReceiveWebhook},
 	})
 	require.NoError(t, err)
-	gatewayroutes.RouteChannelAPI(e, handler.NewChannel(ch))
+	checker := access.NewChecker(sharedaccess.NewChecker(allowAllAccess{}), nil)
+	gatewayroutes.RouteChannelAPI(e, handler.NewChannel(checker, ch))
 	return e
 }
 

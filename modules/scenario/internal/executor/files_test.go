@@ -155,7 +155,7 @@ func TestDialogFileFlow(t *testing.T) {
 	files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		q := req.URL.Query()
 		body, err := io.ReadAll(req.Body)
-		if err != nil || !bytes.Equal(body, data) || req.Method != "POST" || req.URL.Path != "/api/files/file/upload" ||
+		if err != nil || !bytes.Equal(body, data) || req.Method != "POST" || req.URL.Path != "/internal/files/file/upload" ||
 			req.Header.Get("Content-Type") != "application/octet-stream" || req.Header.Get("Authorization") != "" ||
 			q.Get("serviceId") != service || q.Get("dialogId") != dialog || q.Get("mimeType") != "video/mp4" || q.Get("kind") != "video" || q.Get("name") != "video.mp4" {
 			t.Errorf("wrong file upload: %s (%d bytes, %v)", req.URL, len(body), err)
@@ -197,7 +197,7 @@ func TestDialogFileFlow(t *testing.T) {
 	replies := make(chan dialogsapi.CreateMessageRequest, 3)
 	dialogs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		var reply dialogsapi.CreateMessageRequest
-		if err := json.NewDecoder(req.Body).Decode(&reply); err != nil || req.URL.Path != "/api/dialogs/message" || reply.DialogId != dialog || reply.Direction != "outbound" {
+		if err := json.NewDecoder(req.Body).Decode(&reply); err != nil || req.URL.Path != "/internal/dialogs/message" || reply.DialogId != dialog || reply.Direction != "outbound" {
 			t.Errorf("wrong reply: %+v %v", reply, err)
 		}
 		replies <- reply

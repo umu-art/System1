@@ -2,6 +2,7 @@ import { Popover } from 'radix-ui'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { DialogDto, ServiceClientDto } from 's1-ui-api'
 import { navigate } from '@/lib/router'
+import { lastActivityAt } from '@/lib/utils'
 import { StudioLink } from '../StudioLink'
 import { studioPath, type DialogRoute } from '../routes'
 import { ClientActions } from '../ClientActions'
@@ -296,7 +297,7 @@ function Inbox({ serviceId, route, onMenu }: Props) {
           {visible.map((row) => {
             const pending = loadingAccount(row)
             const name = nameFor(row)
-            const when = row.lastMessageAt ?? row.created
+            const when = lastActivityAt(row)
             const recent = latest.get(row.id)
             const recipient = { serviceId, dialogId: row.id, clientId: row.clientIds[0] }
             const reply = drafts[draftKey(recipient, 'outbound')]
@@ -442,13 +443,13 @@ function Conversation({
   const cardTitle = t('Карточка клиента', 'Customer details')
   const reason = replyRestriction(dialog, account)
   const unavailable =
-    reason === 'bot'
+    reason === 'client_blocked_bot'
       ? t('Клиент заблокировал бота', 'The customer blocked the bot')
       : reason === 'recipient'
         ? t('Нет данных о получателе', 'Recipient unavailable')
-        : reason === 'blocked'
+        : reason === 'client_blocked'
           ? t('Клиент заблокирован в сервисе', 'This customer is blocked')
-          : reason === 'restricted'
+          : reason
             ? t(
                 'Отправка сообщений этому клиенту ограничена',
                 'Messaging this customer is restricted',

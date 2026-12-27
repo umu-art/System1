@@ -153,6 +153,10 @@ export function Composer({ name, ...recipient }: Recipient & { name: string }) {
     } catch (cause) {
       const rejected = cause instanceof ResponseError && cause.response.status < 500
       update(key, { text, attachments: files, error: rejected ? 'send' : 'unknown' })
+      if (cause instanceof ResponseError && cause.response.status === 409) {
+        void client.invalidateQueries({ queryKey: ['studio', 'dialogs', serviceId] })
+        void client.invalidateQueries({ queryKey: ['studio', 'dialog', serviceId] })
+      }
     } finally {
       lock.current = false
       void client.invalidateQueries({ queryKey })

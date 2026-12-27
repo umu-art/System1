@@ -12,13 +12,15 @@ import {
   Trash2,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import type {
-  DialogStatus,
-  MessageDeliveryStatus,
-  MessageDirection,
-  MessageProcessingStatus,
-  ServiceClientDto,
-  WorkflowRunDto,
+import {
+  ResponseError,
+  type DialogStatus,
+  type MessageDeliveryStatus,
+  type MessageDirection,
+  type MessageProcessingStatus,
+  type SendRestriction,
+  type ServiceClientDto,
+  type WorkflowRunDto,
 } from 's1-ui-api'
 import {
   Badge,
@@ -33,6 +35,7 @@ import {
 } from '@/components/ui'
 import { clientsApi, dialogsApi, getMessageRunSilent, messagesApi } from '@/lib/api'
 import { useAppState } from '@/lib/app-state'
+import { useCanUseAdminOperations } from '@/lib/auth'
 import { setDebugDrawerOpen } from '@/lib/debug-log'
 import { queryKeys } from '@/lib/query-keys'
 import { upsertSessionRun, useSessionRuns } from '@/lib/session-runs'
@@ -55,6 +58,12 @@ const DELIVERY_LABELS: Record<MessageDeliveryStatus, string> = {
   failed: 'сбой отправки',
 }
 
+const SEND_RESTRICTION_LABELS: Record<SendRestriction, string> = {
+  client_blocked_bot: 'Клиент заблокировал бота',
+  client_blocked: 'Клиент заблокирован в сервисе',
+  client_restricted: 'Отправка сообщений этому клиенту ограничена',
+}
+
 export function DialogsPage() {
   const queryClient = useQueryClient()
   const {
@@ -66,6 +75,7 @@ export function DialogsPage() {
     clearFocusedDialogId,
     openScenarioRun,
   } = useAppState()
+  const canUseAdminOperations = useCanUseAdminOperations()
 
   const [statusFilter, setStatusFilter] = useState<DialogStatus | ''>('')
   const [threadSearch, setThreadSearch] = useState('')
@@ -162,6 +172,7 @@ export function DialogsPage() {
   const selectedDialog = dialogs.find((d) => d.id === selectedDialogId)
   const primaryClientId = selectedDialog?.clientIds?.[0]
   const primaryClient = primaryClientId ? clientMap.get(primaryClientId) : undefined
+  const isSendRestricted = direction === 'outbound' && selectedDialog?.canSendMessage === false
 
   const messagesQuery = useQuery({
     queryKey: queryKeys.messages(activeServiceId, selectedDialogId),
@@ -350,9 +361,12 @@ export function DialogsPage() {
       }
       setPendingMessage(null)
     },
-    onError: (_err, payload) => {
+    onError: (err, payload) => {
       setPendingMessage(null)
       setMsgText(payload.text)
+      if (err instanceof ResponseError && err.response.status === 409) {
+        void queryClient.invalidateQueries({ queryKey: ['dialogs', activeServiceId] })
+      }
     },
   })
 
@@ -383,7 +397,7 @@ export function DialogsPage() {
   const handleSend = (e: FormEvent) => {
     e.preventDefault()
     const trimmed = msgText.trim()
-    if (!selectedDialogId || !trimmed || sendMessageMutation.isPending) return
+    if (!selectedDialogId || !trimmed || sendMessageMutation.isPending || isSendRestricted) return
     sendMessageMutation.mutate({ text: trimmed, direction })
   }
 
@@ -447,6 +461,7 @@ export function DialogsPage() {
         onClearFocusedClient={clearFocusedClientId}
         clientMap={clientMap}
         activeRunByDialog={activeRunByDialog}
+        canCreateDialog={canUseAdminOperations}
         onOpenCreate={openCreateModal}
       />
 
@@ -600,16 +615,18 @@ export function DialogsPage() {
                           · запуск #{shortUuid(linkedRun.runId)} ({linkedRun.status})
                         </button>
                       )}
-                      {m.direction === 'inbound' && m.processingStatus !== 'processed' && (
-                        <button
-                          type="button"
-                          onClick={() => markProcessedMutation.mutate(m.id)}
-                          className="inline-flex items-center gap-1 rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] text-foreground transition-colors hover:border-border-strong cursor-pointer"
-                        >
-                          <CheckCircle2 className="h-2.5 w-2.5 text-domain-analytics" />
-                          Отметить processed
-                        </button>
-                      )}
+                      {canUseAdminOperations &&
+                        m.direction === 'inbound' &&
+                        m.processingStatus !== 'processed' && (
+                          <button
+                            type="button"
+                            onClick={() => markProcessedMutation.mutate(m.id)}
+                            className="inline-flex items-center gap-1 rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] text-foreground transition-colors hover:border-border-strong cursor-pointer"
+                          >
+                            <CheckCircle2 className="h-2.5 w-2.5 text-domain-analytics" />
+                            Отметить processed
+                          </button>
+                        )}
                     </div>
                   </div>
                 )
@@ -659,21 +676,23 @@ export function DialogsPage() {
                     if (e.key === 'Enter' && !e.shiftKey) {
                       e.preventDefault()
                       const trimmed = msgText.trim()
-                      if (trimmed && !sendMessageMutation.isPending) {
+                      if (trimmed && !sendMessageMutation.isPending && !isSendRestricted) {
                         sendMessageMutation.mutate({ text: trimmed, direction })
                       }
                     }
                   }}
                   placeholder={
-                    direction === 'outbound'
-                      ? 'Напишите ответ от имени сервиса…'
-                      : 'Симулировать входящую реплику клиента…'
+                    isSendRestricted && selectedDialog.sendRestriction
+                      ? SEND_RESTRICTION_LABELS[selectedDialog.sendRestriction]
+                      : direction === 'outbound'
+                        ? 'Напишите ответ от имени сервиса…'
+                        : 'Симулировать входящую реплику клиента…'
                   }
                   className="min-h-[44px] max-h-32 resize-none py-2.5"
                 />
                 <Button
                   type="submit"
-                  disabled={!msgText.trim() || sendMessageMutation.isPending}
+                  disabled={!msgText.trim() || sendMessageMutation.isPending || isSendRestricted}
                   className="h-[44px] shrink-0"
                 >
                   <Send className="h-3.5 w-3.5" />
@@ -684,7 +703,7 @@ export function DialogsPage() {
           </>
         ) : (
           <div className="flex flex-1 items-center justify-center p-6 text-xs text-muted">
-            Выберите диалог слева или создайте новый
+            Выберите диалог слева{canUseAdminOperations ? ' или создайте новый' : ''}
           </div>
         )}
       </div>

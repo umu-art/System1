@@ -32,7 +32,7 @@ func TestImportFile(t *testing.T) {
 	id := uuid.NewString()
 	c := server(t, func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, http.MethodPost, r.Method)
-		require.Equal(t, "/api/files/file/import", r.URL.Path)
+		require.Equal(t, "/internal/files/file/import", r.URL.Path)
 		var got filesapi.ImportFileRequest
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&got))
 		require.Equal(t, req, got)
@@ -73,34 +73,9 @@ func TestImportFileErrors(t *testing.T) {
 	}
 }
 
-func TestGetFile(t *testing.T) {
-	id, serviceID := uuid.New(), uuid.New()
-	c := server(t, func(w http.ResponseWriter, r *http.Request) {
-		require.Equal(t, "/api/files/file", r.URL.Path)
-		require.Equal(t, id.String(), r.URL.Query().Get("id"))
-		require.Equal(t, serviceID.String(), r.URL.Query().Get("serviceId"))
-		_ = json.NewEncoder(w).Encode(filesapi.FileDto{Id: id.String(), Kind: filesapi.FILEKIND_DOCUMENT, Size: 10})
-	})
-
-	dto, err := c.GetFile(t.Context(), id, serviceID)
-
-	require.NoError(t, err)
-	require.Equal(t, filesapi.FileDto{Id: id.String(), Kind: filesapi.FILEKIND_DOCUMENT, Size: 10}, dto)
-}
-
-func TestGetFileNotFound(t *testing.T) {
-	c := server(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) })
-
-	_, err := c.GetFile(t.Context(), uuid.New(), uuid.New())
-
-	ae, ok := apperr.As(err)
-	require.True(t, ok)
-	require.Equal(t, apperr.KindNotFound, ae.Kind)
-}
-
 func TestGetFileContent(t *testing.T) {
 	c := server(t, func(w http.ResponseWriter, r *http.Request) {
-		require.Equal(t, "/api/files/file/content", r.URL.Path)
+		require.Equal(t, "/internal/files/file/content", r.URL.Path)
 		_, _ = io.WriteString(w, "содержимое")
 	})
 

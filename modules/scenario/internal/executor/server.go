@@ -160,7 +160,7 @@ func (h *handler) start(request *http.Request, runID, workflowID, entry string, 
 		if h.messaging == nil {
 			return nil, echo.NewHTTPError(http.StatusServiceUnavailable, "Dialog messaging is unavailable")
 		}
-		member, err := h.messaging.dialogs.hasParticipant(ctx, serviceID, recipient)
+		member, err := hasParticipant(ctx, h.db, serviceID, recipient)
 		if err != nil {
 			return nil, echo.NewHTTPError(http.StatusServiceUnavailable, "Dialog lookup unavailable").SetInternal(err)
 		}

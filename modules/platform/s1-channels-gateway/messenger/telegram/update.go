@@ -15,10 +15,24 @@ const maxDownloadSize = 20 << 20
 
 const chatPrivate = "private"
 
+const (
+	memberStatusKicked = "kicked"
+	memberStatusMember = "member"
+)
+
 type update struct {
-	UpdateID      *int64         `json:"update_id"`
-	Message       *message       `json:"message"`
-	CallbackQuery *callbackQuery `json:"callback_query"`
+	UpdateID      *int64             `json:"update_id"`
+	Message       *message           `json:"message"`
+	CallbackQuery *callbackQuery     `json:"callback_query"`
+	MyChatMember  *chatMemberUpdated `json:"my_chat_member"`
+}
+
+type chatMemberUpdated struct {
+	Chat          chat  `json:"chat"`
+	From          *user `json:"from"`
+	NewChatMember struct {
+		Status string `json:"status"`
+	} `json:"new_chat_member"`
 }
 
 type callbackQuery struct {
@@ -77,6 +91,16 @@ func (a *Adapter) Inspect(body []byte) (messenger.Inspection, error) {
 			DedupKey:       strconv.FormatInt(*u.UpdateID, 10),
 		}, nil
 	}
+	if c := u.MyChatMember; c != nil {
+		if _, ok := blockEventKind(c); !ok {
+			return messenger.Inspection{}, nil
+		}
+		return messenger.Inspection{
+			Store:          true,
+			ExternalChatID: strconv.FormatInt(c.Chat.ID, 10),
+			DedupKey:       strconv.FormatInt(*u.UpdateID, 10),
+		}, nil
+	}
 	m := u.Message
 	if !fromPerson(m) {
 		return messenger.Inspection{}, nil
@@ -91,21 +115,22 @@ func (a *Adapter) Inspect(body []byte) (messenger.Inspection, error) {
 	}, nil
 }
 
-func (a *Adapter) Parse(payload []byte) (messenger.Message, error) {
+func (a *Adapter) Parse(payload []byte) (messenger.Event, error) {
 	u, err := parseUpdate(payload)
 	if err != nil {
-		return messenger.Message{}, err
+		return messenger.Event{}, err
 	}
 	if u.CallbackQuery != nil {
 		return parseCallback(u.CallbackQuery)
 	}
+	if u.MyChatMember != nil {
+		return parseMyChatMember(u.MyChatMember)
+	}
 	m := u.Message
 	if !fromPerson(m) {
-		return messenger.Message{}, errors.New("telegram: update is not a message from a person")
+		return messenger.Event{}, errors.New("telegram: update is not a message from a person")
 	}
 	msg := messenger.Message{
-		ExternalChatID:    strconv.FormatInt(m.Chat.ID, 10),
-		ExternalUserID:    strconv.FormatInt(m.From.ID, 10),
 		DisplayName:       strings.TrimSpace(m.From.FirstName + " " + m.From.LastName),
 		Language:          m.From.LanguageCode,
 		ExternalMessageID: strconv.FormatInt(m.MessageID, 10),
@@ -120,21 +145,55 @@ func (a *Adapter) Parse(payload []byte) (messenger.Message, error) {
 	default:
 		msg.Files = []messenger.File{{Kind: kind, Ref: f.FileID, Name: f.FileName}}
 	}
-	return msg, nil
+	return messenger.Event{
+		Kind:           messenger.EventMessage,
+		ExternalChatID: strconv.FormatInt(m.Chat.ID, 10),
+		ExternalUserID: strconv.FormatInt(m.From.ID, 10),
+		Message:        msg,
+	}, nil
 }
 
-func parseCallback(q *callbackQuery) (messenger.Message, error) {
-	if !pressedByPerson(q) {
-		return messenger.Message{}, errors.New("telegram: callback is not pressed by a person")
+func parseMyChatMember(c *chatMemberUpdated) (messenger.Event, error) {
+	kind, ok := blockEventKind(c)
+	if !ok {
+		return messenger.Event{}, errors.New("telegram: my_chat_member does not say that a client blocked or unblocked the bot")
 	}
-	return messenger.Message{
-		ExternalChatID:    strconv.FormatInt(q.Message.Chat.ID, 10),
-		ExternalUserID:    strconv.FormatInt(q.From.ID, 10),
-		DisplayName:       strings.TrimSpace(q.From.FirstName + " " + q.From.LastName),
-		Language:          q.From.LanguageCode,
-		ExternalMessageID: q.ID,
-		Text:              q.Data,
-		CallbackID:        q.ID,
+	return messenger.Event{
+		Kind:           kind,
+		ExternalChatID: strconv.FormatInt(c.Chat.ID, 10),
+		ExternalUserID: strconv.FormatInt(c.From.ID, 10),
+	}, nil
+}
+
+func blockEventKind(c *chatMemberUpdated) (messenger.EventKind, bool) {
+	if c.Chat.Type != chatPrivate || c.From == nil {
+		return "", false
+	}
+	switch c.NewChatMember.Status {
+	case memberStatusKicked:
+		return messenger.EventClientBlocked, true
+	case memberStatusMember:
+		return messenger.EventClientUnblocked, true
+	default:
+		return "", false
+	}
+}
+
+func parseCallback(q *callbackQuery) (messenger.Event, error) {
+	if !pressedByPerson(q) {
+		return messenger.Event{}, errors.New("telegram: callback is not pressed by a person")
+	}
+	return messenger.Event{
+		Kind:           messenger.EventMessage,
+		ExternalChatID: strconv.FormatInt(q.Message.Chat.ID, 10),
+		ExternalUserID: strconv.FormatInt(q.From.ID, 10),
+		Message: messenger.Message{
+			DisplayName:       strings.TrimSpace(q.From.FirstName + " " + q.From.LastName),
+			Language:          q.From.LanguageCode,
+			ExternalMessageID: q.ID,
+			Text:              q.Data,
+			CallbackID:        q.ID,
+		},
 	}, nil
 }
 

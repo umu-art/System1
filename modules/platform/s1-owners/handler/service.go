@@ -12,23 +12,29 @@ import (
 
 	ownersapi "s1_owners_api/models"
 	"system1/platform/internal/apperr"
+	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
+	"system1/platform/s1-owners/access"
 	"system1/platform/s1-owners/service"
 )
 
 const maxServiceNameLen = 1024
 
 type Service struct {
-	svc *service.Service
+	access *access.Checker
+	svc    *service.Service
 }
 
-func NewService(svc *service.Service) *Service {
-	return &Service{svc: svc}
+func NewService(checker *access.Checker, svc *service.Service) *Service {
+	return &Service{access: checker, svc: svc}
 }
 
 func (h *Service) GetService(c echo.Context) error {
 	id, err := httpx.QueryUUID(c, "id")
 	if err != nil {
+		return err
+	}
+	if err := h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), id); err != nil {
 		return err
 	}
 	dto, err := h.svc.Get(c.Request().Context(), id)
@@ -51,6 +57,9 @@ func (h *Service) CreateService(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := h.access.CheckOwnerInBody(c.Request().Context(), auth.CurrentUser(c), ownerID); err != nil {
+		return err
+	}
 	dto, err := h.svc.Create(c.Request().Context(), ownerID, name, strings.TrimSpace(req.Description))
 	if err != nil {
 		return err
@@ -71,6 +80,9 @@ func (h *Service) UpdateService(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), id); err != nil {
+		return err
+	}
 	dto, err := h.svc.Update(c.Request().Context(), id, name, strings.TrimSpace(req.Description))
 	if err != nil {
 		return err
@@ -81,6 +93,9 @@ func (h *Service) UpdateService(c echo.Context) error {
 func (h *Service) DeleteService(c echo.Context) error {
 	id, err := httpx.QueryUUID(c, "id")
 	if err != nil {
+		return err
+	}
+	if err := h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), id); err != nil {
 		return err
 	}
 	if err := h.svc.Delete(c.Request().Context(), id); err != nil {
@@ -102,14 +117,17 @@ func (h *Service) ListServices(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	dto, err := h.svc.List(c.Request().Context(), ownerID, page, size)
+	scope, err := h.access.ServiceListScope(c.Request().Context(), auth.CurrentUser(c), ownerID)
+	if err != nil {
+		return err
+	}
+	dto, err := h.svc.List(c.Request().Context(), scope, page, size)
 	if err != nil {
 		return err
 	}
 	return c.JSON(http.StatusOK, dto)
 }
 
-// parseServiceName убирает пробелы по краям названия сервиса и проверяет его длину.
 func parseServiceName(value string) (string, error) {
 	name := strings.TrimSpace(value)
 	if name == "" {
@@ -121,7 +139,6 @@ func parseServiceName(value string) (string, error) {
 	return name, nil
 }
 
-// queryOptionalUUID читает необязательный query-параметр в формате UUID, без параметра возвращает nil.
 func queryOptionalUUID(c echo.Context, name string) (*uuid.UUID, error) {
 	if c.QueryParam(name) == "" {
 		return nil, nil

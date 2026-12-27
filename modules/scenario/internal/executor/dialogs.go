@@ -8,11 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 	"time"
-
-	dialogsapi "s1_dialogs_api/models"
 )
 
 type dialogsClient struct {
@@ -32,31 +29,17 @@ func newDialogsClient(base string) (dialogsClient, error) {
 	}, nil
 }
 
-func (c dialogsClient) hasParticipant(ctx context.Context, serviceID string, recipient participant) (bool, error) {
-	// POST /dialog может создать связь. Сначала проверяем, что клиент уже состоит в сервисе.
-	query := url.Values{"id": {recipient.ClientID}, "serviceId": {serviceID}}
-	status, err := c.request(ctx, http.MethodGet, "/api/dialogs/client?"+query.Encode(), nil, http.StatusOK, nil)
-	if err != nil || status == http.StatusNotFound {
-		return false, err
-	}
-	if status != http.StatusOK {
-		return false, fmt.Errorf("get service client: HTTP %d", status)
-	}
-
-	request := dialogsapi.CreateDialogRequest{
-		ClientId: recipient.ClientID, ServiceId: serviceID, Type: dialogsapi.DIALOGTYPE_PRIVATE,
-	}
-	var dialog dialogsapi.DialogDto
-	status, err = c.request(ctx, http.MethodPost, "/api/dialogs/dialog", request, http.StatusCreated, &dialog)
-	if err != nil || status == http.StatusNotFound {
-		return false, err
-	}
-	if status != http.StatusCreated {
-		return false, fmt.Errorf("resolve private dialog: HTTP %d", status)
-	}
-	return dialog.Id == recipient.DialogID && dialog.ServiceId == serviceID &&
-		dialog.Type == dialogsapi.DIALOGTYPE_PRIVATE && dialog.Status == dialogsapi.DIALOGSTATUS_ACTIVE &&
-		slices.Contains(dialog.ClientIds, recipient.ClientID), nil
+func hasParticipant(ctx context.Context, db rowQuerier, serviceID string, recipient participant) (bool, error) {
+	var member bool
+	err := db.QueryRow(ctx, `SELECT EXISTS (
+		SELECT FROM dialogs.dialogs d
+		JOIN dialogs.dialog_clients dc ON dc.dialog_id = d.id
+		JOIN owners.services s ON s.id = d.service_id
+		WHERE d.id = $1 AND d.service_id = $2 AND dc.client_id = $3
+		  AND d.type = 'private' AND d.status = 'active'
+		  AND NOT d.removed AND NOT dc.removed AND NOT s.removed
+	)`, recipient.DialogID, serviceID, recipient.ClientID).Scan(&member)
+	return member, err
 }
 
 func (c dialogsClient) request(ctx context.Context, method, path string, data any, want int, result any) (int, error) {

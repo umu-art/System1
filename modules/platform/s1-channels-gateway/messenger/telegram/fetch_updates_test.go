@@ -19,7 +19,7 @@ func TestFetchUpdatesSplitsBatch(t *testing.T) {
 		require.Equal(t, map[string]any{
 			"offset":          float64(7),
 			"timeout":         float64(25),
-			"allowed_updates": []any{"message", "callback_query"},
+			"allowed_updates": []any{"message", "callback_query", "my_chat_member"},
 		}, p)
 	})
 

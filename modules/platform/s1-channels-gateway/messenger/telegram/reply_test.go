@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -180,6 +181,25 @@ func TestSendReplyStopsOnRefusal(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, pe.Status)
 	require.Len(t, api.calls, 1)
 	require.NotContains(t, err.Error(), token)
+}
+
+func TestSendReplyForbidden(t *testing.T) {
+	for description, blocked := range map[string]bool{
+		"Forbidden: bot was blocked by the user":                 true,
+		"Forbidden: user is deactivated":                         false,
+		"Forbidden: bot can't initiate conversation with a user": false,
+	} {
+		t.Run(description, func(t *testing.T) {
+			a := server(t, http.StatusForbidden, fmt.Sprintf(`{"ok":false,"error_code":403,"description":%q}`, description), nil)
+
+			_, err := a.SendReply(t.Context(), token, "42", messenger.Reply{Text: "hi"})
+
+			require.Equal(t, blocked, errors.Is(err, messenger.ErrClientBlockedBot))
+			var pe *messenger.Error
+			require.ErrorAs(t, err, &pe)
+			require.Equal(t, http.StatusForbidden, pe.Status)
+		})
+	}
 }
 
 func TestSendReplyDoesNotResendWhenResponseLost(t *testing.T) {

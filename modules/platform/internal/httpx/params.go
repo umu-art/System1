@@ -11,7 +11,6 @@ import (
 	"system1/platform/internal/apperr"
 )
 
-// QueryUUID читает обязательный query-параметр в формате UUID.
 func QueryUUID(c echo.Context, name string) (uuid.UUID, error) {
 	v := c.QueryParam(name)
 	if v == "" {

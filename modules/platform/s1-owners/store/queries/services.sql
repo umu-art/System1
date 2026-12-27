@@ -9,9 +9,9 @@ where id = @id
 insert into owners.services (owner_id, name, description)
 select @owner_id::uuid, @name::varchar, sqlc.narg(description)::text
 where exists (select 1
-              from owners.owners
-              where id = @owner_id
-                and not removed
+              from owners.owners o
+              where o.id = @owner_id
+                and not o.removed
               for share)
 returning *;
 
@@ -35,7 +35,7 @@ where id = @id
 select *
 from owners.services
 where not removed
-  and (sqlc.narg(owner_id)::uuid is null or owner_id = sqlc.narg(owner_id))
+  and (@all_owners::boolean or owner_id = @owner_id)
 order by created desc, id desc
 limit @size::int offset @skip::bigint;
 
@@ -43,4 +43,4 @@ limit @size::int offset @skip::bigint;
 select count(*)
 from owners.services
 where not removed
-  and (sqlc.narg(owner_id)::uuid is null or owner_id = sqlc.narg(owner_id));
+  and (@all_owners::boolean or owner_id = @owner_id);

@@ -13,7 +13,9 @@ import (
 
 	ownersapi "s1_owners_api/models"
 	"system1/platform/internal/apperr"
+	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
+	"system1/platform/s1-owners/access"
 	"system1/platform/s1-owners/service"
 )
 
@@ -27,11 +29,12 @@ const (
 )
 
 type Owner struct {
-	svc *service.Owner
+	access *access.Checker
+	svc    *service.Owner
 }
 
-func NewOwner(svc *service.Owner) *Owner {
-	return &Owner{svc: svc}
+func NewOwner(checker *access.Checker, svc *service.Owner) *Owner {
+	return &Owner{access: checker, svc: svc}
 }
 
 func (h *Owner) CreateOwner(c echo.Context) error {
@@ -49,6 +52,9 @@ func (h *Owner) CreateOwner(c echo.Context) error {
 	if err := checkEmail(req.Email); err != nil {
 		return err
 	}
+	if err := h.access.CheckAdmin(auth.CurrentUser(c)); err != nil {
+		return err
+	}
 	dto, err := h.svc.Create(c.Request().Context(), req)
 	if err != nil {
 		return err
@@ -59,6 +65,9 @@ func (h *Owner) CreateOwner(c echo.Context) error {
 func (h *Owner) GetOwner(c echo.Context) error {
 	id, err := httpx.QueryUUID(c, "id")
 	if err != nil {
+		return err
+	}
+	if err := h.access.CheckOwner(c.Request().Context(), auth.CurrentUser(c), id); err != nil {
 		return err
 	}
 	dto, err := h.svc.Get(c.Request().Context(), id)
@@ -85,6 +94,9 @@ func (h *Owner) UpdateOwner(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := h.access.CheckOwner(c.Request().Context(), auth.CurrentUser(c), id); err != nil {
+		return err
+	}
 	dto, err := h.svc.Update(c.Request().Context(), id, firstName, lastName)
 	if err != nil {
 		return err
@@ -95,6 +107,9 @@ func (h *Owner) UpdateOwner(c echo.Context) error {
 func (h *Owner) DeleteOwner(c echo.Context) error {
 	id, err := httpx.QueryUUID(c, "id")
 	if err != nil {
+		return err
+	}
+	if err := h.access.CheckOwner(c.Request().Context(), auth.CurrentUser(c), id); err != nil {
 		return err
 	}
 	if err := h.svc.Delete(c.Request().Context(), id); err != nil {
@@ -112,14 +127,14 @@ func (h *Owner) ListOwners(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	dto, err := h.svc.List(c.Request().Context(), page, size)
+	scope := access.OwnerListScope(auth.CurrentUser(c))
+	dto, err := h.svc.List(c.Request().Context(), scope, page, size)
 	if err != nil {
 		return err
 	}
 	return c.JSON(http.StatusOK, dto)
 }
 
-// parseUUID читает обязательное поле тела запроса в формате UUID.
 func parseUUID(name, value string) (uuid.UUID, error) {
 	if value == "" {
 		return uuid.Nil, apperr.Invalid(name + " is required")
@@ -131,7 +146,6 @@ func parseUUID(name, value string) (uuid.UUID, error) {
 	return id, nil
 }
 
-// parseName убирает пробелы по краям имени и проверяет его длину.
 func parseName(field, value string) (string, error) {
 	name := strings.TrimSpace(value)
 	if name == "" {
@@ -143,7 +157,6 @@ func parseName(field, value string) (string, error) {
 	return name, nil
 }
 
-// checkEmail проверяет, что email — один голый адрес без имени и угловых скобок.
 func checkEmail(email string) error {
 	if email == "" {
 		return apperr.Invalid("email is required")

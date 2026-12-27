@@ -10,6 +10,7 @@ import (
 
 	ownersapi "s1_owners_api/models"
 	"system1/platform/internal/apperr"
+	"system1/platform/s1-owners/access"
 	"system1/platform/s1-owners/store/sqlc"
 )
 
@@ -21,7 +22,6 @@ func NewService(q sqlc.Querier) *Service {
 	return &Service{q: q}
 }
 
-// Get возвращает неудалённый сервис, удалённый или несуществующий даёт apperr.NotFound.
 func (s *Service) Get(ctx context.Context, id uuid.UUID) (ownersapi.ServiceDto, error) {
 	row, err := s.q.GetService(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -33,7 +33,6 @@ func (s *Service) Get(ctx context.Context, id uuid.UUID) (ownersapi.ServiceDto, 
 	return serviceDto(row), nil
 }
 
-// Create создаёт сервис неудалённого владельца, пустое описание сохраняется как NULL.
 func (s *Service) Create(ctx context.Context, ownerID uuid.UUID, name, description string) (ownersapi.ServiceDto, error) {
 	row, err := s.q.CreateService(ctx, sqlc.CreateServiceParams{
 		OwnerID:     ownerID,
@@ -49,7 +48,6 @@ func (s *Service) Create(ctx context.Context, ownerID uuid.UUID, name, descripti
 	return serviceDto(row), nil
 }
 
-// Update заменяет название и описание неудалённого сервиса, без описания оно становится NULL.
 func (s *Service) Update(ctx context.Context, id uuid.UUID, name, description string) (ownersapi.ServiceDto, error) {
 	row, err := s.q.UpdateService(ctx, sqlc.UpdateServiceParams{
 		ID:          id,
@@ -65,7 +63,6 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, name, description st
 	return serviceDto(row), nil
 }
 
-// Delete мягко удаляет неудалённый сервис.
 func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
 	n, err := s.q.RemoveService(ctx, id)
 	if err != nil {
@@ -77,17 +74,20 @@ func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-// List возвращает страницу неудалённых сервисов, новые первыми; ownerID == nil — сервисы всех владельцев.
-func (s *Service) List(ctx context.Context, ownerID *uuid.UUID, page, size int32) (ownersapi.ServicePageDto, error) {
+func (s *Service) List(ctx context.Context, scope access.OwnerScope, page, size int32) (ownersapi.ServicePageDto, error) {
 	rows, err := s.q.ListServices(ctx, sqlc.ListServicesParams{
-		OwnerID: ownerID,
-		Skip:    int64(page) * int64(size),
-		Size:    size,
+		AllOwners: scope.AllOwners(),
+		OwnerID:   scope.OwnerID(),
+		Skip:      int64(page) * int64(size),
+		Size:      size,
 	})
 	if err != nil {
 		return ownersapi.ServicePageDto{}, fmt.Errorf("list services: %w", err)
 	}
-	total, err := s.q.CountServices(ctx, ownerID)
+	total, err := s.q.CountServices(ctx, sqlc.CountServicesParams{
+		AllOwners: scope.AllOwners(),
+		OwnerID:   scope.OwnerID(),
+	})
 	if err != nil {
 		return ownersapi.ServicePageDto{}, fmt.Errorf("count services: %w", err)
 	}
@@ -111,7 +111,6 @@ func serviceDto(row sqlc.OwnersService) ownersapi.ServiceDto {
 	return dto
 }
 
-// nullable превращает пустую строку в NULL.
 func nullable(s string) *string {
 	if s == "" {
 		return nil

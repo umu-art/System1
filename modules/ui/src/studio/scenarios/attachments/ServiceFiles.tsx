@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, FileText, Film, Image, Music, Plus, Upload } from 'lucide-react'
 import { Configuration, ResponseError, ServiceFileApi, type FileDto } from 's1-ui-api'
+import { fetchReportingUnauthorized } from '@/lib/session'
 import { useLocale } from '@/studio/locale'
 import { nextPage } from '../../api'
 import { attachmentFor } from '../../dialogs/compose'
@@ -10,7 +11,9 @@ import editor from '../Editor.module.css'
 import { serviceFile } from './model'
 import s from './Attachments.module.css'
 
-const library = new ServiceFileApi(new Configuration({ basePath: '' }))
+const library = new ServiceFileApi(
+  new Configuration({ basePath: '', fetchApi: fetchReportingUnauthorized }),
+)
 const fileKey = (serviceId: string, id: string) => ['studio', 'service-file', serviceId, id]
 const listKey = (serviceId: string) => ['studio', 'service-files', serviceId]
 

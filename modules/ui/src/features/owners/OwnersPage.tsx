@@ -19,6 +19,7 @@ import {
 } from '@/components/ui'
 import { ownersApi, servicesApi } from '@/lib/api'
 import { useAppState } from '@/lib/app-state'
+import { useCanUseAdminOperations } from '@/lib/auth'
 import { queryKeys } from '@/lib/query-keys'
 import { formatDateTime, getInitials, hasOwnerName, ownerLabel, ownerName } from '@/lib/utils'
 import { toast } from 'sonner'
@@ -28,6 +29,7 @@ type OwnerDrawerTab = 'profile' | 'services' | 'json'
 export function OwnersPage() {
   const queryClient = useQueryClient()
   const { activeServiceId, openService } = useAppState()
+  const canUseAdminOperations = useCanUseAdminOperations()
 
   const [search, setSearch] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
@@ -192,10 +194,12 @@ export function OwnersPage() {
           </p>
         </div>
 
-        <Button size="sm" onClick={() => setCreateOpen(true)}>
-          <Plus className="h-3.5 w-3.5" />
-          Новый владелец
-        </Button>
+        {canUseAdminOperations && (
+          <Button size="sm" onClick={() => setCreateOpen(true)}>
+            <Plus className="h-3.5 w-3.5" />
+            Новый владелец
+          </Button>
+        )}
       </div>
 
       {!ownersQuery.isLoading && filteredOwners.length === 0 ? (
@@ -204,15 +208,19 @@ export function OwnersPage() {
           title={owners.length === 0 ? 'Владельцев пока нет' : 'Владельцы не найдены'}
           description={
             owners.length === 0
-              ? 'Зарегистрируйте первого владельца для создания сервисов.'
+              ? canUseAdminOperations
+                ? 'Зарегистрируйте первого владельца для создания сервисов.'
+                : undefined
               : 'Измените поисковый запрос.'
           }
           action={
             owners.length === 0 ? (
-              <Button size="sm" onClick={() => setCreateOpen(true)}>
-                <Plus className="h-3.5 w-3.5" />
-                Новый владелец
-              </Button>
+              canUseAdminOperations && (
+                <Button size="sm" onClick={() => setCreateOpen(true)}>
+                  <Plus className="h-3.5 w-3.5" />
+                  Новый владелец
+                </Button>
+              )
             ) : (
               <Button size="sm" variant="secondary" onClick={() => setSearch('')}>
                 Сбросить поиск

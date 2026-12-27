@@ -160,7 +160,7 @@ func (m *Messaging) receiveMessage(ctx context.Context, id uuid.UUID) error {
 	eventID := uuid.NewSHA1(id, []byte("s1-workflow:inbound")).String()
 	take := dialogsapi.MessageRequest{MessageId: id.String()}
 	var message dialogsapi.MessageDto
-	status, err := m.dialogs.request(ctx, http.MethodPost, "/api/dialogs/message/take", take, http.StatusOK, &message)
+	status, err := m.dialogs.request(ctx, http.MethodPost, "/internal/dialogs/message/take", take, http.StatusOK, &message)
 	if err != nil {
 		return fmt.Errorf("take inbound message: %w", err)
 	}
@@ -197,7 +197,7 @@ func (m *Messaging) receiveMessage(ctx context.Context, id uuid.UUID) error {
 		return fmt.Errorf("take inbound message: HTTP %d", status)
 	}
 	processed := dialogsapi.MessageRequest{MessageId: id.String()}
-	status, err = m.dialogs.request(ctx, http.MethodPost, "/api/dialogs/message/processed", processed, http.StatusOK, nil)
+	status, err = m.dialogs.request(ctx, http.MethodPost, "/internal/dialogs/message/processed", processed, http.StatusOK, nil)
 	if err != nil {
 		return fmt.Errorf("mark inbound message processed: %w", err)
 	}
@@ -208,7 +208,7 @@ func (m *Messaging) receiveMessage(ctx context.Context, id uuid.UUID) error {
 }
 
 func (m *Messaging) applyMessage(ctx context.Context, message dialogsapi.MessageDto, serviceID, eventID string) error {
-	member, err := m.dialogs.hasParticipant(ctx, serviceID, participant{DialogID: message.DialogId, ClientID: message.ClientId})
+	member, err := hasParticipant(ctx, m.db, serviceID, participant{DialogID: message.DialogId, ClientID: message.ClientId})
 	if err != nil {
 		return err
 	}
@@ -294,7 +294,7 @@ func (m *Messaging) sendReply(ctx context.Context) (bool, error) {
 		} else if !allowed {
 			slog.Warn("workflow reply discarded for an inaccessible file", "run_id", runID, "sequence", sequence)
 		} else {
-			status, err := m.dialogs.request(ctx, http.MethodPost, "/api/dialogs/message", reply, http.StatusCreated, nil)
+			status, err := m.dialogs.request(ctx, http.MethodPost, "/internal/dialogs/message", reply, http.StatusCreated, nil)
 			switch {
 			case err == nil && status == http.StatusCreated:
 				dialogsStatus = "accepted"

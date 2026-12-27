@@ -11,18 +11,21 @@ import (
 
 	gatewayapi "s1_channels_gateway_api/models"
 	"system1/platform/internal/apperr"
+	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
+	"system1/platform/s1-channels-gateway/access"
 	"system1/platform/s1-channels-gateway/service"
 )
 
 const maxTokenLen = 255
 
 type Channel struct {
-	svc *service.Channel
+	access *access.Checker
+	svc    *service.Channel
 }
 
-func NewChannel(svc *service.Channel) *Channel {
-	return &Channel{svc: svc}
+func NewChannel(checker *access.Checker, svc *service.Channel) *Channel {
+	return &Channel{access: checker, svc: svc}
 }
 
 func (h *Channel) CreateChannel(c echo.Context) error {
@@ -44,6 +47,9 @@ func (h *Channel) CreateChannel(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), serviceID); err != nil {
+		return err
+	}
 	dto, err := h.svc.Create(c.Request().Context(), serviceID, req.Platform, token)
 	if err != nil {
 		return err
@@ -54,6 +60,9 @@ func (h *Channel) CreateChannel(c echo.Context) error {
 func (h *Channel) GetChannel(c echo.Context) error {
 	id, err := httpx.QueryUUID(c, "id")
 	if err != nil {
+		return err
+	}
+	if err := h.access.CheckChannel(c.Request().Context(), auth.CurrentUser(c), id); err != nil {
 		return err
 	}
 	dto, err := h.svc.Get(c.Request().Context(), id)
@@ -76,6 +85,9 @@ func (h *Channel) UpdateChannel(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := h.access.CheckChannel(c.Request().Context(), auth.CurrentUser(c), id); err != nil {
+		return err
+	}
 	dto, err := h.svc.UpdateToken(c.Request().Context(), id, token)
 	if err != nil {
 		return err
@@ -86,6 +98,9 @@ func (h *Channel) UpdateChannel(c echo.Context) error {
 func (h *Channel) DeleteChannel(c echo.Context) error {
 	id, err := httpx.QueryUUID(c, "id")
 	if err != nil {
+		return err
+	}
+	if err := h.access.CheckChannel(c.Request().Context(), auth.CurrentUser(c), id); err != nil {
 		return err
 	}
 	if err := h.svc.Delete(c.Request().Context(), id); err != nil {
@@ -116,6 +131,9 @@ func (h *Channel) ListChannels(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), serviceID); err != nil {
+		return err
+	}
 	dto, err := h.svc.List(c.Request().Context(), serviceID, status, page, size)
 	if err != nil {
 		return err
@@ -123,7 +141,6 @@ func (h *Channel) ListChannels(c echo.Context) error {
 	return c.JSON(http.StatusOK, dto)
 }
 
-// parseToken убирает пробелы по краям токена и проверяет его длину.
 func parseToken(value string) (string, error) {
 	token := strings.TrimSpace(value)
 	if token == "" {
@@ -135,7 +152,6 @@ func parseToken(value string) (string, error) {
 	return token, nil
 }
 
-// parseUUID читает обязательное поле тела запроса в формате UUID.
 func parseUUID(name, value string) (uuid.UUID, error) {
 	if value == "" {
 		return uuid.Nil, apperr.Invalid(name + " is required")

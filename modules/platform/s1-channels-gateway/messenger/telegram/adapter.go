@@ -28,7 +28,9 @@ const (
 
 const secretHeader = "X-Telegram-Bot-Api-Secret-Token"
 
-var allowedUpdates = []string{"message", "callback_query"}
+const botBlockedDescription = "bot was blocked by the user"
+
+var allowedUpdates = []string{"message", "callback_query", "my_chat_member"}
 
 type Adapter struct {
 	baseURL   string
@@ -120,11 +122,15 @@ func (a *Adapter) post(ctx context.Context, hc *http.Client, token, method, cont
 	}
 	decodeErr := json.NewDecoder(resp.Body).Decode(&r)
 	if resp.StatusCode != http.StatusOK {
-		return &messenger.Error{
+		err := &messenger.Error{
 			Status:     resp.StatusCode,
 			Message:    fmt.Sprintf("telegram %s: %s", method, r.Description),
 			RetryAfter: time.Duration(r.Parameters.RetryAfter) * time.Second,
 		}
+		if resp.StatusCode == http.StatusForbidden && strings.Contains(r.Description, botBlockedDescription) {
+			return fmt.Errorf("%w: %w", messenger.ErrClientBlockedBot, err)
+		}
+		return err
 	}
 	if decodeErr != nil {
 		return fmt.Errorf("telegram %s: decode: %w", method, decodeErr)

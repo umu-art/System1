@@ -5,6 +5,11 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
+export function lastActivityAt(dialog: { lastMessageAt?: Date; created: Date }): Date {
+  const { lastMessageAt, created } = dialog
+  return lastMessageAt && lastMessageAt > created ? lastMessageAt : created
+}
+
 export function formatTime(date: Date | string | undefined): string {
   if (!date) return '—'
   const d = typeof date === 'string' ? new Date(date) : date

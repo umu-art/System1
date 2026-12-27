@@ -48,7 +48,6 @@ type Button struct {
 	URL     string `json:"url,omitempty"`
 }
 
-// Conn держит соединение с RabbitMQ и восстанавливает его после разрыва.
 type Conn struct {
 	url    string
 	queues []string

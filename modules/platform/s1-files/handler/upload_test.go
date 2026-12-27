@@ -29,7 +29,7 @@ func upload(t *testing.T, d *deps, q url.Values, body []byte) *httptest.Response
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/files/file/upload?"+q.Encode(), bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/octet-stream")
 	rec := httptest.NewRecorder()
-	d.server().ServeHTTP(rec, req)
+	d.server(t).ServeHTTP(rec, req)
 	return rec
 }
 
@@ -56,7 +56,7 @@ func TestUploadFileErrors(t *testing.T) {
 		status int
 		setup  func(t *testing.T, d *deps, q url.Values)
 	}{
-		{"dialog not found", http.StatusUnprocessableEntity, func(_ *testing.T, _ *deps, q url.Values) { q.Set("dialogId", uuid.NewString()) }},
+		{"dialog not found", http.StatusNotFound, func(_ *testing.T, _ *deps, q url.Values) { q.Set("dialogId", uuid.NewString()) }},
 		{"no mime type", http.StatusBadRequest, func(_ *testing.T, _ *deps, q url.Values) { q.Del("mimeType") }},
 		{"bad mime type", http.StatusBadRequest, func(_ *testing.T, _ *deps, q url.Values) { q.Set("mimeType", "pdf") }},
 		{"no kind", http.StatusBadRequest, func(_ *testing.T, _ *deps, q url.Values) { q.Del("kind") }},
@@ -82,10 +82,19 @@ func TestUploadFileErrors(t *testing.T) {
 	}
 }
 
+func TestInternalUploadFileToMissingDialog(t *testing.T) {
+	d := newDeps()
+
+	rec := testutil.Do(t, d.server(t), http.MethodPost, "/internal/files/file/upload?"+uploadQuery(uuid.New(), uuid.New()).Encode(), nil)
+
+	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+	require.Nil(t, d.q.newFile)
+}
+
 func TestUploadFileStalledClientReleasesSlot(t *testing.T) {
 	d := newDeps()
 	serviceID, dialogID := d.withDialog()
-	srv := httptest.NewServer(d.server())
+	srv := httptest.NewServer(d.server(t))
 	t.Cleanup(srv.Close)
 	body, w := io.Pipe()
 	t.Cleanup(func() { _ = w.Close() })

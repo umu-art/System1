@@ -83,7 +83,7 @@ func TestQueuedResponseFiles(t *testing.T) {
 			setHTTPTestClient(t, provider.Client())
 			files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				gets.Add(1)
-				if req.URL.Path == "/api/files/file/upload" {
+				if req.URL.Path == "/internal/files/file/upload" {
 					q := req.URL.Query()
 					data, err := io.ReadAll(req.Body)
 					if err != nil || string(data) != "ID3\xff" || req.Method != "POST" || req.Header.Get("Authorization") != "" || req.Header.Get("Content-Type") != "application/octet-stream" ||
@@ -95,7 +95,7 @@ func TestQueuedResponseFiles(t *testing.T) {
 					return
 				}
 				var job filesapi.ImportFileRequest
-				if err := json.NewDecoder(req.Body).Decode(&job); err != nil || req.URL.Path != "/api/files/file/import" || req.Method != "POST" || job.ServiceId != service || job.DialogId != dialog || len(job.Source.Headers) != 0 || req.Header.Get("Authorization") != "" {
+				if err := json.NewDecoder(req.Body).Decode(&job); err != nil || req.URL.Path != "/internal/files/file/import" || req.Method != "POST" || job.ServiceId != service || job.DialogId != dialog || len(job.Source.Headers) != 0 || req.Header.Get("Authorization") != "" {
 					t.Error("unexpected file import")
 					w.WriteHeader(400)
 					return

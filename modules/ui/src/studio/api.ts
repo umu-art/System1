@@ -9,8 +9,9 @@ import {
   ServiceApi,
   WorkflowApi,
 } from 's1-ui-api'
+import { fetchReportingUnauthorized } from '@/lib/session'
 
-const config = new Configuration({ basePath: '' })
+const config = new Configuration({ basePath: '', fetchApi: fetchReportingUnauthorized })
 
 export const servicesApi = new ServiceApi(config)
 export const clientsApi = new ClientApi(config)

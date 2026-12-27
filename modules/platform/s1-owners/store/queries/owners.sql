@@ -36,10 +36,19 @@ where owner_id = @owner_id
 select id, created, first_name, last_name, email
 from owners.owners
 where not removed
+  and (@all_owners::boolean or id = @owner_id)
 order by created desc, id desc
 limit @size::int offset @skip::bigint;
 
 -- name: CountOwners :one
 select count(*)
 from owners.owners
-where not removed;
+where not removed
+  and (@all_owners::boolean or id = @owner_id);
+
+-- name: CanUserSeeOwner :one
+select exists (select 1
+               from owners.owners
+               where id = @owner_id
+                 and not removed
+                 and (@can_see_all_owners::boolean or id = @user_id));

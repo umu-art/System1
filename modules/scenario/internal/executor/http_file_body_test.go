@@ -60,7 +60,7 @@ func TestHTTPRequestFiles(t *testing.T) {
 		reads.Add(1)
 		q := req.URL.Query()
 		blob, ok := data[q.Get("id")]
-		if !ok || req.Method != "GET" || req.URL.Path != "/api/files/file/content" || q.Get("serviceId") != service || req.Header.Get("Authorization") != "" {
+		if !ok || req.Method != "GET" || req.URL.Path != "/internal/files/file/content" || q.Get("serviceId") != service || req.Header.Get("Authorization") != "" {
 			t.Errorf("wrong file request: %s", req.URL)
 			w.WriteHeader(404)
 			return

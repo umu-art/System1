@@ -80,3 +80,17 @@ sql:
         sql_package: pgx/v5
         emit_pointers_for_null_types: true
         emit_interface: true
+
+  - engine: postgresql
+    # sqlc читает файлы по алфавиту, поэтому V0_0_10 и дальше идут вторым шаблоном после V0_0_9.
+    schema:
+      - ../../db/postgres/migrations/V0_0_?__*.sql
+      - ../../db/postgres/migrations/V0_0_??__*.sql
+    queries: internal/access/queries
+    gen:
+      go:
+        package: sqlc
+        out: internal/access/sqlc
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        emit_interface: true

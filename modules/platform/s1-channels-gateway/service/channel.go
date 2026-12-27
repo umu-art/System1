@@ -56,13 +56,6 @@ func (s *Channel) Create(ctx context.Context, serviceID uuid.UUID, platform gate
 	if err != nil {
 		return gatewayapi.ChannelDto{}, err
 	}
-	exists, err := s.q.ServiceExists(ctx, serviceID)
-	if err != nil {
-		return gatewayapi.ChannelDto{}, fmt.Errorf("check service: %w", err)
-	}
-	if !exists {
-		return gatewayapi.ChannelDto{}, apperr.NotFound("service not found")
-	}
 	bot, err := adapter.GetBot(ctx, token)
 	if err != nil {
 		return gatewayapi.ChannelDto{}, platformErr(err)
@@ -103,9 +96,9 @@ func (s *Channel) Create(ctx context.Context, serviceID uuid.UUID, platform gate
 }
 
 func (s *Channel) UpdateToken(ctx context.Context, id uuid.UUID, token string) (gatewayapi.ChannelDto, error) {
-	ch, err := s.getBot(ctx, id)
+	ch, err := s.q.GetChannelBot(ctx, id)
 	if err != nil {
-		return gatewayapi.ChannelDto{}, err
+		return gatewayapi.ChannelDto{}, channelErr(err)
 	}
 	adapter, err := s.adapter(ch.Platform)
 	if err != nil {
@@ -140,9 +133,9 @@ func (s *Channel) UpdateToken(ctx context.Context, id uuid.UUID, token string) (
 }
 
 func (s *Channel) Delete(ctx context.Context, id uuid.UUID) error {
-	ch, err := s.getBot(ctx, id)
+	ch, err := s.q.GetChannelBot(ctx, id)
 	if err != nil {
-		return err
+		return channelErr(err)
 	}
 	adapter, err := s.adapter(ch.Platform)
 	if err != nil {
@@ -174,19 +167,14 @@ func (s *Channel) Delete(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-// Get возвращает неудалённый канал.
 func (s *Channel) Get(ctx context.Context, id uuid.UUID) (gatewayapi.ChannelDto, error) {
 	row, err := s.q.GetChannel(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return gatewayapi.ChannelDto{}, apperr.NotFound("channel not found")
-	}
 	if err != nil {
-		return gatewayapi.ChannelDto{}, fmt.Errorf("get channel: %w", err)
+		return gatewayapi.ChannelDto{}, channelErr(err)
 	}
 	return channelDto(row), nil
 }
 
-// List возвращает страницу неудалённых каналов сервиса, новые первыми, status == nil означает без фильтра.
 func (s *Channel) List(ctx context.Context, serviceID uuid.UUID, status *gatewayapi.ChannelStatus, page, size int32) (gatewayapi.ChannelPageDto, error) {
 	var st *string
 	if status != nil {
@@ -211,17 +199,6 @@ func (s *Channel) List(ctx context.Context, serviceID uuid.UUID, status *gateway
 		items[i] = channelDto(sqlc.GetChannelRow(row))
 	}
 	return gatewayapi.ChannelPageDto{Items: items, Page: page, Size: size, Total: int32(total)}, nil
-}
-
-func (s *Channel) getBot(ctx context.Context, id uuid.UUID) (sqlc.GetChannelBotRow, error) {
-	ch, err := s.q.GetChannelBot(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return sqlc.GetChannelBotRow{}, apperr.NotFound("channel not found")
-	}
-	if err != nil {
-		return sqlc.GetChannelBotRow{}, fmt.Errorf("get channel: %w", err)
-	}
-	return ch, nil
 }
 
 func (s *Channel) adapter(platform string) (messenger.Adapter, error) {
@@ -249,6 +226,13 @@ func newSecret() (string, error) {
 		return "", fmt.Errorf("generate secret: %w", err)
 	}
 	return base64.RawURLEncoding.EncodeToString(b), nil
+}
+
+func channelErr(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return apperr.NotFound("channel not found")
+	}
+	return fmt.Errorf("get channel: %w", err)
 }
 
 func platformErr(err error) error {

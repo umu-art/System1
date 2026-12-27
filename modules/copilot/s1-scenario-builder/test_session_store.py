@@ -1,9 +1,11 @@
+import base64
 import json
 import os
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier, Event
+from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -11,17 +13,21 @@ import httpx
 import jwt
 import psycopg
 from anyio import to_thread
-from fastapi import FastAPI
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from agent import TimewebOutput
 from chat_api import router
 from main import app as service_app
+from session_store import authenticated_owner
 from test_agent import Model, message, select_build, specification, tool
 
 
 TEST_URL = os.getenv("TEST_DATABASE_URL")
 SESSIONS = "/api/scenario-builder/sessions"
+PRIVATE_KEY = Ed25519PrivateKey.generate()
+PUBLIC_KEY = base64.b64encode(PRIVATE_KEY.public_key().public_bytes_raw()).decode()
 
 
 def client():
@@ -30,25 +36,60 @@ def client():
     return TestClient(app)
 
 
+def owner_token(owner, key=PRIVATE_KEY, algorithm="EdDSA", lifetime=300):
+    return jwt.encode({"sub": str(owner), "exp": time.time() + lifetime}, key, algorithm=algorithm)
+
+
+class OwnerTokenTest(unittest.TestCase):
+    def authenticate(self, cookies):
+        state = SimpleNamespace(jwt_public_key=PRIVATE_KEY.public_key())
+        return authenticated_owner(SimpleNamespace(cookies=cookies, app=SimpleNamespace(state=state)))
+
+    def test_valid_token_returns_owner(self):
+        owner = uuid4()
+        self.assertEqual(self.authenticate({"s1_token": owner_token(owner)}), owner)
+
+    def test_request_without_token_is_guest(self):
+        self.assertIsNone(self.authenticate({}))
+
+    def test_invalid_tokens_are_rejected(self):
+        for name, token in {
+            "old HS256": owner_token(uuid4(), "old-shared-secret-of-32-bytes-min", "HS256"),
+            "expired": owner_token(uuid4(), lifetime=-1),
+            "another key": owner_token(uuid4(), Ed25519PrivateKey.generate()),
+        }.items():
+            with self.subTest(name), self.assertRaises(HTTPException) as raised:
+                self.authenticate({"s1_token": token})
+            self.assertEqual(raised.exception.status_code, 401)
+
+    def test_service_does_not_start_without_valid_public_key(self):
+        for value in ("", "not base64", base64.b64encode(b"short").decode()):
+            with self.subTest(value), patch.dict(os.environ, {"DATABASE_URL": "", "JWT_PUBLIC_KEY": value}):
+                with self.assertRaisesRegex(ValueError, "JWT_PUBLIC_KEY"), TestClient(service_app):
+                    pass
+
+
 class StorageConfigurationTest(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.dict(os.environ, {"DATABASE_URL": "", "JWT_PUBLIC_KEY": PUBLIC_KEY}))
+
     def test_old_session_paths_are_not_registered(self):
-        with patch.dict(os.environ, {"DATABASE_URL": ""}), TestClient(service_app) as api:
+        with TestClient(service_app) as api:
             for path in ("/beta/sessions", "/api/scenario-builder/beta/sessions"):
                 with self.subTest(path=path):
                     self.assertEqual(api.get(path).status_code, 404)
                     self.assertEqual(api.post(path).status_code, 404)
 
     def test_missing_database_does_not_create_volatile_sessions(self):
-        with patch.dict(os.environ, {"DATABASE_URL": ""}), TestClient(service_app) as api:
+        with TestClient(service_app) as api:
             self.assertEqual(api.post(SESSIONS).status_code, 503)
 
 
 @unittest.skipUnless(TEST_URL, "Set TEST_DATABASE_URL to a migrated disposable PostgreSQL database")
 class SessionStoreTest(unittest.TestCase):
     def setUp(self):
-        self.secret = uuid4().hex
         self.enterContext(patch.dict(os.environ, {
-            "DATABASE_URL": TEST_URL, "JWT_SECRET": self.secret, "S1_ENV": "local", "AUTH_COOKIE_NAME": "s1_token",
+            "DATABASE_URL": TEST_URL, "JWT_PUBLIC_KEY": PUBLIC_KEY, "S1_ENV": "local", "AUTH_COOKIE_NAME": "s1_token",
             "DB_POOL_MAX_SIZE": "1", "COPILOT_MAX_PARALLEL_TURNS": "4",
         }))
         self.enterContext(patch("agent.block_expression_issues", return_value=[]))
@@ -246,7 +287,7 @@ class SessionStoreTest(unittest.TestCase):
         service = self.db.execute("insert into owners.services(owner_id, name) values (%s,'Session test') returning id",
                                   (owner,)).fetchone()[0]
         context = {"serviceId": str(service), "userId": str(owner)}
-        self.client.cookies.set("s1_token", jwt.encode({"sub": str(owner), "exp": time.time()+300}, self.secret))
+        self.client.cookies.set("s1_token", owner_token(owner))
         return context
 
     def test_service_owner_verified_on_create_and_reopen(self):

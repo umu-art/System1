@@ -11,6 +11,12 @@ from channels_gateway.channels
 where id = @id
   and not removed;
 
+-- name: GetChannelServiceID :one
+select service_id
+from channels_gateway.channels
+where id = @id
+  and not removed;
+
 -- name: ListChannels :many
 select id,
        created,
@@ -33,9 +39,6 @@ from channels_gateway.channels
 where service_id = @service_id
   and not removed
   and (sqlc.narg('status')::varchar is null or status = sqlc.narg('status'));
-
--- name: ServiceExists :one
-select exists(select 1 from owners.services where id = @id and not removed);
 
 -- name: BotConnected :one
 select exists(select 1

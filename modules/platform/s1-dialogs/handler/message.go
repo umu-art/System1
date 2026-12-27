@@ -10,25 +10,27 @@ import (
 
 	dialogsapi "s1_dialogs_api/models"
 	"system1/platform/internal/apperr"
+	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
+	"system1/platform/s1-dialogs/access"
 	"system1/platform/s1-dialogs/service"
 )
 
 type Message struct {
-	svc *service.Message
+	access *access.Checker
+	svc    *service.Message
 }
 
-func NewMessage(svc *service.Message) *Message {
-	return &Message{svc: svc}
+func NewMessage(checker *access.Checker, svc *service.Message) *Message {
+	return &Message{access: checker, svc: svc}
 }
 
 func (h *Message) CreateMessage(c echo.Context) error {
-	var req dialogsapi.CreateMessageRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
+	in, err := readCreateMessageRequest(c)
+	if err != nil {
 		return err
 	}
-	in, err := messageInput(req)
-	if err != nil {
+	if err := h.access.CheckSendMessage(c.Request().Context(), auth.CurrentUser(c), in.DialogID, in.Direction); err != nil {
 		return err
 	}
 	dto, err := h.svc.Create(c.Request().Context(), in)
@@ -38,7 +40,11 @@ func (h *Message) CreateMessage(c echo.Context) error {
 	return c.JSON(http.StatusCreated, dto)
 }
 
-func messageInput(req dialogsapi.CreateMessageRequest) (service.MessageInput, error) {
+func readCreateMessageRequest(c echo.Context) (service.MessageInput, error) {
+	var req dialogsapi.CreateMessageRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return service.MessageInput{}, err
+	}
 	dialogID, err := parseUUID("dialogId", req.DialogId)
 	if err != nil {
 		return service.MessageInput{}, err
@@ -138,6 +144,9 @@ func (h *Message) GetMessage(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), serviceID); err != nil {
+		return err
+	}
 	dto, err := h.svc.Get(c.Request().Context(), id, serviceID)
 	if err != nil {
 		return err
@@ -162,6 +171,9 @@ func (h *Message) ListMessages(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := h.access.CheckService(c.Request().Context(), auth.CurrentUser(c), serviceID); err != nil {
+		return err
+	}
 	dto, err := h.svc.List(c.Request().Context(), serviceID, dialogID, page, size)
 	if err != nil {
 		return err
@@ -169,61 +181,24 @@ func (h *Message) ListMessages(c echo.Context) error {
 	return c.JSON(http.StatusOK, dto)
 }
 
-func (h *Message) ReportMessageDelivery(c echo.Context) error {
-	var req dialogsapi.MessageDeliveryRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
-		return err
-	}
-	id, err := parseUUID("messageId", req.MessageId)
-	if err != nil {
-		return err
-	}
-	if err := maxLen(field{"externalId", req.ExternalId, 255}); err != nil {
-		return err
-	}
-	var externalID *string
-	switch req.Result {
-	case dialogsapi.MESSAGEDELIVERYRESULT_SENT:
-		if req.ExternalId != "" {
-			externalID = &req.ExternalId
-		}
-	case dialogsapi.MESSAGEDELIVERYRESULT_FAILED:
-	default:
-		return apperr.Invalid("result must be sent or failed")
-	}
-	if err := h.svc.ReportDelivery(c.Request().Context(), id, req.Result, externalID); err != nil {
-		return err
-	}
-	return c.NoContent(http.StatusOK)
-}
-
-func (h *Message) TakeMessage(c echo.Context) error {
-	var req dialogsapi.MessageRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
-		return err
-	}
-	id, err := parseUUID("messageId", req.MessageId)
-	if err != nil {
-		return err
-	}
-	dto, err := h.svc.Take(c.Request().Context(), id)
-	if err != nil {
-		return err
-	}
-	return c.JSON(http.StatusOK, dto)
-}
-
 func (h *Message) MarkMessageProcessed(c echo.Context) error {
-	var req dialogsapi.MessageRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
+	id, err := readMessageID(c)
+	if err != nil {
 		return err
 	}
-	id, err := parseUUID("messageId", req.MessageId)
-	if err != nil {
+	if err := h.access.CheckAdmin(auth.CurrentUser(c)); err != nil {
 		return err
 	}
 	if err := h.svc.MarkProcessed(c.Request().Context(), id); err != nil {
 		return err
 	}
 	return c.NoContent(http.StatusOK)
+}
+
+func readMessageID(c echo.Context) (uuid.UUID, error) {
+	var req dialogsapi.MessageRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		return uuid.Nil, err
+	}
+	return parseUUID("messageId", req.MessageId)
 }

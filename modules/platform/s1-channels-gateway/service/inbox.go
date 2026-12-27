@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	dialogsapi "s1_dialogs_api/models"
 	filesapi "s1_files_api/models"
@@ -52,17 +53,44 @@ func (s *Inbox) handle(ctx context.Context, row sqlc.ClaimInboxRow) error {
 	if err != nil {
 		return err
 	}
-	msg, err := bot.Adapter.Parse(row.Payload)
+	event, err := bot.Adapter.Parse(row.Payload)
 	if err != nil {
 		return apperr.Wrap(apperr.KindInvalid, "parse update", err)
 	}
-	err = s.receive(ctx, bot, msg)
-	s.opener.DisableIfUnauthorized(ctx, bot, err)
+	switch event.Kind {
+	case messenger.EventMessage:
+		err = s.receive(ctx, bot, event)
+		s.opener.DisableIfUnauthorized(ctx, bot, err)
+		return err
+	case messenger.EventClientBlocked:
+		return s.markExistingDialog(ctx, bot.ChannelID, event, s.dialogs.MarkDialogClientBlocked)
+	case messenger.EventClientUnblocked:
+		return s.markExistingDialog(ctx, bot.ChannelID, event, s.dialogs.MarkDialogClientUnblocked)
+	default:
+		return apperr.Invalid(fmt.Sprintf("unknown event kind %q", event.Kind))
+	}
+}
+
+func (s *Inbox) markExistingDialog(ctx context.Context, channelID uuid.UUID, event messenger.Event, mark func(context.Context, uuid.UUID) error) error {
+	b, err := s.q.GetBinding(ctx, sqlc.GetBindingParams{ChannelID: channelID, ExternalChatID: event.ExternalChatID, ExternalUserID: event.ExternalUserID})
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && b.DialogID == nil {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("get binding: %w", err)
+	}
+	ctx = logx.With(ctx, slog.String("dialog.id", b.DialogID.String()))
+	err = mark(ctx, *b.DialogID)
+	if ae, ok := apperr.As(err); ok && ae.Kind == apperr.KindUnprocessable {
+		s.log.WarnContext(ctx, "update skipped: dialog removed", slog.String("exception.message", err.Error()))
+		return nil
+	}
 	return err
 }
 
-func (s *Inbox) receive(ctx context.Context, bot channels.Bot, msg messenger.Message) error {
-	b, err := s.binding(ctx, bot.ChannelID, msg)
+func (s *Inbox) receive(ctx context.Context, bot channels.Bot, event messenger.Event) error {
+	msg := event.Message
+	b, err := s.binding(ctx, bot.ChannelID, event)
 	if err != nil {
 		return err
 	}
@@ -71,11 +99,16 @@ func (s *Inbox) receive(ctx context.Context, bot channels.Bot, msg messenger.Mes
 		return err
 	}
 	ctx = logx.With(ctx, slog.String("client.id", clientID.String()))
+	if b.ClientID != nil {
+		if err := s.updateClientProfileIfChanged(ctx, clientID, msg); err != nil {
+			s.log.WarnContext(ctx, "client profile not updated", slog.String("exception.message", err.Error()))
+		}
+	}
 	dialogID, err := s.dialog(ctx, b, clientID, bot.ServiceID)
 	if err != nil {
 		return err
 	}
-	err = s.save(ctx, bot, dialogID, clientID, msg)
+	err = s.unblockDialogAndSaveMessage(ctx, bot, dialogID, clientID, msg)
 	if dialogGone(err) {
 		if err := s.q.ClearBindingDialog(ctx, sqlc.ClearBindingDialogParams{ID: b.ID, DialogID: dialogID}); err != nil {
 			return fmt.Errorf("clear binding dialog: %w", err)
@@ -84,7 +117,7 @@ func (s *Inbox) receive(ctx context.Context, bot channels.Bot, msg messenger.Mes
 		if dialogID, err = s.dialog(ctx, b, clientID, bot.ServiceID); err != nil {
 			return err
 		}
-		err = s.save(ctx, bot, dialogID, clientID, msg)
+		err = s.unblockDialogAndSaveMessage(ctx, bot, dialogID, clientID, msg)
 	}
 	if err != nil {
 		return err
@@ -105,12 +138,12 @@ func dialogGone(err error) bool {
 	return ok && (ae.Kind == apperr.KindNotFound || ae.Kind == apperr.KindUnprocessable)
 }
 
-func (s *Inbox) binding(ctx context.Context, channelID uuid.UUID, msg messenger.Message) (sqlc.GetBindingRow, error) {
-	err := s.q.CreateBinding(ctx, sqlc.CreateBindingParams{ChannelID: channelID, ExternalChatID: msg.ExternalChatID, ExternalUserID: msg.ExternalUserID})
+func (s *Inbox) binding(ctx context.Context, channelID uuid.UUID, event messenger.Event) (sqlc.GetBindingRow, error) {
+	err := s.q.CreateBinding(ctx, sqlc.CreateBindingParams{ChannelID: channelID, ExternalChatID: event.ExternalChatID, ExternalUserID: event.ExternalUserID})
 	if err != nil {
 		return sqlc.GetBindingRow{}, fmt.Errorf("create binding: %w", err)
 	}
-	b, err := s.q.GetBinding(ctx, sqlc.GetBindingParams{ChannelID: channelID, ExternalChatID: msg.ExternalChatID, ExternalUserID: msg.ExternalUserID})
+	b, err := s.q.GetBinding(ctx, sqlc.GetBindingParams{ChannelID: channelID, ExternalChatID: event.ExternalChatID, ExternalUserID: event.ExternalUserID})
 	if err != nil {
 		return sqlc.GetBindingRow{}, fmt.Errorf("get binding: %w", err)
 	}
@@ -158,6 +191,24 @@ func (s *Inbox) dialog(ctx context.Context, b sqlc.GetBindingRow, clientID, serv
 		return uuid.Nil, fmt.Errorf("set binding dialog: %w", err)
 	}
 	return id, nil
+}
+
+func (s *Inbox) unblockDialogAndSaveMessage(ctx context.Context, bot channels.Bot, dialogID, clientID uuid.UUID, msg messenger.Message) error {
+	if err := s.unblockDialogIfClientBlockedBot(ctx, dialogID); err != nil {
+		return err
+	}
+	return s.save(ctx, bot, dialogID, clientID, msg)
+}
+
+func (s *Inbox) unblockDialogIfClientBlockedBot(ctx context.Context, dialogID uuid.UUID) error {
+	blocked, err := s.q.IsClientBlockedBot(ctx, dialogID)
+	if err != nil {
+		return fmt.Errorf("check client blocked bot: %w", err)
+	}
+	if !blocked {
+		return nil
+	}
+	return s.dialogs.MarkDialogClientUnblocked(ctx, dialogID)
 }
 
 func (s *Inbox) save(ctx context.Context, bot channels.Bot, dialogID, clientID uuid.UUID, msg messenger.Message) error {

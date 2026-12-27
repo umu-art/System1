@@ -13,7 +13,7 @@ import {
   SegmentedTabs,
   StatusDot,
 } from '@/components/ui'
-import { formatDateTime, shortUuid } from '@/lib/utils'
+import { formatDateTime, lastActivityAt, shortUuid } from '@/lib/utils'
 
 const RUN_STATUS_META: Record<
   string,
@@ -93,7 +93,7 @@ export function DialogInspector({
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-muted">Последнее</span>
                   <span className="font-mono text-[11px] text-secondary tabular-nums">
-                    {formatDateTime(dialog.lastMessageAt ?? dialog.created)}
+                    {formatDateTime(lastActivityAt(dialog))}
                   </span>
                 </div>
               </div>

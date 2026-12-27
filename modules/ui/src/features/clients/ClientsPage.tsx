@@ -30,6 +30,7 @@ import {
 } from '@/components/ui'
 import { clientsApi, dialogsApi } from '@/lib/api'
 import { useAppState } from '@/lib/app-state'
+import { useCanUseAdminOperations } from '@/lib/auth'
 import { setDebugDrawerOpen } from '@/lib/debug-log'
 import { queryKeys, type ClientQueryFilter } from '@/lib/query-keys'
 import { cn, formatDateTime, getInitials } from '@/lib/utils'
@@ -48,6 +49,7 @@ const FILTER_LABELS: Record<ClientFilter, string> = {
 export function ClientsPage() {
   const queryClient = useQueryClient()
   const { activeServiceId, activeService, openClientDialogs } = useAppState()
+  const canUseAdminOperations = useCanUseAdminOperations()
 
   const [filter, setFilter] = useState<ClientFilter>('all')
   const [filterOpen, setFilterOpen] = useState(false)
@@ -195,10 +197,12 @@ export function ClientsPage() {
           )}
         </div>
 
-        <Button size="sm" disabled={!activeServiceId} onClick={() => setCreateOpen(true)}>
-          <Plus className="h-3.5 w-3.5" />
-          Новый клиент
-        </Button>
+        {canUseAdminOperations && (
+          <Button size="sm" disabled={!activeServiceId} onClick={() => setCreateOpen(true)}>
+            <Plus className="h-3.5 w-3.5" />
+            Новый клиент
+          </Button>
+        )}
       </div>
 
       {!activeServiceId ? (

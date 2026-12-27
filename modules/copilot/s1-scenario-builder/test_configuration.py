@@ -58,7 +58,9 @@ class ConfigurationTest(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch("agent.block_expression_issues", return_value=[]))
         self.addCleanup(sessions.clear)
-        self.enterContext(patch.dict(os.environ, {"DATABASE_URL": ""}))
+        self.enterContext(patch.dict(os.environ, {
+            "DATABASE_URL": "", "JWT_PUBLIC_KEY": "jkz5/mKol5nsLKwwnTH+jje3J0p7rvcyv999jU+Icus=",
+        }))
         fake = self.enterContext(patch("chat_api.SessionStore")).return_value
         fake.create.side_effect = create_session
         fake.get.side_effect = lambda key, request: sessions[key]

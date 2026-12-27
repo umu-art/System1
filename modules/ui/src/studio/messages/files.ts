@@ -1,6 +1,7 @@
 import { Configuration, FileApi } from 's1-ui-api'
+import { fetchReportingUnauthorized } from '@/lib/session'
 
-const configuration = new Configuration({ basePath: '' })
+const configuration = new Configuration({ basePath: '', fetchApi: fetchReportingUnauthorized })
 
 export const filesApi = new FileApi(configuration)
 

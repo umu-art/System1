@@ -7,37 +7,36 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 
 	ownersapi "s1_owners_api/models"
 	"system1/platform/internal/apperr"
+	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
+	"system1/platform/s1-owners/oauth"
 	"system1/platform/s1-owners/service"
 )
 
 const (
-	tokenCookie = "s1_token"
 	oauthCookie = "s1_oauth"
 	// oauthCookiePath — общий префикс начала и завершения входа через провайдера.
 	oauthCookiePath = "/api/owners/oauth"
 	dashboardPath   = "/dashboard"
 	loginPagePath   = "/login"
-	// ownerIDKey — ключ в echo.Context, под которым RequireOwner кладёт id владельца.
-	ownerIDKey = "ownerID"
 )
 
 var codePattern = regexp.MustCompile(`^[0-9]{6}$`)
 
 type Auth struct {
-	svc            *service.Auth
-	oauth          *service.OAuth
+	login          *service.Login
+	oauthLogin     *service.OAuthLogin
+	profile        *service.Profile
 	tokenTTL       time.Duration
 	oauthCookieTTL time.Duration
 }
 
-func NewAuth(svc *service.Auth, oauth *service.OAuth, tokenTTL, oauthCookieTTL time.Duration) *Auth {
-	return &Auth{svc: svc, oauth: oauth, tokenTTL: tokenTTL, oauthCookieTTL: oauthCookieTTL}
+func NewAuth(login *service.Login, oauthLogin *service.OAuthLogin, profile *service.Profile, tokenTTL, oauthCookieTTL time.Duration) *Auth {
+	return &Auth{login: login, oauthLogin: oauthLogin, profile: profile, tokenTTL: tokenTTL, oauthCookieTTL: oauthCookieTTL}
 }
 
 func (h *Auth) SendCode(c echo.Context) error {
@@ -48,7 +47,7 @@ func (h *Auth) SendCode(c echo.Context) error {
 	if err := checkEmail(req.Email); err != nil {
 		return err
 	}
-	if err := h.svc.SendCode(c.Request().Context(), strings.ToLower(req.Email)); err != nil {
+	if err := h.login.SendCode(c.Request().Context(), strings.ToLower(req.Email)); err != nil {
 		return err
 	}
 	return c.NoContent(http.StatusNoContent)
@@ -65,7 +64,7 @@ func (h *Auth) Login(c echo.Context) error {
 	if !codePattern.MatchString(req.Code) {
 		return apperr.Invalid("code must be 6 digits")
 	}
-	dto, token, err := h.svc.Login(c.Request().Context(), strings.ToLower(req.Email), req.Code)
+	dto, token, err := h.login.SignInWithCode(c.Request().Context(), strings.ToLower(req.Email), req.Code)
 	if err != nil {
 		return err
 	}
@@ -80,12 +79,12 @@ func (h *Auth) Logout(c echo.Context) error {
 }
 
 func (h *Auth) StartOAuth(c echo.Context) error {
-	start, err := h.oauth.Start(c.Param("provider"))
+	redirect, err := h.oauthLogin.BuildRedirect(c.Param("provider"))
 	if err != nil {
 		return err
 	}
-	c.SetCookie(oauthCookieWith(start.Cookie, int(h.oauthCookieTTL.Seconds())))
-	return c.Redirect(http.StatusFound, start.URL)
+	c.SetCookie(oauthCookieWith(redirect.Cookie, int(h.oauthCookieTTL.Seconds())))
+	return c.Redirect(http.StatusFound, redirect.URL)
 }
 
 func (h *Auth) FinishOAuth(c echo.Context) error {
@@ -94,7 +93,7 @@ func (h *Auth) FinishOAuth(c echo.Context) error {
 		cookie = ck.Value
 	}
 	c.SetCookie(oauthCookieWith("", -1))
-	token, err := h.oauth.Finish(c.Request().Context(), cookie, service.OAuthCallback{
+	token, err := h.oauthLogin.SignIn(c.Request().Context(), cookie, oauth.Callback{
 		Code:             c.QueryParam("code"),
 		State:            c.QueryParam("state"),
 		DeviceID:         c.QueryParam("device_id"),
@@ -110,12 +109,11 @@ func (h *Auth) FinishOAuth(c echo.Context) error {
 	return c.Redirect(http.StatusFound, dashboardPath)
 }
 
-// oauthErrorReason переводит ошибку входа через провайдера в причину, которую показывает страница входа.
 func oauthErrorReason(err error) string {
 	switch {
-	case errors.Is(err, service.ErrOAuthDenied):
+	case errors.Is(err, oauth.ErrDenied):
 		return "denied"
-	case errors.Is(err, service.ErrOAuthNoEmail):
+	case errors.Is(err, oauth.ErrNoEmail):
 		return "no_email"
 	case errors.Is(err, service.ErrEmailNotAllowed):
 		return "not_allowed"
@@ -125,7 +123,7 @@ func oauthErrorReason(err error) string {
 }
 
 func (h *Auth) GetMe(c echo.Context) error {
-	dto, err := h.svc.Me(c.Request().Context(), currentOwner(c))
+	dto, err := h.profile.Get(c.Request().Context(), auth.CurrentUser(c).ID)
 	if err != nil {
 		return err
 	}
@@ -145,47 +143,16 @@ func (h *Auth) UpdateMe(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	dto, err := h.svc.UpdateMe(c.Request().Context(), currentOwner(c), firstName, lastName)
+	dto, err := h.profile.Update(c.Request().Context(), auth.CurrentUser(c).ID, firstName, lastName)
 	if err != nil {
 		return err
 	}
 	return c.JSON(http.StatusOK, dto)
 }
 
-// RequireOwner пускает к маршрутам routes вида "GET /path" только с действующим токеном и кладёт id владельца в echo.Context.
-func RequireOwner(tokens *service.Tokens, routes ...string) echo.MiddlewareFunc {
-	protected := make(map[string]bool, len(routes))
-	for _, r := range routes {
-		protected[r] = true
-	}
-	return func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c echo.Context) error {
-			if !protected[c.Request().Method+" "+c.Path()] {
-				return next(c)
-			}
-			cookie, err := c.Cookie(tokenCookie)
-			if err != nil || cookie.Value == "" {
-				return apperr.Unauthenticated("token required")
-			}
-			id, err := tokens.Parse(cookie.Value)
-			if err != nil {
-				return apperr.Wrap(apperr.KindUnauthenticated, "invalid token", err)
-			}
-			c.Set(ownerIDKey, id)
-			return next(c)
-		}
-	}
-}
-
-// currentOwner возвращает id владельца, которого пропустил RequireOwner.
-func currentOwner(c echo.Context) uuid.UUID {
-	id, _ := c.Get(ownerIDKey).(uuid.UUID)
-	return id
-}
-
 func tokenCookieWith(value string, maxAge int) *http.Cookie {
 	return &http.Cookie{
-		Name:     tokenCookie,
+		Name:     auth.CookieName,
 		Value:    value,
 		Path:     "/",
 		MaxAge:   maxAge,

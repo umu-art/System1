@@ -2,15 +2,23 @@ package handler_test
 
 import (
 	"context"
+	"crypto/ed25519"
 	"log/slog"
+	"net/http"
+	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/labstack/echo/v4"
+	"github.com/stretchr/testify/require"
 
 	dialogsroutes "s1_dialogs_api/handlers"
+	sharedaccess "system1/platform/internal/access"
+	accesssqlc "system1/platform/internal/access/sqlc"
+	"system1/platform/internal/auth"
 	"system1/platform/internal/httpx"
+	"system1/platform/internal/testutil"
+	"system1/platform/s1-dialogs/access"
 	"system1/platform/s1-dialogs/handler"
 	"system1/platform/s1-dialogs/service"
 	"system1/platform/s1-dialogs/store/sqlc"
@@ -21,8 +29,10 @@ var created = time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)
 // fakeQueries подменяет базу: отдаёт заданные строки, запоминает параметры записей, err возвращает каждый запрос.
 type fakeQueries struct {
 	sqlc.Querier
-	err   error
-	calls int
+	err            error
+	calls          int
+	role           string
+	serviceVisible bool
 
 	serviceClient  *sqlc.GetServiceClientRow
 	newClient      *sqlc.CreateClientParams
@@ -43,7 +53,8 @@ type fakeQueries struct {
 	removed       []uuid.UUID
 
 	participant *sqlc.GetParticipantStatusRow
-	unserved    bool
+	blocked     bool
+	restricted  bool
 	existing    *sqlc.DialogsMessage
 	newMessage  *sqlc.CreateMessageParams
 	touched     bool
@@ -59,6 +70,14 @@ type fakeQueries struct {
 	markRows       int64
 	delivery       *sqlc.SetMessageDeliveryParams
 	deliveryRows   int64
+}
+
+func (f *fakeQueries) GetUserRole(context.Context, uuid.UUID) (string, error) {
+	return f.role, nil
+}
+
+func (f *fakeQueries) CanUserSeeService(context.Context, accesssqlc.CanUserSeeServiceParams) (bool, error) {
+	return f.serviceVisible, nil
 }
 
 func (f *fakeQueries) call() error {
@@ -156,6 +175,16 @@ func (f *fakeQueries) FindPrivateDialog(_ context.Context, _ sqlc.FindPrivateDia
 	return *f.dialog, nil
 }
 
+func (f *fakeQueries) GetDialogByID(_ context.Context, id uuid.UUID) (sqlc.DialogsDialog, error) {
+	if err := f.call(); err != nil {
+		return sqlc.DialogsDialog{}, err
+	}
+	if f.dialog == nil || f.dialog.ID != id {
+		return sqlc.DialogsDialog{}, pgx.ErrNoRows
+	}
+	return *f.dialog, nil
+}
+
 func (f *fakeQueries) GetDialog(_ context.Context, arg sqlc.GetDialogParams) (sqlc.DialogsDialog, error) {
 	if err := f.call(); err != nil {
 		return sqlc.DialogsDialog{}, err
@@ -243,8 +272,8 @@ func (f *fakeQueries) GetParticipantStatus(_ context.Context, _ sqlc.GetParticip
 	return *f.participant, nil
 }
 
-func (f *fakeQueries) HasUnservedParticipant(_ context.Context, _ sqlc.HasUnservedParticipantParams) (bool, error) {
-	return f.unserved, f.call()
+func (f *fakeQueries) HasBlockedOrRestrictedClients(_ context.Context, _ sqlc.HasBlockedOrRestrictedClientsParams) (sqlc.HasBlockedOrRestrictedClientsRow, error) {
+	return sqlc.HasBlockedOrRestrictedClientsRow{HasBlockedClient: f.blocked, HasRestrictedClient: f.restricted}, f.call()
 }
 
 func (f *fakeQueries) FindInboundMessage(_ context.Context, _ sqlc.FindInboundMessageParams) (sqlc.DialogsMessage, error) {
@@ -377,18 +406,26 @@ type deps struct {
 }
 
 func newDeps() *deps {
-	return &deps{q: &fakeQueries{}, publisher: &fakePublisher{}}
+	return &deps{q: &fakeQueries{role: "admin", serviceVisible: true}, publisher: &fakePublisher{}}
 }
 
 // server собирает Echo со всеми маршрутами dialogs поверх фейков.
-func (d *deps) server() *echo.Echo {
+func (d *deps) server(t testing.TB) http.Handler {
 	log := slog.New(slog.DiscardHandler)
 	e := httpx.New(log)
+	publicKey, privateKey, err := ed25519.GenerateKey(nil)
+	require.NoError(t, err)
+	requireUser := auth.RequireActiveUser(publicKey, sharedaccess.NewUsers(d.q))
+	checker := access.NewChecker(sharedaccess.NewChecker(d.q), d.q)
 	tx := fakeTx(d.q)
-	dialogsroutes.RouteClientAPI(e, handler.NewClient(service.NewClient(d.q)))
-	dialogsroutes.RouteDialogAPI(e, handler.NewDialog(service.NewDialog(tx, d.q)))
-	dialogsroutes.RouteMessageAPI(e, handler.NewMessage(service.NewMessage(tx, d.q, d.publisher, log)))
-	return e
+	client := service.NewClient(d.q)
+	dialog := service.NewDialog(tx, d.q)
+	message := service.NewMessage(tx, d.q, d.publisher, log)
+	dialogsroutes.RouteClientAPI(e, handler.NewClient(checker, client), requireUser)
+	dialogsroutes.RouteDialogAPI(e, handler.NewDialog(checker, dialog), requireUser)
+	dialogsroutes.RouteMessageAPI(e, handler.NewMessage(checker, message), requireUser)
+	dialogsroutes.RouteInternalAPI(e, handler.NewInternal(client, dialog, message))
+	return testutil.WithToken(e, testutil.SignToken(t, privateKey, uuid.New()))
 }
 
 func ptr[T any](v T) *T {

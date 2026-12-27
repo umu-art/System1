@@ -14,10 +14,11 @@ import (
 const (
 	updateMessageCreated  = "message_created"
 	updateBotStarted      = "bot_started"
+	updateBotStopped      = "bot_stopped"
 	updateMessageCallback = "message_callback"
 )
 
-var updateTypes = []string{updateMessageCreated, updateBotStarted, updateMessageCallback}
+var updateTypes = []string{updateMessageCreated, updateBotStarted, updateBotStopped, updateMessageCallback}
 
 const chatDialog = "dialog"
 
@@ -84,6 +85,12 @@ func (a *Adapter) Inspect(raw []byte) (messenger.Inspection, error) {
 			ExternalChatID: formatID(u.ChatID),
 			DedupKey:       fmt.Sprintf("bot_started:%d:%d", u.ChatID, u.Timestamp),
 		}, nil
+	case updateBotStopped:
+		return messenger.Inspection{
+			Store:          true,
+			ExternalChatID: formatID(u.ChatID),
+			DedupKey:       fmt.Sprintf("bot_stopped:%d:%d", u.ChatID, u.Timestamp),
+		}, nil
 	case updateMessageCreated:
 		m := u.Message
 		if !fromPerson(m) || (text(m.Body) == "" && len(files(m.Body)) == 0) {
@@ -111,10 +118,10 @@ func (a *Adapter) Inspect(raw []byte) (messenger.Inspection, error) {
 	}
 }
 
-func (a *Adapter) Parse(payload []byte) (messenger.Message, error) {
+func (a *Adapter) Parse(payload []byte) (messenger.Event, error) {
 	u, err := parseUpdate(payload)
 	if err != nil {
-		return messenger.Message{}, err
+		return messenger.Event{}, err
 	}
 	switch u.UpdateType {
 	case updateBotStarted:
@@ -122,46 +129,61 @@ func (a *Adapter) Parse(payload []byte) (messenger.Message, error) {
 		if u.Payload != "" {
 			start += " " + u.Payload
 		}
-		return messenger.Message{
+		return messenger.Event{
+			Kind:           messenger.EventMessage,
 			ExternalChatID: formatID(u.ChatID),
 			ExternalUserID: formatID(u.User.UserID),
-			DisplayName:    displayName(u.User),
-			Language:       u.UserLocale,
-			SentAt:         time.UnixMilli(u.Timestamp).UTC(),
-			Text:           start,
+			Message: messenger.Message{
+				DisplayName: displayName(u.User),
+				Language:    u.UserLocale,
+				SentAt:      time.UnixMilli(u.Timestamp).UTC(),
+				Text:        start,
+			},
+		}, nil
+	case updateBotStopped:
+		return messenger.Event{
+			Kind:           messenger.EventClientBlocked,
+			ExternalChatID: formatID(u.ChatID),
+			ExternalUserID: formatID(u.User.UserID),
 		}, nil
 	case updateMessageCreated:
 		m := u.Message
 		if !fromPerson(m) {
-			return messenger.Message{}, errors.New("max: update is not a message from a person")
+			return messenger.Event{}, errors.New("max: update is not a message from a person")
 		}
-		return messenger.Message{
-			ExternalChatID:    formatID(m.Recipient.ChatID),
-			ExternalUserID:    formatID(m.Sender.UserID),
-			DisplayName:       displayName(m.Sender),
-			Language:          u.UserLocale,
-			ExternalMessageID: m.Body.Mid,
-			SentAt:            time.UnixMilli(m.Timestamp).UTC(),
-			Text:              text(m.Body),
-			Files:             files(m.Body),
+		return messenger.Event{
+			Kind:           messenger.EventMessage,
+			ExternalChatID: formatID(m.Recipient.ChatID),
+			ExternalUserID: formatID(m.Sender.UserID),
+			Message: messenger.Message{
+				DisplayName:       displayName(m.Sender),
+				Language:          u.UserLocale,
+				ExternalMessageID: m.Body.Mid,
+				SentAt:            time.UnixMilli(m.Timestamp).UTC(),
+				Text:              text(m.Body),
+				Files:             files(m.Body),
+			},
 		}, nil
 	case updateMessageCallback:
 		if !pressedByPerson(u) {
-			return messenger.Message{}, errors.New("max: callback is not pressed by a person")
+			return messenger.Event{}, errors.New("max: callback is not pressed by a person")
 		}
 		c := u.Callback
-		return messenger.Message{
-			ExternalChatID:    formatID(u.Message.Recipient.ChatID),
-			ExternalUserID:    formatID(c.User.UserID),
-			DisplayName:       displayName(c.User),
-			Language:          u.UserLocale,
-			ExternalMessageID: c.CallbackID,
-			SentAt:            time.UnixMilli(c.Timestamp).UTC(),
-			Text:              c.Payload,
-			CallbackID:        c.CallbackID,
+		return messenger.Event{
+			Kind:           messenger.EventMessage,
+			ExternalChatID: formatID(u.Message.Recipient.ChatID),
+			ExternalUserID: formatID(c.User.UserID),
+			Message: messenger.Message{
+				DisplayName:       displayName(c.User),
+				Language:          u.UserLocale,
+				ExternalMessageID: c.CallbackID,
+				SentAt:            time.UnixMilli(c.Timestamp).UTC(),
+				Text:              c.Payload,
+				CallbackID:        c.CallbackID,
+			},
 		}, nil
 	default:
-		return messenger.Message{}, fmt.Errorf("max: unsupported update type %q", u.UpdateType)
+		return messenger.Event{}, fmt.Errorf("max: unsupported update type %q", u.UpdateType)
 	}
 }
 
@@ -175,6 +197,8 @@ func parseUpdate(raw []byte) (update, error) {
 		return update{}, errors.New("max: parse update: no update_type")
 	case u.UpdateType == updateBotStarted && u.User == nil:
 		return update{}, errors.New("max: parse update: bot_started without user")
+	case u.UpdateType == updateBotStopped && u.User == nil:
+		return update{}, errors.New("max: parse update: bot_stopped without user")
 	case u.UpdateType == updateMessageCreated && u.Message == nil:
 		return update{}, errors.New("max: parse update: message_created without message")
 	case u.UpdateType == updateMessageCallback && u.Callback == nil:

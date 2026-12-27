@@ -31,7 +31,7 @@ func TestGetFile(t *testing.T) {
 	d := newDeps()
 	f := withFile(t, d, []byte("%PDF-1.7"))
 
-	rec := testutil.Do(t, d.server(), http.MethodGet, fileTarget("/api/files/file", f), nil)
+	rec := testutil.Do(t, d.server(t), http.MethodGet, fileTarget("/api/files/file", f), nil)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Equal(t, f, testutil.DecodeJSON[filesapi.FileDto](t, rec))
@@ -40,7 +40,7 @@ func TestGetFile(t *testing.T) {
 func TestGetFileContent(t *testing.T) {
 	d := newDeps()
 	f := withFile(t, d, []byte("%PDF-1.7"))
-	srv := httptest.NewServer(d.server())
+	srv := httptest.NewServer(d.server(t))
 	t.Cleanup(srv.Close)
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+fileTarget("/api/files/file/content", f), nil)
@@ -64,13 +64,13 @@ func TestDeleteFile(t *testing.T) {
 	d := newDeps()
 	f := withFile(t, d, []byte("%PDF-1.7"))
 
-	rec := testutil.Do(t, d.server(), http.MethodDelete, fileTarget("/api/files/file", f), nil)
+	rec := testutil.Do(t, d.server(t), http.MethodDelete, fileTarget("/api/files/file", f), nil)
 
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 	for _, path := range []string{"/api/files/file", "/api/files/file/content"} {
-		require.Equal(t, http.StatusNotFound, testutil.Do(t, d.server(), http.MethodGet, fileTarget(path, f), nil).Code, path)
+		require.Equal(t, http.StatusNotFound, testutil.Do(t, d.server(t), http.MethodGet, fileTarget(path, f), nil).Code, path)
 	}
-	require.Equal(t, http.StatusNotFound, testutil.Do(t, d.server(), http.MethodDelete, fileTarget("/api/files/file", f), nil).Code)
+	require.Equal(t, http.StatusNotFound, testutil.Do(t, d.server(t), http.MethodDelete, fileTarget("/api/files/file", f), nil).Code)
 	require.Len(t, d.storage.objects, 1)
 }
 
@@ -84,9 +84,9 @@ func TestFileNotFound(t *testing.T) {
 
 	for _, path := range []string{"/api/files/file", "/api/files/file/content"} {
 		for _, target := range []filesapi.FileDto{other, missing} {
-			require.Equal(t, http.StatusNotFound, testutil.Do(t, d.server(), http.MethodGet, fileTarget(path, target), nil).Code, path)
+			require.Equal(t, http.StatusNotFound, testutil.Do(t, d.server(t), http.MethodGet, fileTarget(path, target), nil).Code, path)
 		}
 	}
-	require.Equal(t, http.StatusNotFound, testutil.Do(t, d.server(), http.MethodDelete, fileTarget("/api/files/file", other), nil).Code)
-	require.Equal(t, http.StatusBadRequest, testutil.Do(t, d.server(), http.MethodGet, "/api/files/file?id=x&serviceId="+f.ServiceId, nil).Code)
+	require.Equal(t, http.StatusNotFound, testutil.Do(t, d.server(t), http.MethodDelete, fileTarget("/api/files/file", other), nil).Code)
+	require.Equal(t, http.StatusBadRequest, testutil.Do(t, d.server(t), http.MethodGet, "/api/files/file?id=x&serviceId="+f.ServiceId, nil).Code)
 }

@@ -53,6 +53,7 @@ func TestHTTPCommitsProgressBeforeRequest(t *testing.T) {
 			{"DELETE FROM dialogs.dialogs WHERE id=$1", []any{dialogID}},
 			{"DELETE FROM owners.services WHERE id=$1", []any{service}},
 			{"DELETE FROM owners.owners WHERE id=$1", []any{owner}},
+			{"DELETE FROM dialogs.clients WHERE id=$1", []any{clientID}},
 		} {
 			if _, err := db.Exec(context.Background(), cleanup.sql, cleanup.args...); err != nil {
 				t.Error(err)
@@ -111,20 +112,14 @@ func TestHTTPCommitsProgressBeforeRequest(t *testing.T) {
 	exec("INSERT INTO owners.owners (id, first_name, last_name, email) VALUES ($1, 'HTTP', 'Test', $2)", owner, owner+"@example.invalid")
 	exec("INSERT INTO owners.services (id, owner_id, name) VALUES ($1, $2, 'HTTP transaction test')", service, owner)
 	exec("INSERT INTO dialogs.dialogs (id, service_id, type) VALUES ($1, $2, 'private')", dialogID, service)
+	exec("INSERT INTO dialogs.clients (id, display_name) VALUES ($1, 'HTTP Test')", clientID)
+	exec("INSERT INTO dialogs.dialog_clients (dialog_id, client_id) VALUES ($1, $2)", dialogID, clientID)
 	exec("INSERT INTO workflow_validator.workflows (id, service_id, compiled_graph) VALUES ($1, $2, $3)", workflowID, service, snapshot)
 	exec("INSERT INTO workflow_validator.blocks (workflow_id, id, type, metadata) VALUES ($1, 'start', 'wait_message', $2)", workflowID, snapshot["start"].Metadata)
 
 	dialogs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		switch req.URL.Path {
-		case "/api/dialogs/client":
-			w.WriteHeader(http.StatusOK)
-		case "/api/dialogs/dialog":
-			w.WriteHeader(http.StatusCreated)
-			_ = json.NewEncoder(w).Encode(dialogsapi.DialogDto{
-				Id: dialogID, ServiceId: service, ClientIds: []string{clientID},
-				Type: dialogsapi.DIALOGTYPE_PRIVATE, Status: dialogsapi.DIALOGSTATUS_ACTIVE,
-			})
-		case "/api/dialogs/message":
+		case "/internal/dialogs/message":
 			var reply dialogsapi.CreateMessageRequest
 			if err := json.NewDecoder(req.Body).Decode(&reply); err != nil || reply.Text != "Видео генерируется" {
 				t.Errorf("unexpected progress reply: %v, %v", reply, err)

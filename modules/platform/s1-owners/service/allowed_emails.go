@@ -6,7 +6,6 @@ import (
 	"system1/platform/internal/apperr"
 )
 
-// ErrEmailNotAllowed — с этим email нельзя зарегистрироваться или войти.
 var ErrEmailNotAllowed = apperr.Forbidden("registration is restricted")
 
 // AllowedEmails — список email для регистрации и входа. Пустой список пускает всех.
