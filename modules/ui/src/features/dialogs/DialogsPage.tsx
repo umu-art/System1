@@ -35,6 +35,7 @@ import {
 } from '@/components/ui'
 import { clientsApi, dialogsApi, getMessageRunSilent, messagesApi } from '@/lib/api'
 import { useAppState } from '@/lib/app-state'
+import { useCanUseAdminOperations } from '@/lib/auth'
 import { setDebugDrawerOpen } from '@/lib/debug-log'
 import { queryKeys } from '@/lib/query-keys'
 import { upsertSessionRun, useSessionRuns } from '@/lib/session-runs'
@@ -74,6 +75,7 @@ export function DialogsPage() {
     clearFocusedDialogId,
     openScenarioRun,
   } = useAppState()
+  const canUseAdminOperations = useCanUseAdminOperations()
 
   const [statusFilter, setStatusFilter] = useState<DialogStatus | ''>('')
   const [threadSearch, setThreadSearch] = useState('')
@@ -459,6 +461,7 @@ export function DialogsPage() {
         onClearFocusedClient={clearFocusedClientId}
         clientMap={clientMap}
         activeRunByDialog={activeRunByDialog}
+        canCreateDialog={canUseAdminOperations}
         onOpenCreate={openCreateModal}
       />
 
@@ -612,16 +615,18 @@ export function DialogsPage() {
                           · запуск #{shortUuid(linkedRun.runId)} ({linkedRun.status})
                         </button>
                       )}
-                      {m.direction === 'inbound' && m.processingStatus !== 'processed' && (
-                        <button
-                          type="button"
-                          onClick={() => markProcessedMutation.mutate(m.id)}
-                          className="inline-flex items-center gap-1 rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] text-foreground transition-colors hover:border-border-strong cursor-pointer"
-                        >
-                          <CheckCircle2 className="h-2.5 w-2.5 text-domain-analytics" />
-                          Отметить processed
-                        </button>
-                      )}
+                      {canUseAdminOperations &&
+                        m.direction === 'inbound' &&
+                        m.processingStatus !== 'processed' && (
+                          <button
+                            type="button"
+                            onClick={() => markProcessedMutation.mutate(m.id)}
+                            className="inline-flex items-center gap-1 rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] text-foreground transition-colors hover:border-border-strong cursor-pointer"
+                          >
+                            <CheckCircle2 className="h-2.5 w-2.5 text-domain-analytics" />
+                            Отметить processed
+                          </button>
+                        )}
                     </div>
                   </div>
                 )
@@ -698,7 +703,7 @@ export function DialogsPage() {
           </>
         ) : (
           <div className="flex flex-1 items-center justify-center p-6 text-xs text-muted">
-            Выберите диалог слева или создайте новый
+            Выберите диалог слева{canUseAdminOperations ? ' или создайте новый' : ''}
           </div>
         )}
       </div>

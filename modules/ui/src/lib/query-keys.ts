@@ -4,6 +4,7 @@ export type ClientQueryFilter = 'all' | 'blocked' | 'restricted'
 
 export const queryKeys = {
   me: () => ['me'] as const,
+  ownerContext: () => ['owner-context'] as const,
   owners: () => ['owners'] as const,
   services: (ownerId?: string) =>
     ownerId ? (['services', ownerId] as const) : (['services'] as const),

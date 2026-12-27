@@ -4,6 +4,7 @@ import {
   ChannelApi,
   ClientApi,
   Configuration,
+  ContextApi,
   DialogApi,
   MessageApi,
   OwnerApi,
@@ -170,6 +171,7 @@ export const salesApi = new SalesApi(new Configuration({
 }))
 
 export const authApi = new AuthApi(authConfig)
+export const contextApi = new ContextApi(config)
 export const ownersApi = new OwnerApi(config)
 export const servicesApi = new ServiceApi(config)
 export const channelsApi = new ChannelApi(config)

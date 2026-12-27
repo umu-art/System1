@@ -20,6 +20,7 @@ export function DialogsSidebar({
   onClearFocusedClient,
   clientMap,
   activeRunByDialog,
+  canCreateDialog,
   onOpenCreate,
 }: {
   dialogs: DialogDto[]
@@ -36,6 +37,7 @@ export function DialogsSidebar({
   onClearFocusedClient: () => void
   clientMap: Map<string, ServiceClientDto>
   activeRunByDialog?: Map<string, WorkflowRunDto>
+  canCreateDialog: boolean
   onOpenCreate: () => void
 }) {
   const [filterOpen, setFilterOpen] = useState(false)
@@ -94,9 +96,11 @@ export function DialogsSidebar({
               </Popover.Content>
             </Popover.Portal>
           </Popover.Root>
-          <Button size="sm" variant="secondary" onClick={onOpenCreate} title="Новый диалог">
-            <Plus className="h-3.5 w-3.5" />
-          </Button>
+          {canCreateDialog && (
+            <Button size="sm" variant="secondary" onClick={onOpenCreate} title="Новый диалог">
+              <Plus className="h-3.5 w-3.5" />
+            </Button>
+          )}
         </div>
 
         <div className="relative">

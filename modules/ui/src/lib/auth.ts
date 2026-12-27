@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { ResponseError, type OwnerDto } from 's1-ui-api'
-import { authApi } from '@/lib/api'
+import { authApi, contextApi } from '@/lib/api'
 import { queryKeys } from '@/lib/query-keys'
 import { isSessionExpired, onUnauthorized } from '@/lib/session'
 
@@ -39,6 +39,14 @@ export function useExpiredOwnerId() {
     })
   }, [queryClient])
   return expiredOwnerId
+}
+
+export function useCanUseAdminOperations(): boolean {
+  const query = useQuery({
+    queryKey: queryKeys.ownerContext(),
+    queryFn: () => contextApi.getContext(),
+  })
+  return query.data?.canUseAdminOperations === true
 }
 
 export async function logout(onSignedOut?: () => void) {
