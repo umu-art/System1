@@ -1,0 +1,125 @@
+.name {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  gap: 5px;
+  font-size: 13px;
+}
+.name label {
+  color: #414347;
+  font-weight: 520;
+}
+.input {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+}
+.name .input input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  min-height: 36px;
+  padding: 8px 10px;
+  border: 1px solid #dedfe2;
+  border-radius: 9px;
+  background: white;
+  font-size: 13px;
+  line-height: 1.42;
+  text-overflow: ellipsis;
+}
+.name .input:has(button) input {
+  padding-right: 30px;
+}
+.name .input input::placeholder {
+  color: #8a8d92;
+}
+.name .input input:focus {
+  outline: none;
+  border-color: #8daacc;
+  box-shadow: 0 0 0 2px #edf3fa;
+}
+.name .expand {
+  display: grid;
+  position: absolute;
+  right: 2px;
+  place-items: center;
+  height: 30px;
+  width: 28px;
+  border-radius: 7px;
+  color: #69727e;
+}
+.expand:hover {
+  background: #f2f4f7;
+}
+.suggestions[role] {
+  width: min(max(var(--radix-popover-trigger-width), 218px), calc(100vw - 20px));
+  max-height: min(300px, var(--radix-popover-content-available-height));
+  padding-top: 3px;
+}
+.suggestions .create {
+  align-items: center;
+  min-height: 34px;
+  color: #3264a0;
+  font-weight: 500;
+  margin-top: 3px;
+}
+.filters {
+  margin: 8px 10px 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: #f3f4f5;
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+}
+.filters button {
+  border-radius: 6px;
+  min-height: 28px;
+  padding: 3px 6px;
+  font-weight: 500;
+  font-size: 12px;
+  letter-spacing: -0.01em;
+  color: #656972;
+  cursor: pointer;
+}
+.filters button[aria-pressed='true'] {
+  color: #202124;
+  box-shadow: 0 1px 3px #14161a13;
+  background: white;
+}
+.filters button:focus-visible {
+  outline: 2px solid #8daacc;
+}
+.heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.heading span:last-child {
+  min-width: 0;
+}
+button.item {
+  min-height: 32px;
+  align-items: center;
+}
+.item span {
+  min-width: min(95px, 50%);
+}
+.item small {
+  color: #687079;
+  white-space: nowrap;
+}
+.item small + small {
+  border-left: 1px solid #dfe1e4;
+  padding-left: 6px;
+}
+@media (pointer: coarse) {
+  .filters button {
+    min-height: 36px;
+  }
+  button.item,
+  .suggestions .create {
+    min-height: 42px;
+  }
+}

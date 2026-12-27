@@ -1,4 +1,7 @@
+import { Paperclip } from 'lucide-react'
+import { createCamera, gridOffset, scale, type Camera } from './camera'
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { BlockIcon } from './BlockIcon'
 import { Icon } from '../Icon'
 import { useLocale } from '../locale'
 import { layout, width, height } from './layout'
@@ -8,57 +11,49 @@ import css from './Graph.module.css'
 
 type Diagram = Awaited<ReturnType<typeof layout>>
 type Point = { x: number; y: number }
-type Camera = Point & { z: number }
 type Card = Diagram['cards'][number]
 type Navigate = (id: string) => void
-
-const symbols = {
-  start: ['play', '#168567', '#e1f5eb'],
-  message: ['chat', '#3673b6', '#eaf2fe'],
-  condition: ['fork', '#a16a16', '#fff2d9'],
-  data: ['edit', '#795eb0', '#f1edfa'],
-  wait: ['hist', '#637180', '#edf0f3'],
-  payment: ['card', '#10815c', '#e3f5ed'],
-  request: ['code', '#805ab6', '#f1eafa'],
-  support: ['users', '#7051ad', '#f1ecfc'],
-  component: ['workflow', '#7051ad', '#f1ecfc'],
-} as const
-
-function Grid({ x, y, z }: Camera) {
-  const id = useId()
-  const pitch = 18 * z * 2 ** Math.max(0, Math.ceil(Math.log2(0.6 / z)))
-  const radius = Math.max(0.82, Math.min(1.35, z))
-  return (
-    <svg className={css.grid} width="100%" height="100%" aria-hidden>
-      <defs>
-        <pattern
-          id={id}
-          patternUnits="userSpaceOnUse"
-          width={pitch}
-          height={pitch}
-          x={(x % pitch) - pitch / 2}
-          y={(y % pitch) - pitch / 2}
-        >
-          <circle fill="#dce1e7" r={radius} cx={pitch / 2} cy={pitch / 2} />
-        </pattern>
-      </defs>
-      <rect width="100%" height="100%" fill={'url(#' + id + ')'} />
-    </svg>
-  )
+type Multi = {
+  ids: Set<string> | null
+  toggle: (id: string) => void
+  select: (ids: string[], append: boolean) => void
 }
 
+type Controls = {
+  selected: string
+  choose: Navigate
+  insert?: (source: string, index: number) => void
+  canInsertAfter?: (source: string) => boolean
+  tools?: React.ReactNode
+  readonly?: boolean
+  fixedTools?: boolean
+  multi?: Multi
+  addLast?: (id: string) => void
+}
 const Scene = memo(function Scene({
   diagram,
   selected,
   choose,
   reveal,
+  insert,
+  canInsertAfter,
+  addLast,
+  fixedTools,
+  multi,
 }: {
   diagram: Diagram
   selected: string
   choose: Navigate
   reveal: (card: Card) => void
+  insert?: Controls['insert']
+  canInsertAfter?: Controls['canInsertAfter']
+  addLast?: Controls['addLast']
+  fixedTools?: boolean
+  multi?: Multi
 }) {
   const id = useId()
+  const picked = (id: string) => (multi?.ids ? multi.ids.has(id) : selected === id)
+  const { t } = useLocale()
   return (
     <>
       <svg className={css.wires} width="1" height="1" aria-hidden>
@@ -79,7 +74,7 @@ const Scene = memo(function Scene({
           ))}
         </defs>
         {diagram.wires.map(({ from, to, path, start }, i) => {
-          const active = selected === from || selected === to
+          const active = picked(from) || picked(to)
           const color = active ? '#5e80a9' : '#b1bcca'
           return (
             <g key={i}>
@@ -97,50 +92,102 @@ const Scene = memo(function Scene({
       </svg>
       {diagram.cards.map((card) => {
         const { step, x, y } = card
-        const [icon, color, background] = symbols[step.kind]
         return (
           <button
             key={step.id}
-            title={step.title}
+            title={[step.title, step.hint].filter(Boolean).join(' · ')}
             className={css.node}
-            aria-pressed={step.id === selected}
+            aria-pressed={picked(step.id)}
+            data-multi={!!multi?.ids}
             onFocus={(event) => {
               if (event.currentTarget.matches(':focus-visible')) reveal(card)
             }}
             style={{ left: x, top: y, width, height }}
-            onClick={() => choose(step.id)}
+            onClick={(e) => {
+              if (multi && (multi.ids || e.shiftKey || e.metaKey || e.ctrlKey))
+                multi.toggle(step.id)
+              else choose(step.id)
+            }}
           >
             <span className={css.row}>
-              <span className={css.kind} style={{ color, background }}>
-                <Icon name={icon} size={15} />
+              <BlockIcon kind={step} />
+              <span className={css.identity}>
+                <b className={css.cut}>
+                  {step.type === 'command' && step.entry
+                    ? t('Запуск по команде', 'Start on command')
+                    : step.title}
+                </b>
+                {(step.kind === 'data' || step.kind === 'condition' || step.kind === 'request') &&
+                  step.kindLabel !== step.title && (
+                    <small className={css.cut}>{step.kindLabel}</small>
+                  )}
               </span>
-              <span>{step.kindLabel}</span>
+              {step.attachments && (
+                <span className={css.attachment} title={t('Вложения', 'Attachments')}>
+                  <Paperclip size={14} role="img" aria-label={t('Вложения', 'Attachments')} />
+                  {typeof step.attachments === 'number' && step.attachments > 1
+                    ? step.attachments
+                    : null}
+                </span>
+              )}
             </span>
-            <b className={css.cut}>{step.title}</b>
-            <span className={css.cut}>{step.hint}</span>
+            {step.type === 'command' && step.entry ? (
+              <span className={css.command}>{step.entry}</span>
+            ) : (
+              step.hint && <span className={css.hintText}>{step.hint}</span>
+            )}
           </button>
         )
       })}
-      {diagram.wires.map(
-        ({ label, from, to }, i) =>
-          label &&
-          label.x != null &&
-          label.y != null && (
-            <span
-              key={i}
-              className={css.edge}
-              data-active={selected === from || selected === to}
-              title={label.text}
-              style={{
-                left: label.x + (label.width ?? 0) / 2,
-                top: label.y + (label.height ?? 0) / 2,
-                maxWidth: label.width,
-              }}
+      {addLast &&
+        diagram.cards
+          .filter(({ step }) => step.id === selected && !step.routes.length)
+          .map(({ step, x, y }) => (
+            <button
+              key={'end-' + step.id}
+              className={css.extend}
+              style={{ left: x + width / 2, top: y + height + 8 }}
+              title={t('Добавить следующий блок', 'Add next block')}
+              aria-label={t('Добавить следующий блок', 'Add next block')}
+              onClick={() => addLast(step.id)}
             >
-              {label.text}
-            </span>
-          ),
-      )}
+              <Icon name="plus" size={16} />
+            </button>
+          ))}
+      {diagram.wires.map(({ label, from, to, index, text }, i) => {
+        const showInsert = (insert || fixedTools) && (canInsertAfter?.(from) ?? true)
+        if (label?.x == null || label.y == null || (!text && !showInsert)) return null
+        const style = {
+          left: label.x + (label.width ?? 0) / 2,
+          top: label.y + (label.height ?? 0) / 2,
+          maxWidth: label.width,
+        }
+        const active = picked(from) || picked(to)
+        const title = t('Добавить блок', 'Add block') + (text ? ' · ' + text : '')
+        const name = (id: string) => {
+          const step = diagram.cards.find((c) => c.step.id === id)?.step
+          return step ? [step.title, step.hint?.slice(0, 42)].filter(Boolean).join(' · ') : id
+        }
+        return showInsert ? (
+          <button
+            key={i}
+            className={css.edge + ' ' + css.insert}
+            data-active={active}
+            title={title}
+            aria-label={title + ' · ' + name(from) + ' → ' + name(to)}
+            style={style}
+            disabled={!insert}
+            onClick={() => insert?.(from, index)}
+          >
+            {text && <span className={css.cut}>{text}</span>}
+            <Icon name="plus" size={13} />
+          </button>
+        ) : (
+          <span key={i} className={css.edge} data-active={active} style={style}>
+            {text}
+          </span>
+        )
+      })}
     </>
   )
 })
@@ -161,7 +208,7 @@ function Inspector({
   return (
     <aside className={css.inspector}>
       <header>
-        <Icon name={symbols[active.kind][0]} />
+        <BlockIcon kind={active} />
         <h2>{active.kindLabel}</h2>
         <button className={css.icon} onClick={close} title={hide} aria-label={hide}>
           <Icon name="x" />
@@ -277,7 +324,7 @@ function Search({ cards, choose }: { cards: Card[]; choose: Navigate }) {
           <div className={css.results}>
             {results.map(({ step }) => (
               <button key={step.id} className={css.menurow} onClick={() => select(step.id)}>
-                <Icon name={symbols[step.kind][0]} size={17} />
+                <BlockIcon kind={step} />
                 <span>
                   {step.title}
                   {step.hint && <small className={css.cut}>{step.hint}</small>}
@@ -293,11 +340,6 @@ function Search({ cards, choose }: { cards: Card[]; choose: Navigate }) {
       )}
     </div>
   )
-}
-
-function scale(cam: Camera, factor: number, x: number, y: number) {
-  const z = Math.min(2, Math.max(Math.min(0.045, cam.z), cam.z * factor))
-  return { z, x: x - ((x - cam.x) * z) / cam.z, y: y - ((y - cam.y) * z) / cam.z }
 }
 
 function home(area: HTMLElement, diagram: Diagram, target: Card): Camera {
@@ -318,9 +360,43 @@ function home(area: HTMLElement, diagram: Diagram, target: Card): Camera {
   return { x, y, z }
 }
 
-function useCamera(diagram: Diagram, target: Card) {
+function useCamera(diagram: Diagram, target: Card, multi?: Multi) {
+  const origin = useRef<{ id: number; x: number; y: number; append: boolean } | undefined>(
+    undefined,
+  )
+  const [box, setBox] = useState<{ left: number; top: number; width: number; height: number }>()
+  function corners(e: React.PointerEvent<HTMLDivElement>) {
+    const a = origin.current!
+    const r = e.currentTarget.getBoundingClientRect()
+    const x = e.clientX - r.left,
+      y = e.clientY - r.top
+    return {
+      left: Math.min(a.x, x),
+      top: Math.min(a.y, y),
+      width: Math.abs(x - a.x),
+      height: Math.abs(y - a.y),
+    }
+  }
   const canvas = useRef<HTMLDivElement>(null)
-  const [cam, setCam] = useState<Camera>({ x: 0, y: 0, z: 1 })
+  const plane = useRef<HTMLDivElement>(null)
+  const grid = useRef<HTMLDivElement>(null)
+  const percent = useRef<HTMLButtonElement>(null)
+  const [camera] = useState(() =>
+    createCamera((cam, previous) => {
+      if (!plane.current || !grid.current || !percent.current) return
+      const { x, y, z } = cam
+      plane.current.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) scale(' + z + ')'
+      const dots = gridOffset(cam)
+      grid.current.style.transform = 'translate3d(' + dots.x + 'px,' + dots.y + 'px,0)'
+      if (z !== previous?.z) {
+        grid.current.style.backgroundSize = dots.pitch + 'px ' + dots.pitch + 'px'
+        grid.current.style.setProperty('--dot', dots.radius + 'px')
+        percent.current.textContent = Math.round(z * 100) + '%'
+      }
+    }),
+  )
+  const setCam = camera.set
+  useLayoutEffect(() => camera.stop, [camera])
   const reveal = useCallback(
     (card: Card) => {
       const el = canvas.current
@@ -331,40 +407,58 @@ function useCamera(diagram: Diagram, target: Card) {
       setCam((cam) => {
         const x = card.x * cam.z + cam.x
         const y = card.y * cam.z + cam.y
-        return cam.z < 0.56 ||
-          x < 5 ||
-          y < 55 ||
-          x + width * cam.z > w - 5 ||
-          y + height * cam.z > h - 35
-          ? centered
-          : cam
+        if (cam.z < 0.56 || width * cam.z > w - 10 || height * cam.z > h - 90) return centered
+        const shiftX = Math.max(16, Math.min(x, w - 18 - width * cam.z)) - x
+        const shiftY = Math.max(62, Math.min(y, h - 74 - height * cam.z)) - y
+        if (!shiftX && !shiftY) return cam
+        return { z: cam.z, x: cam.x + shiftX, y: cam.y + shiftY }
       })
     },
-    [diagram],
+    [diagram, setCam],
   )
   const current = useRef(target)
+  // Pin the selected step to its screen position across relayouts.
+  // Opening an inspector or editing one phrase should not reset zoom.
+  const area = useRef({ w: 0, h: 0 })
   useLayoutEffect(() => {
+    const previous = current.current
     current.current = target
+    if (
+      previous.step.id === target.step.id &&
+      (previous.x !== target.x || previous.y !== target.y)
+    ) {
+      setCam((c) => ({
+        ...c,
+        x: c.x + (previous.x - target.x) * c.z,
+        y: c.y + (previous.y - target.y) * c.z,
+      }))
+    }
     reveal(target)
-  }, [target, reveal])
+    camera.flush()
+  }, [target, reveal, setCam, camera])
 
   useLayoutEffect(() => {
     const el = canvas.current
     if (!el) return
-    let w = 0,
-      h = 0
     function resize() {
       if (!el?.clientWidth || !el.clientHeight) return
+      const { w, h } = area.current
       if (w === el.clientWidth && h === el.clientHeight) return
-      w = el.clientWidth
-      h = el.clientHeight
-      setCam(home(el, diagram, current.current))
+      area.current = { w: el.clientWidth, h: el.clientHeight }
+      if (!w || !h) setCam(home(el, diagram, current.current))
+      else {
+        // Opening the inspector should keep the same part of the canvas in view.
+        const dx = (el.clientWidth - w) / 2
+        setCam((cam) => ({ ...cam, x: cam.x + dx }))
+        reveal(current.current)
+      }
     }
     resize()
+    camera.flush()
     const observer = new ResizeObserver(resize)
     observer.observe(el)
     return () => observer.disconnect()
-  }, [diagram])
+  }, [diagram, reveal, camera, setCam])
 
   useEffect(() => {
     const el = canvas.current
@@ -386,7 +480,7 @@ function useCamera(diagram: Diagram, target: Card) {
     }
     el.addEventListener('wheel', wheel, { passive: false })
     return () => el.removeEventListener('wheel', wheel)
-  }, [])
+  }, [setCam])
 
   const pointers = useRef(new Map<number, Point>())
   function midpoint() {
@@ -395,6 +489,10 @@ function useCamera(diagram: Diagram, target: Card) {
     return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) }
   }
   function release(e: React.PointerEvent) {
+    if (origin.current?.id === e.pointerId) {
+      origin.current = undefined
+      setBox(undefined)
+    }
     pointers.current.delete(e.pointerId)
   }
   const gestures = {
@@ -406,10 +504,30 @@ function useCamera(diagram: Diagram, target: Card) {
         (target.closest('button') && e.pointerType !== 'touch')
       )
         return
+      if (
+        multi &&
+        !target.closest('button') &&
+        !origin.current &&
+        (e.shiftKey || e.metaKey || e.ctrlKey || (multi.ids && e.pointerType !== 'touch'))
+      ) {
+        const r = e.currentTarget.getBoundingClientRect()
+        e.currentTarget.setPointerCapture(e.pointerId)
+        origin.current = {
+          id: e.pointerId,
+          x: e.clientX - r.left,
+          y: e.clientY - r.top,
+          append: e.shiftKey || e.ctrlKey || e.metaKey,
+        }
+        return
+      }
       pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
       if (!target.closest('button')) e.currentTarget.setPointerCapture(e.pointerId)
     },
     onPointerMove(e: React.PointerEvent<HTMLDivElement>) {
+      if (origin.current?.id === e.pointerId) {
+        setBox(corners(e))
+        return
+      }
       const from = pointers.current.get(e.pointerId)
       if (!from) return
       const el = e.currentTarget
@@ -427,15 +545,36 @@ function useCamera(diagram: Diagram, target: Card) {
         return rect && old.d ? scale(pan, d / old.d, x - rect.left, y - rect.top) : pan
       })
     },
-    onPointerUp: release,
+    onPointerUp(e: React.PointerEvent<HTMLDivElement>) {
+      if (origin.current?.id === e.pointerId && multi) {
+        const a = corners(e)
+        const cam = camera.get()
+        const matches = diagram.cards.filter((c) => {
+          const x = c.x * cam.z + cam.x,
+            y = c.y * cam.z + cam.y
+          return (
+            x <= a.left + a.width &&
+            x + width * cam.z >= a.left &&
+            y <= a.top + a.height &&
+            y + height * cam.z >= a.top
+          )
+        })
+        multi.select(
+          matches.map((c) => c.step.id),
+          origin.current.append,
+        )
+      }
+      release(e)
+    },
     onPointerCancel: release,
     onLostPointerCapture(e: React.PointerEvent) {
       if (e.target === e.currentTarget) release(e)
     },
   }
-  function zoom(factor: number) {
+  function zoom(factor?: number) {
     const el = canvas.current
-    if (el) setCam(scale(cam, factor, el.clientWidth / 2, el.clientHeight / 2))
+    if (el)
+      setCam((cam) => scale(cam, factor ?? 1 / cam.z, el.clientWidth / 2, el.clientHeight / 2))
   }
   function fit() {
     const el = canvas.current
@@ -445,19 +584,42 @@ function useCamera(diagram: Diagram, target: Card) {
     const z = Math.max(0.01, Math.min((h - 130) / diagram.height, (w - 40) / diagram.width, 1))
     setCam({ z, x: (w - diagram.width * z) / 2, y: (h - diagram.height * z) / 2 })
   }
-  return { canvas, cam, gestures, zoom, fit, reveal }
+  return { canvas, plane, grid, percent, gestures, zoom, fit, reveal, box }
 }
 
-function View({ diagram, steps }: { diagram: Diagram; steps: Map<string, Step> }) {
+function View({
+  diagram,
+  steps,
+  controls,
+  busy,
+}: {
+  diagram: Diagram
+  steps: Map<string, Step>
+  controls?: Controls
+  busy: boolean
+}) {
   const { t } = useLocale()
   const [selected, setSelected] = useState('')
   const [inspector, setInspector] = useState(false)
-  const active = diagram.cards.find((card) => card.step.id === selected) ?? diagram.cards[0]
-  const { canvas, cam, gestures, zoom, fit, reveal } = useCamera(diagram, active)
-  const choose = useCallback((id: string) => {
+  const active =
+    diagram.cards.find(
+      (card) =>
+        card.step.id ===
+        (controls?.readonly && inspector ? selected : (controls?.selected ?? selected)),
+    ) ?? diagram.cards[0]
+  const { canvas, plane, grid, percent, gestures, zoom, fit, reveal, box } = useCamera(
+    diagram,
+    active,
+    controls?.multi,
+  )
+  const inspect = useCallback((id: string) => {
     setSelected(id)
     setInspector(true)
   }, [])
+  const choose = controls?.readonly ? inspect : (controls?.choose ?? inspect)
+  useLayoutEffect(() => {
+    setInspector(false)
+  }, [controls?.readonly])
   const settings = t('Настройки блока', 'Block settings')
   const minus = t('Уменьшить', 'Zoom out')
   const plus = t('Увеличить', 'Zoom in')
@@ -465,6 +627,7 @@ function View({ diagram, steps }: { diagram: Diagram; steps: Map<string, Step> }
   return (
     <div
       className={css.graph}
+      inert={busy}
       onKeyDown={(e) => {
         if (e.key === 'Escape' && inspector) {
           e.preventDefault()
@@ -474,21 +637,30 @@ function View({ diagram, steps }: { diagram: Diagram; steps: Map<string, Step> }
       }}
     >
       <div className={css.canvas} ref={canvas} {...gestures}>
-        <Grid {...cam} />
-        <div
-          className={css.plane}
-          style={{ transform: 'translate(' + cam.x + 'px,' + cam.y + 'px) scale(' + cam.z + ')' }}
-        >
-          <Scene diagram={diagram} selected={active.step.id} choose={choose} reveal={reveal} />
+        <div aria-hidden className={css.grid} ref={grid} />
+        <div className={css.plane} ref={plane}>
+          <Scene
+            diagram={diagram}
+            selected={active.step.id}
+            choose={choose}
+            reveal={reveal}
+            insert={controls?.insert}
+            canInsertAfter={controls?.canInsertAfter}
+            addLast={controls?.addLast}
+            multi={controls?.multi}
+            fixedTools={controls?.fixedTools}
+          />
         </div>
+        {box && <div aria-hidden className={css.box} style={box} />}
         <div className={css.tools} data-tools="">
           <Search cards={diagram.cards} choose={choose} />
-          {!inspector && (
+          {controls?.tools}
+          {!controls && !inspector && (
             <button
               className={css.icon}
               title={settings}
               aria-label={settings}
-              onClick={() => setInspector(true)}
+              onClick={() => choose(active.step.id)}
             >
               <Icon name="side" />
             </button>
@@ -506,10 +678,9 @@ function View({ diagram, steps }: { diagram: Diagram; steps: Map<string, Step> }
           <button
             className={css.percent}
             title={t('Масштаб 100 %', 'Zoom to 100%')}
-            onClick={() => zoom(1 / cam.z)}
-          >
-            {Math.round(cam.z * 100)}%
-          </button>
+            ref={percent}
+            onClick={() => zoom()}
+          />
           <button className={css.icon} title={plus} aria-label={plus} onClick={() => zoom(1.2)}>
             <Icon name="plus" />
           </button>
@@ -530,7 +701,7 @@ function View({ diagram, steps }: { diagram: Diagram; steps: Map<string, Step> }
   )
 }
 
-export function Graph({ steps }: { steps: Map<string, Step> }) {
+export function Graph({ steps, controls }: { steps: Map<string, Step>; controls?: Controls }) {
   const { t } = useLocale()
   // Keep the graph and its inspector on the same snapshot while arranging updated steps.
   const [scene, setScene] = useState<{ diagram: Diagram; steps: Map<string, Step> } | null>()
@@ -552,9 +723,19 @@ export function Graph({ steps }: { steps: Map<string, Step> }) {
   if (scene === undefined) return <GraphLoading />
   if (!scene?.diagram.cards.length)
     return (
-      <p role="alert" className={css.empty}>
-        {t('Граф не удалось построить', 'Couldn’t arrange the graph')}
-      </p>
+      <div className={css.fallback}>
+        <p role="alert">{t('Граф не удалось построить', 'Couldn’t arrange the graph')}</p>
+        {controls &&
+          [...steps.values()].map((step) => (
+            <button
+              key={step.id}
+              aria-pressed={controls.selected === step.id}
+              onClick={() => controls.choose(step.id)}
+            >
+              <b>{step.title}</b> {step.hint}
+            </button>
+          ))}
+      </div>
     )
-  return <View {...scene} />
+  return <View {...scene} busy={scene.steps !== steps} controls={controls} />
 }

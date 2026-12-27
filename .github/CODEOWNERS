@@ -1,0 +1,29 @@
+# Studio (/app). The legacy dashboard is a separate sandbox.
+/modules/ui/src/studio/                             @serdfxe
+/modules/ui/src/features/auth/                      @serdfxe
+
+# Entry point and shared code used by Studio.
+/modules/ui/src/main.tsx                            @serdfxe
+/modules/ui/src/Root.tsx                            @serdfxe
+/modules/ui/src/index.css                           @serdfxe
+/modules/ui/src/components/s1/System1LogoMotion.tsx @serdfxe
+/modules/ui/src/components/ui/index.ts              @serdfxe
+/modules/ui/src/components/ui/button.tsx            @serdfxe
+/modules/ui/src/lib/api.ts                          @serdfxe
+/modules/ui/src/lib/auth.ts                         @serdfxe
+/modules/ui/src/lib/debug-log.ts                    @serdfxe
+/modules/ui/src/lib/query-keys.ts                   @serdfxe
+/modules/ui/src/lib/router.ts                       @serdfxe
+/modules/ui/src/lib/theme.tsx                       @serdfxe
+/modules/ui/src/lib/utils.ts                        @serdfxe
+
+# Assets and build configuration shared by both interfaces.
+/modules/ui/public/                                 @serdfxe
+/modules/ui/index.html                              @serdfxe
+/modules/ui/package.json                            @serdfxe
+/modules/ui/package-lock.json                       @serdfxe
+/modules/ui/tsconfig.json                           @serdfxe
+/modules/ui/vite.config.ts                          @serdfxe
+
+# Changes to these ownership rules also need review.
+/.github/CODEOWNERS                                 @serdfxe

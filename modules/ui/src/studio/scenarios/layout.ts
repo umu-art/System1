@@ -1,7 +1,7 @@
 import type { ElkNode, ElkPoint } from 'elkjs/lib/elk.bundled.js'
 import type { Step } from './workflow'
 
-export const width = 218
+export const width = 242
 export const height = 98
 
 function line(points: ElkPoint[]) {
@@ -54,12 +54,13 @@ export async function layout(steps: Map<string, Step>) {
   const ids = new Map(nodes.map((node, i) => [node.id, 'n' + i]))
   const edges = nodes.flatMap((node) =>
     node.routes
-      .filter((r) => ids.has(r.target))
-      .map((route) => ({
+      .map((route, index) => ({
+        index,
         from: node.id,
         to: route.target,
-        text: node.routes.length > 1 ? route.label : '',
-      })),
+        text: node.routes.length > 1 || route.alwaysLabel ? route.label : '',
+      }))
+      .filter((link) => ids.has(link.to)),
   )
   const { default: Elk } = await import('elkjs/lib/elk.bundled.js')
   const labelWidth = measureLabel()
@@ -85,7 +86,7 @@ export async function layout(steps: Map<string, Step>) {
       labels: [
         {
           text: text || ' ',
-          width: labelWidth(text),
+          width: Math.max(26, labelWidth(text) + 18),
           height: 26,
           layoutOptions: { 'elk.edgeLabels.inline': 'true' },
         },
@@ -105,7 +106,7 @@ export async function layout(steps: Map<string, Step>) {
     if (!section) throw new Error('Incomplete path')
     return {
       ...link,
-      label: link.text ? edge.labels?.[0] : undefined,
+      label: edge.labels?.[0],
       start: section.startPoint,
       path: line([section.startPoint, ...(section.bendPoints ?? []), section.endPoint]),
     }
