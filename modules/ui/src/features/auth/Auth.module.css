@@ -62,11 +62,12 @@
   padding-top: 24px;
   margin-right: -10px;
 }
-.language {
-  position: relative;
-  display: inline-flex;
+.languageChoice {
+  display: flex;
   align-items: center;
   gap: 7px;
+}
+.language {
   padding: 8px 10px;
   font-size: 13px;
   color: color-mix(in srgb, var(--ink) 73%, var(--paper));
@@ -76,13 +77,6 @@
 .actions button:hover {
   color: var(--ink);
   background: var(--field);
-}
-.language select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  opacity: 0;
-  cursor: pointer;
 }
 .content {
   width: min(100%, 360px);

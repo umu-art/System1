@@ -13,7 +13,6 @@ type Drafts = Record<string, Draft>
 interface Store {
   drafts: Drafts
   update: (key: string, draft: Draft) => void
-  confirmLeave: (text: string) => boolean
   allowUnload: () => void
 }
 function warn(event: BeforeUnloadEvent) {
@@ -46,7 +45,6 @@ export function DraftProvider({ children }: { children: ReactNode }) {
         drafts,
         update,
         allowUnload,
-        confirmLeave: (text) => !dirty || window.confirm(text),
       }}
     >
       {children}

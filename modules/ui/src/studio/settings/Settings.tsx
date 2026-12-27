@@ -4,6 +4,7 @@ import { navigate } from '@/lib/router'
 import { studioPath, type SettingsTab } from '../routes'
 import { StudioLink } from '../StudioLink'
 import { Icon } from '../Icon'
+import { Select } from '../Select'
 import { Channels } from './Channels'
 import { Payments } from './Payments'
 import { ApiKeys } from './ApiKeys'
@@ -44,13 +45,23 @@ function ServiceSettings({ serviceId, serviceName, onMenu, section }: SettingsPr
         <h1>{t('Настройки', 'Settings')}</h1>
         {serviceId && (
           <span className={s.compact}>
-            <select
+            <Select
               name="page"
               aria-label={t('Раздел настроек', 'Settings section')}
               disabled={busy}
               value={section}
-              onChange={(event) => {
-                const choice = tabs.find((tab) => tab.id === event.target.value)
+              renderValue={(_, label) => label}
+              renderOption={(value, label) => {
+                const tab = tabs.find((tab) => tab.id === value)
+                return (
+                  <span className={s.tabOption}>
+                    {tab && <Icon name={tab.icon} size={17} />}
+                    {label}
+                  </span>
+                )
+              }}
+              onValueChange={(value) => {
+                const choice = tabs.find((tab) => tab.id === value)
                 if (choice) navigate(studioPath(serviceId, { section: 'settings', tab: choice.id }))
               }}
             >
@@ -61,8 +72,7 @@ function ServiceSettings({ serviceId, serviceName, onMenu, section }: SettingsPr
                   </option>
                 ))}
               </optgroup>
-            </select>
-            <Icon name="down" size={15} />
+            </Select>
           </span>
         )}
       </header>

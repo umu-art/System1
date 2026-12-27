@@ -1,0 +1,146 @@
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+  cursor: pointer;
+  text-align: start;
+  touch-action: manipulation;
+}
+
+.trigger:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.trigger:is(:focus-visible, [data-state='open']) {
+  outline: 2px solid #91afd3;
+  outline-offset: 1px;
+}
+
+.value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.arrow,
+.check {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.arrow {
+  opacity: 0.7;
+}
+
+.popup {
+  --limit: min(calc(100vw - 20px), var(--radix-select-content-available-width));
+  min-width: min(var(--limit), max(148px, var(--radix-select-trigger-width)));
+  max-width: min(var(--limit), max(390px, var(--radix-select-trigger-width)));
+  max-height: min(360px, var(--radix-select-content-available-height));
+}
+
+.surface {
+  z-index: 100;
+  overflow: hidden;
+  border-radius: 13px;
+  border: 1px solid var(--border-subtle, #e5e5e5);
+  box-shadow:
+    0 4px 24px #1112,
+    0 1px 3px #1111;
+  background: var(--bg-surface, white);
+  font:
+    13px/1.45 -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    Arial,
+    sans-serif;
+  letter-spacing: -0.012em;
+  color: var(--text-primary, #202124);
+  text-align: start;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Radix injects a single-attribute rule hiding native viewport scrollbars. */
+.surface .viewport {
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  scrollbar-color: #c9cdd2 transparent;
+  scrollbar-gutter: stable;
+  min-height: 0;
+  overscroll-behavior: contain;
+  padding: 5px;
+}
+
+.surface .viewport::-webkit-scrollbar {
+  display: block;
+  width: 6px;
+}
+.surface .viewport::-webkit-scrollbar-thumb {
+  border-radius: 8px;
+  background: #c9cdd2;
+}
+
+.item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 8px 10px;
+  padding-inline-end: 34px;
+  border-radius: 8px;
+  cursor: pointer;
+  outline: none;
+  touch-action: manipulation;
+}
+
+.item > span:first-child {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.item[data-disabled] {
+  opacity: 0.48;
+  cursor: default;
+}
+
+.item[data-highlighted] {
+  background: var(--bg-subtle, #f3f4f6);
+}
+
+.check {
+  position: absolute;
+  inset-inline-end: 10px;
+}
+
+.label {
+  padding: 8px 10px 5px;
+  color: var(--text-muted, #707378);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+@media (pointer: coarse) {
+  .item {
+    min-height: 44px;
+    font-size: 14px;
+  }
+}
+
+@media (forced-colors: active) {
+  .item[data-highlighted] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
