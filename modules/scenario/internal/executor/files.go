@@ -62,7 +62,7 @@ func (r *run) filesURL(endpoint string) (*url.URL, error) {
 	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return nil, errors.New("FILES_URL must be an HTTP(S) base URL")
 	}
-	return u.JoinPath("api/files/file", endpoint), nil
+	return u.JoinPath("internal/files/file", endpoint), nil
 }
 
 func (r *run) fileUploadURL(kind, name string) (*url.URL, error) {
