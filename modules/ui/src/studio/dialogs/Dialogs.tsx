@@ -442,13 +442,13 @@ function Conversation({
   const cardTitle = t('Карточка клиента', 'Customer details')
   const reason = replyRestriction(dialog, account)
   const unavailable =
-    reason === 'bot'
+    reason === 'client_blocked_bot'
       ? t('Клиент заблокировал бота', 'The customer blocked the bot')
       : reason === 'recipient'
         ? t('Нет данных о получателе', 'Recipient unavailable')
-        : reason === 'blocked'
+        : reason === 'client_blocked'
           ? t('Клиент заблокирован в сервисе', 'This customer is blocked')
-          : reason === 'restricted'
+          : reason
             ? t(
                 'Отправка сообщений этому клиенту ограничена',
                 'Messaging this customer is restricted',

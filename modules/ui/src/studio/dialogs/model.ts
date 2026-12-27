@@ -19,7 +19,7 @@ export function selectedDialog(visible: DialogDto[], id?: string) {
 }
 
 export function replyRestriction(dialog: DialogDto, account?: ServiceClientDto) {
-  if (dialog.status === 'client_blocked_bot') return 'bot'
+  if (!dialog.canSendMessage) return dialog.sendRestriction ?? 'client_restricted'
   if (
     dialog.type !== 'private' ||
     !account ||
@@ -28,6 +28,4 @@ export function replyRestriction(dialog: DialogDto, account?: ServiceClientDto) 
     account.serviceId !== dialog.serviceId
   )
     return 'recipient'
-  if (account.blocked) return 'blocked'
-  if (account.restricted) return 'restricted'
 }

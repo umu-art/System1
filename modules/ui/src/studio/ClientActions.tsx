@@ -49,7 +49,12 @@ function useClientBlock(account: ServiceClientDto) {
     },
     onSettled: () => {
       // Rebuild filtered pages after membership changes, including lost responses.
-      for (const queryKey of [...keys, ['clients', serviceId]])
+      for (const queryKey of [
+        ...keys,
+        ['clients', serviceId],
+        ['studio', 'dialogs', serviceId],
+        ['studio', 'dialog', serviceId],
+      ])
         void cache.invalidateQueries({ queryKey })
     },
   })

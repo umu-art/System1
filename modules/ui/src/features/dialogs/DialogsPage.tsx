@@ -12,13 +12,15 @@ import {
   Trash2,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import type {
-  DialogStatus,
-  MessageDeliveryStatus,
-  MessageDirection,
-  MessageProcessingStatus,
-  ServiceClientDto,
-  WorkflowRunDto,
+import {
+  ResponseError,
+  type DialogStatus,
+  type MessageDeliveryStatus,
+  type MessageDirection,
+  type MessageProcessingStatus,
+  type SendRestriction,
+  type ServiceClientDto,
+  type WorkflowRunDto,
 } from 's1-ui-api'
 import {
   Badge,
@@ -53,6 +55,12 @@ const DELIVERY_LABELS: Record<MessageDeliveryStatus, string> = {
   pending: 'в очереди',
   sent: 'доставлено',
   failed: 'сбой отправки',
+}
+
+const SEND_RESTRICTION_LABELS: Record<SendRestriction, string> = {
+  client_blocked_bot: 'Клиент заблокировал бота',
+  client_blocked: 'Клиент заблокирован в сервисе',
+  client_restricted: 'Отправка сообщений этому клиенту ограничена',
 }
 
 export function DialogsPage() {
@@ -162,6 +170,7 @@ export function DialogsPage() {
   const selectedDialog = dialogs.find((d) => d.id === selectedDialogId)
   const primaryClientId = selectedDialog?.clientIds?.[0]
   const primaryClient = primaryClientId ? clientMap.get(primaryClientId) : undefined
+  const isSendRestricted = direction === 'outbound' && selectedDialog?.canSendMessage === false
 
   const messagesQuery = useQuery({
     queryKey: queryKeys.messages(activeServiceId, selectedDialogId),
@@ -350,9 +359,12 @@ export function DialogsPage() {
       }
       setPendingMessage(null)
     },
-    onError: (_err, payload) => {
+    onError: (err, payload) => {
       setPendingMessage(null)
       setMsgText(payload.text)
+      if (err instanceof ResponseError && err.response.status === 409) {
+        void queryClient.invalidateQueries({ queryKey: ['dialogs', activeServiceId] })
+      }
     },
   })
 
@@ -383,7 +395,7 @@ export function DialogsPage() {
   const handleSend = (e: FormEvent) => {
     e.preventDefault()
     const trimmed = msgText.trim()
-    if (!selectedDialogId || !trimmed || sendMessageMutation.isPending) return
+    if (!selectedDialogId || !trimmed || sendMessageMutation.isPending || isSendRestricted) return
     sendMessageMutation.mutate({ text: trimmed, direction })
   }
 
@@ -659,21 +671,23 @@ export function DialogsPage() {
                     if (e.key === 'Enter' && !e.shiftKey) {
                       e.preventDefault()
                       const trimmed = msgText.trim()
-                      if (trimmed && !sendMessageMutation.isPending) {
+                      if (trimmed && !sendMessageMutation.isPending && !isSendRestricted) {
                         sendMessageMutation.mutate({ text: trimmed, direction })
                       }
                     }
                   }}
                   placeholder={
-                    direction === 'outbound'
-                      ? 'Напишите ответ от имени сервиса…'
-                      : 'Симулировать входящую реплику клиента…'
+                    isSendRestricted && selectedDialog.sendRestriction
+                      ? SEND_RESTRICTION_LABELS[selectedDialog.sendRestriction]
+                      : direction === 'outbound'
+                        ? 'Напишите ответ от имени сервиса…'
+                        : 'Симулировать входящую реплику клиента…'
                   }
                   className="min-h-[44px] max-h-32 resize-none py-2.5"
                 />
                 <Button
                   type="submit"
-                  disabled={!msgText.trim() || sendMessageMutation.isPending}
+                  disabled={!msgText.trim() || sendMessageMutation.isPending || isSendRestricted}
                   className="h-[44px] shrink-0"
                 >
                   <Send className="h-3.5 w-3.5" />
