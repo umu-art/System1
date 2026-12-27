@@ -3,7 +3,7 @@ import { Popover } from 'radix-ui'
 import { useState } from 'react'
 import type { DialogDto, DialogStatus, ServiceClientDto, WorkflowRunDto } from 's1-ui-api'
 import { Button, Input, StatusDot } from '@/components/ui'
-import { cn, formatTime, getInitials, shortUuid } from '@/lib/utils'
+import { cn, formatTime, getInitials, lastActivityAt, shortUuid } from '@/lib/utils'
 
 export function DialogsSidebar({
   dialogs,
@@ -170,7 +170,7 @@ export function DialogsSidebar({
                     {displayLabel}
                   </span>
                   <span className="shrink-0 font-mono text-[10px] text-muted tabular-nums">
-                    {formatTime(d.lastMessageAt ?? d.created)}
+                    {formatTime(lastActivityAt(d))}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
