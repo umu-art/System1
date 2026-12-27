@@ -5,7 +5,13 @@ import { width, height } from './layout'
 import graph from './Graph.module.css'
 import css from './Scenarios.module.css'
 
-export function ScenarioHeading({ onMenu }: { onMenu?: () => void }) {
+export function ScenarioHeading({
+  onMenu,
+  children,
+}: {
+  onMenu?: () => void
+  children?: React.ReactNode
+}) {
   const { t } = useLocale()
   const menu = t('Меню', 'Menu')
   return (
@@ -20,6 +26,7 @@ export function ScenarioHeading({ onMenu }: { onMenu?: () => void }) {
         <Icon name="menu" />
       </button>
       <h1>{t('Сценарии', 'Workflows')}</h1>
+      {children}
     </header>
   )
 }

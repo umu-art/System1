@@ -1,3 +1,4 @@
+import { assignmentOps, assignmentLabels } from './assignment.ts'
 import type { WorkflowBlockDto } from 's1-ui-api'
 import type { Locale } from '@/studio/locale'
 
@@ -80,14 +81,22 @@ const fields: Labels = {
 export type Step = {
   id: string
   type: string
+  badge?: 'question' | 'choice'
   kind: keyof typeof kinds
   kindLabel: string
   title: string
   entry: string
   hint: string
+  attachments?: number | 'list'
   details: { name: string; value: string }[]
-  routes: { label: string; target: string; condition?: string }[]
+  routes: { label: string; target: string; condition?: string; alwaysLabel?: boolean }[]
   invalid: boolean
+}
+
+export function attachmentCount(ids: unknown, media?: unknown): Step['attachments'] {
+  if (Array.isArray(ids)) return ids.length || undefined
+  if (ids && typeof ids === 'object') return 'list'
+  return media ? 1 : undefined
 }
 
 function data(x: unknown): Values {
@@ -184,24 +193,36 @@ function readStep(block: WorkflowBlockDto, locale: Locale): Step {
     const value = m[key]
     if (key === 'amount') add(label(fields, key), price)
     else if (key === 'command' && commandEntry) continue
-    else if (key === 'fileIds' && Array.isArray(value))
-      add(label(fields, key), String(value.length))
-    else if (key === 'value' && value === null) add(label(fields, key), 'null')
+    else if (key === 'fileIds') {
+      if (Array.isArray(value)) add(label(fields, key), String(value.length))
+      else if (str(value)) add(label(fields, key), ['Список файлов', 'File list'][lang])
+    } else if (key === 'value' && value === null) add(label(fields, key), 'null')
     else add(label(fields, key), str(value))
   }
-  if (Array.isArray(m.assign))
+  if (Array.isArray(m.assign)) {
+    const actions = assignmentLabels((ru, en) => (locale === 'ru' ? ru : en))
     for (const item of m.assign) {
       const row = data(item)
-      const operation =
-        row.op === 'set_if_empty' ? ['Если пусто →', 'If empty →'][lang] : str(row.op)
-      add(str(row.var), [operation, str(row.value)].filter(Boolean).join(' '))
+      const operation = assignmentOps.find((op) => op === row.op)
+      const title = operation ? actions[operation] : str(row.op)
+      const detail =
+        operation === 'upsert_by'
+          ? row.key
+          : operation === 'remove_where' || operation === 'update_where'
+            ? row.match
+            : row.value
+      add(str(row.var), [title, detail === null ? 'null' : str(detail)].filter(Boolean).join(' · '))
     }
+  }
   if (Array.isArray(m.buttons))
     for (const item of m.buttons) {
       const button = data(item)
       add(
         ['Кнопка', 'Button'][lang],
-        [str(button.text), str(button.command) || (button.url ? ['Ссылка ↗', 'Link ↗'][lang] : '')]
+        [
+          str(button.text),
+          str(button.command) || (button.url ? ['Ссылка ↗', 'Link ↗'][lang] : ''),
+        ]
           .filter(Boolean)
           .join(' → '),
       )
@@ -228,7 +249,20 @@ function readStep(block: WorkflowBlockDto, locale: Locale): Step {
         ? details.map((d) => d.name).join(', ')
         : details[0]?.value) ||
       ''
-  return { id, type, kind, kindLabel, title, entry, hint, details, routes, invalid }
+  const attachments = type === 'send_message' ? attachmentCount(m.fileIds, m.media) : undefined
+  return {
+    id,
+    type,
+    kind,
+    kindLabel,
+    title,
+    entry,
+    hint,
+    details,
+    routes,
+    invalid,
+    ...(attachments ? { attachments } : {}),
+  }
 }
 
 export function paymentEntries(workflowId: string, graph?: Map<string, Step> | null) {

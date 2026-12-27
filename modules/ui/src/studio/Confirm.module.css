@@ -1,0 +1,63 @@
+.dialog {
+  padding: 0;
+  border: 0;
+  border-radius: 19px;
+  width: min(398px, calc(100vw - 32px));
+  margin: auto;
+  background: white;
+  color: #202124;
+  box-shadow: 0 14px 62px #111a2a27;
+  font-family: 'Inter Variable', system-ui, sans-serif;
+}
+.dialog::backdrop {
+  background: #1b253342;
+}
+.dialog > div {
+  padding: 23px;
+}
+.dialog h2 {
+  font-size: 17px;
+  font-weight: 610;
+  letter-spacing: -0.35px;
+  line-height: 1.3;
+  margin: 0;
+}
+.dialog p {
+  margin: 9px 0 23px;
+  color: #5b6067;
+  font-size: 14px;
+  line-height: 1.48;
+}
+.dialog footer {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.dialog button {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 560;
+  cursor: pointer;
+  min-height: 36px;
+  padding: 7px 13px;
+  border: 1px solid #dee1e4;
+  border-radius: 10px;
+  color: #25282a;
+  background: white;
+}
+.dialog button:hover {
+  background: #f4f4f5;
+}
+.dialog button:focus-visible {
+  outline: 2px solid #658fbd;
+  outline-offset: 2px;
+}
+.dialog button:last-child {
+  background: #bc3529;
+  border-color: transparent;
+  color: white;
+}
+.dialog button:last-child:hover {
+  background: #a72b20;
+}

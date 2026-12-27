@@ -1,30 +1,32 @@
 import { Globe2, Loader2 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { System1LogoMotion } from '@/components/s1/System1LogoMotion'
-import { Icon } from '@/studio/Icon'
+import { Select } from '@/studio/Select'
 import { useLocale } from '@/studio/locale'
 import s from './Auth.module.css'
 
 function LanguagePicker() {
   const { locale, setLocale, t } = useLocale()
   return (
-    <label className={s.language}>
-      <Globe2 aria-hidden size={16} strokeWidth={1.65} />
-      <span aria-hidden>{t('Русский', 'English')}</span>
-      <Icon name="down" size={14} />
-      <select
-        aria-label={t('Язык', 'Language')}
-        value={locale}
-        onChange={(e) => setLocale(e.target.value === 'ru' ? 'ru' : 'en')}
-      >
-        <option value="ru" lang="ru">
-          Русский
-        </option>
-        <option value="en" lang="en">
-          English
-        </option>
-      </select>
-    </label>
+    <Select
+      className={s.language}
+      aria-label={t('Язык', 'Language')}
+      value={locale}
+      onValueChange={(value) => setLocale(value === 'ru' ? 'ru' : 'en')}
+      renderValue={(_, label) => (
+        <span className={s.languageChoice}>
+          <Globe2 aria-hidden size={16} strokeWidth={1.65} />
+          {label}
+        </span>
+      )}
+    >
+      <option value="ru" lang="ru">
+        Русский
+      </option>
+      <option value="en" lang="en">
+        English
+      </option>
+    </Select>
   )
 }
 

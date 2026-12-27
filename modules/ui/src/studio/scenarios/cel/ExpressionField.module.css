@@ -1,0 +1,233 @@
+.field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 5px;
+}
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.top label {
+  color: #414347;
+  font: inherit;
+  font-weight: 520;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.tools {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  flex: none;
+}
+.top .insert {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  min-height: 26px;
+  border: 1px solid var(--border, #e3e6ea);
+  border-radius: 6px;
+  background: #fafbfc;
+  color: #426794;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.top .insert:hover,
+.top .insert[data-state='open'],
+.top .insert[aria-pressed='true'] {
+  background: #edf3fa;
+}
+.field .text,
+.field .expression {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  resize: vertical;
+  border: 1px solid #dedfe2;
+  border-radius: 9px;
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 1.48;
+  background: white;
+  color: #202124;
+}
+.field textarea.text {
+  min-height: 96px;
+  field-sizing: content;
+  max-height: min(40vh, 300px);
+}
+.field .select {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  min-height: 36px;
+  border: 1px solid #dedfe2;
+  border-radius: 9px;
+  justify-content: space-between;
+  color: #202124;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.field .select:is(:hover, [aria-expanded='true']) {
+  background: #fafbfc;
+  border-color: #bccad9;
+}
+.select span {
+  min-width: 0;
+}
+.select small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
+.manual summary {
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 12px;
+}
+.manual input {
+  margin-top: 5px;
+}
+.field .expression {
+  font-variant-ligatures: none;
+  font-size: 13px;
+  background: #fafbfc;
+}
+.top {
+  flex-wrap: wrap;
+}
+.tools {
+  margin-left: auto;
+}
+.field textarea.expression {
+  field-sizing: content;
+  max-height: min(40vh, 300px);
+}
+.field :is(.text, .expression):focus {
+  outline: none;
+  border-color: #8daacc;
+  box-shadow: 0 0 0 2px #edf3fa;
+}
+.field [aria-invalid='true'] {
+  border-color: #cc8880;
+}
+.field :disabled {
+  color: #606368;
+  background: #f8f8f8;
+}
+.help {
+  font-size: 12px;
+  line-height: 1.4;
+  color: #6a6c71;
+  overflow-wrap: anywhere;
+}
+.help[data-level='error'] {
+  color: #a33a31;
+}
+.help[data-level='warning'] {
+  color: #91541c;
+}
+
+/* The Radix portal sits outside .studio, including its scoped form styles. */
+.picker {
+  display: flex;
+  flex-direction: column;
+  width: min(336px, calc(100vw - 24px));
+  max-height: min(390px, var(--radix-popover-content-available-height));
+  background: white;
+  color: #202124;
+  font:
+    13px/1.4 -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    Arial,
+    sans-serif;
+  letter-spacing: -0.01em;
+  border: 1px solid #e3e3e3;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow:
+    0 8px 32px #1721321a,
+    0 2px 5px #17213208;
+  z-index: 100;
+}
+.search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border-bottom: 1px solid #ededed;
+  color: #71747a;
+}
+.search input {
+  flex: 1;
+  min-width: 0;
+  height: 39px;
+  font: inherit;
+  color: #202124;
+  outline: none;
+}
+.search:focus-within {
+  border-color: #a6bed9;
+}
+.empty {
+  text-align: center;
+  color: #71747a;
+  padding: 12px 8px 20px;
+}
+.results {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #dadada transparent;
+  padding: 2px 5px 5px;
+}
+.group {
+  font-weight: 540;
+  font-size: 12px;
+  color: #6a6c71;
+  padding: 10px 7px 4px;
+  overflow-wrap: anywhere;
+}
+.option {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+.option[aria-selected='true'] {
+  background: #edf3fa;
+}
+.option span {
+  flex: 1;
+}
+.option small {
+  color: #666a72;
+  font-size: 11px;
+}
+.option code {
+  flex: 1 0 100%;
+  min-width: 0;
+  font:
+    11px/1.4 'JetBrains Mono Variable',
+    ui-monospace,
+    monospace;
+  color: #426794;
+}

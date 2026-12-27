@@ -1,6 +1,15 @@
-import { skipToken, useQuery } from '@tanstack/react-query'
+import { useConfirm } from './Confirm'
+import { skipToken, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { Popover } from 'radix-ui'
-import { lazy, Suspense, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { type OwnerDto, ResponseError, type ServiceDto } from 's1-ui-api'
 import { navigate } from '@/lib/router'
 import { PickerLoading, SectionLoading } from './StudioLoading'
@@ -53,22 +62,65 @@ async function workflowService(userId: string, workflowId: string, signal: Abort
   }
 }
 
+function hasPendingChanges(cache: QueryClient, ownerId: string) {
+  return cache
+    .getQueriesData({ queryKey: ['studio', ownerId] })
+    .some(
+      ([key, data]) =>
+        (key[3] === 'publishing' && data === true) ||
+        (key[3] === 'unapplied' && data instanceof Map && data.size > 0) ||
+        (key[3] === 'local-edits' &&
+          data instanceof Map &&
+          [...data.values()].some((v) => v.status !== 'device')),
+    )
+}
+
 function Profile({ owner, onLegacy }: { owner: OwnerDto; onLegacy: () => void }) {
+  const cache = useQueryClient()
   const { locale, setLocale, t } = useLocale()
   const [busy, setBusy] = useState(false)
-  const { confirmLeave, drafts, allowUnload } = useDrafts()
+  const { drafts, allowUnload } = useDrafts()
   const signOut = useSignOut()
   const sending = Object.values(drafts).some((draft) => draft.sending)
-  const canLeave = () =>
-    confirmLeave(
-      t(
-        'Несохранённые ответы будут потеряны. Продолжить?',
-        'Unsent drafts will be discarded. Continue?',
-      ),
-    )
+  const [ask, confirmation] = useConfirm()
+  const allowNavigation = useRef(false)
+  useEffect(() => {
+    function guard(event: BeforeUnloadEvent) {
+      if (allowNavigation.current || !hasPendingChanges(cache, owner.id)) return
+      event.preventDefault()
+      event.returnValue = true
+    }
+    window.addEventListener('beforeunload', guard)
+    return () => window.removeEventListener('beforeunload', guard)
+  }, [cache, owner.id])
+  function leave(proceed: () => void) {
+    const edits = hasPendingChanges(cache, owner.id)
+    const replies = Object.keys(drafts).length > 0
+    if (!edits && !replies) return proceed()
+    ask({
+      title: t('Выйти без сохранения?', 'Leave without saving?'),
+      description: [
+        edits &&
+          t(
+            'Несохранённые правки сценариев будут потеряны.',
+            'Unsaved workflow edits will be lost.',
+          ),
+        replies &&
+          t(
+            'Неотправленные ответы и вложения будут потеряны.',
+            'Unsent replies and attachments will be lost.',
+          ),
+      ]
+        .filter(Boolean)
+        .join(' '),
+      action: t('Продолжить', 'Continue'),
+      proceed,
+    })
+  }
   const name = [owner.firstName, owner.lastName].join(' ')
   return (
     <Popover.Root>
+      {confirmation}
       <Popover.Trigger className={s.account} aria-label={t('Профиль', 'Profile')} title={name}>
         <span className={s.avatar}>{initials(name)}</span>
         <span className={s.identity}>
@@ -100,7 +152,7 @@ function Profile({ owner, onLegacy }: { owner: OwnerDto; onLegacy: () => void })
         <button
           disabled={sending || busy}
           onClick={() => {
-            if (canLeave()) onLegacy()
+            leave(onLegacy)
           }}
         >
           <Icon name="side" size={17} />
@@ -108,12 +160,16 @@ function Profile({ owner, onLegacy }: { owner: OwnerDto; onLegacy: () => void })
         </button>
         <button
           disabled={busy || sending}
-          onClick={async () => {
-            if (!canLeave()) return
-            setBusy(true)
-            await signOut(allowUnload)
-            setBusy(false)
-          }}
+          onClick={() =>
+            leave(async () => {
+              setBusy(true)
+              await signOut(() => {
+                allowNavigation.current = true
+                allowUnload()
+              })
+              setBusy(false)
+            })
+          }
         >
           <Icon name="back" size={17} />
           {t('Выйти', 'Sign out')}
@@ -330,7 +386,7 @@ function Workspace({ owner, onLegacy, path }: StudioProps & { owner: OwnerDto })
         ) : (
           <Suspense fallback={loading}>
             {route.section === 'dialogs' && (
-              <Dialogs serviceId={active.id} ownerId={active.ownerId} route={route} onMenu={onMenu} />
+              <Dialogs serviceId={active.id} route={route} onMenu={onMenu} />
             )}
             {route.section === 'audience' && <Audience serviceId={active.id} onMenu={onMenu} />}
             {route.section === 'scenarios' && (

@@ -363,8 +363,11 @@ class Agent:
         refresh_validation = self.validation is not None and not self.ready
         failed_revisions = set()
         stalled = False
-        for calls in range(18):
-            wrap_up = stalled or calls == 17
+        nudges = 0
+        saved_this_turn = set()
+        nudge_instruction = ""
+        for calls in range(28):
+            wrap_up = stalled or calls == 27
             if wrap_up:
                 output = self.respond(
                     self.history,
@@ -372,11 +375,22 @@ class Agent:
                 )
             else:
                 output = self.respond(
-                    self.history, AGENT_INSTRUCTIONS, tools=tool_schemas(), parallel_tool_calls=False,
+                    self.history, AGENT_INSTRUCTIONS + nudge_instruction, tools=tool_schemas(), parallel_tool_calls=False,
                 )
+            nudge_instruction = ""
             self.history.extend(output)
             call = next((item for item in output if item["type"] == "function_call"), None)
             if call is None:
+                remaining = self._remaining_turn_work(saved_this_turn) if not wrap_up and nudges < 3 else None
+                if remaining:
+                    del self.history[-len(output):]
+                    nudges += 1
+                    nudge_instruction = (
+                        "\nDo not finish in plain text yet. Complete the remaining workflow tool calls first "
+                        "(save pending candidates, build/rebuild pending workflows, repair workflow_issues, and validate): "
+                        + json.dumps(remaining, ensure_ascii=False)
+                    )
+                    continue
                 try:
                     reply = output_text(output)
                 except (KeyError, TypeError) as error:
@@ -392,7 +406,15 @@ class Agent:
             if call["name"] == "validate_specification" and refresh_validation:
                 self.validation = None
                 refresh_validation = False
+            prev_revision = self.revision
             question = self.execute(call, output)
+            if call["name"] == "save_specification" and self.revision != prev_revision:
+                saved_this_turn.clear()
+            elif call["name"] == "save_workflow_blocks":
+                try:
+                    saved_this_turn.add(json.loads(call["arguments"]).get("workflow_index"))
+                except (ValueError, TypeError, AttributeError):
+                    pass
             if question:
                 self.dialog.append({"role": "assistant", "content": question})
                 return question
@@ -402,6 +424,26 @@ class Agent:
                 stalled = stalled or len(failed_revisions) >= 3
         log_output_failure(output, "model did not finish the turn")
         raise RuntimeError("The model did not finish the turn.")
+
+    def _remaining_turn_work(self, saved_this_turn):
+        if not self.ready or not self.specification or not (self.workflow_builds or self.workflow_candidates):
+            return None
+        progress = self.workflow_progress()
+        unbuilt = [
+            item for item in progress["workflows_without_blocks"]
+            if item["workflow_index"] not in saved_this_turn
+        ]
+        remaining = {
+            key: value
+            for key, value in (
+                ("workflows_to_save", progress["workflows_to_save"]),
+                ("workflows_without_blocks", unbuilt),
+                ("workflows_to_validate", progress["workflows_to_validate"]),
+                ("workflows_to_repair", progress["workflows_to_repair"]),
+            )
+            if value
+        }
+        return remaining or None
 
     def execute(self, call, output=None):
         name = call["name"]
@@ -532,10 +574,35 @@ class Agent:
             })
         return graphs
 
-    def invalidate_workflow_reviews(self, changed_key=None, changed_blocks=None):
+    @staticmethod
+    def _dialog_roots(blocks):
+        text = json.dumps(blocks or [], ensure_ascii=False)
+        items = set()
+        for token in text.split("dialog.")[1:]:
+            name = []
+            for ch in token:
+                if ch.isalnum() or ch == "_":
+                    name.append(ch)
+                else:
+                    break
+            if name:
+                items.add("".join(name))
+        return items
+
+    def invalidate_workflow_reviews(self, changed_key=None, changed_blocks=None, is_repair_with_same_dialog_keys=False):
         if changed_key is None or not self.specification:
             self.workflow_builds = {
                 key: review_build({**build, "workflow_issues": None}) if build.get("workflow_issues") is not None else build
+                for key, build in self.workflow_builds.items()
+            }
+            return
+        if is_repair_with_same_dialog_keys:
+            self.workflow_builds = {
+                key: (
+                    review_build({**build, "workflow_issues": None})
+                    if key == changed_key and build.get("workflow_issues") is not None
+                    else build
+                )
                 for key, build in self.workflow_builds.items()
             }
             return
@@ -588,7 +655,13 @@ class Agent:
         ):
             return previous["summary"]
         context = {
+            "initial_dialog": self.dialog[:1],
             "recent_dialog": self.dialog[-2:],
+            "prd_summary": {
+                "title": self.specification.prd.title,
+                "audience": self.specification.prd.audience,
+                "outcome": self.specification.prd.outcome,
+            },
             "previous_blocks": [
                 {**block, "metadata": {
                     name: value for name, value in block["metadata"].items()
@@ -619,6 +692,8 @@ class Agent:
             }
             if candidate.get("invalid_output"):
                 repair_context["invalid_output"] = candidate["invalid_output"]
+            if candidate.get("raw_blocks"):
+                repair_context["raw_attempted_blocks"] = candidate["raw_blocks"]
             try:
                 repaired = self.generate_workflow_blocks(workflow, repair_context, research_calls)
             except RuntimeError as error:
@@ -722,7 +797,15 @@ class Agent:
                     or bool(candidate["summary"]["block_issues"]) != bool(previous["summary"]["block_issues"])
                 )
             ):
-                self.invalidate_workflow_reviews(changed_key=key, changed_blocks=candidate["blocks"] + previous_blocks)
+                self.invalidate_workflow_reviews(
+                    changed_key=key,
+                    changed_blocks=candidate["blocks"] + previous_blocks,
+                    is_repair_with_same_dialog_keys=(
+                        bool(previous_blocks)
+                        and not (previous and previous.get("needs_rebuild"))
+                        and self._dialog_roots(candidate["blocks"]) == self._dialog_roots(previous_blocks)
+                    ),
+                )
 
         saved = {
             **candidate, "dialog_size": len(self.dialog),
@@ -824,6 +907,8 @@ class Agent:
                 for part in item.get("content", [])
                 if part.get("type") == "output_text" and isinstance(part.get("text"), str)
             ]
+        elif decode_issues:
+            candidate["raw_blocks"] = [item.model_dump() for item in build.blocks]
         if candidate["summary"]["block_issues"]:
             log_output_failure(output, "workflow graph or findings failed validation")
         return candidate
@@ -890,6 +975,7 @@ class Agent:
         used_types = {block["type"] for block in blocks}
         used_types.update(block["type"] for related in related_workflows for block in related["blocks"])
         context = {
+            "initial_dialog": self.dialog[:1],
             "workflow": workflow.model_dump(),
             "requirements": requirements,
             "catalog": [entry for entry in BEHAVIOR_CATALOG if entry["type"] in used_types],
@@ -953,6 +1039,8 @@ class Agent:
         pending = []
         to_validate = []
         to_save = []
+        to_repair = []
+        dialogue_size = len(self.dialog)
         for index, workflow in enumerate(self.specification.workflows):
             build = self.workflow_builds.get(workflow.workflow_id)
             item = {"workflow_index": index, "title": workflow.title}
@@ -963,7 +1051,7 @@ class Agent:
                 build and build["blocks"] and not build.get("needs_rebuild")
                 and not build["summary"]["block_issues"] and build.get("workflow_issues") is None
             ):
-                if not build.get("expression_check_pending") or build["expression_check_turn"] != len(self.dialog):
+                if not build.get("expression_check_pending") or build["expression_check_turn"] != dialogue_size:
                     to_validate.append(item)
             elif not build or (
                 build["summary"]["status"] != "ready"
@@ -974,7 +1062,23 @@ class Agent:
                 )
             ):
                 pending.append(item)
-        return {"workflows_without_blocks": pending, "workflows_to_save": to_save, "workflows_to_validate": to_validate}
+            if (
+                build and build["blocks"] and not build.get("needs_rebuild")
+                and not build["summary"]["block_issues"] and build.get("workflow_issues")
+            ):
+                repairs_this_turn = (
+                    build.get("semantic_repair_count", 0)
+                    if build.get("semantic_repair_turn") == dialogue_size
+                    else 0
+                )
+                if repairs_this_turn < 2:
+                    to_repair.append(item)
+        return {
+            "workflows_without_blocks": pending,
+            "workflows_to_save": to_save,
+            "workflows_to_validate": to_validate,
+            "workflows_to_repair": to_repair,
+        }
 
 
 @contextmanager

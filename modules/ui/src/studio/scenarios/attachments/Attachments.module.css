@@ -1,0 +1,130 @@
+.root,
+.panel,
+.name,
+.results {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.root,
+.panel {
+  gap: 7px;
+}
+.root > button {
+  align-self: flex-start;
+}
+.root p,
+.name small {
+  color: #696c72;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.root p.error {
+  color: #ad3835;
+}
+.head,
+.item,
+.row,
+.switches {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 7px;
+}
+.panel,
+.row {
+  background: var(--editor-group, #f8f9fa);
+  border: 1px solid #e8eaed;
+  border-radius: 14px;
+  padding: var(--editor-card-padding, 12px);
+}
+.panel {
+  gap: var(--editor-card-gap, 10px);
+}
+.head > button {
+  margin-inline-end: -7px;
+}
+.row > div:last-child {
+  margin-inline-end: -5px;
+}
+.switches {
+  flex: 1;
+  gap: 0;
+  padding: 3px;
+  border-radius: 10px;
+  background: #e9ecef;
+}
+.switches button {
+  flex: 1;
+  border-radius: 7px;
+  padding: 6px 3px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #62656b;
+  text-align: center;
+}
+.switches button[aria-pressed='true'] {
+  background: white;
+  box-shadow: 0 1px 3px #15171916;
+  color: #191b1f;
+}
+.name {
+  flex: 1;
+  text-align: left;
+  line-height: 1.35;
+  font-size: 13px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.icon {
+  width: 29px;
+  height: 29px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: #426a9e;
+  border-radius: 7px;
+  overflow: hidden;
+  background: #ecf3fb;
+}
+.icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.results {
+  max-height: min(34vh, 240px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.results:not(:empty) {
+  padding: 3px;
+  background: white;
+  border: 1px solid #e8eaed;
+  border-radius: 10px;
+}
+.item {
+  flex: none;
+  padding: 6px;
+  border-radius: 8px;
+}
+.item svg {
+  flex: none;
+  color: inherit;
+}
+.item:hover:enabled {
+  background: var(--soft);
+}
+.item:focus-visible {
+  outline-offset: -2px;
+}
+.item:disabled {
+  opacity: 0.5;
+}
+.item[aria-pressed='true'] {
+  color: #156d56;
+  opacity: 0.85;
+}

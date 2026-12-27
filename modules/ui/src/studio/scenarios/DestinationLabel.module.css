@@ -1,0 +1,29 @@
+.option {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 9px;
+  max-width: 100%;
+  text-align: left;
+  line-height: 1.4;
+}
+.copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+  font-size: 13px;
+  font-weight: 520;
+}
+.copy > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.copy > span + span {
+  color: #69717b;
+  font-size: 12px;
+  font-weight: 400;
+}

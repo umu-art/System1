@@ -315,9 +315,10 @@ class BuildResult(BaseModel):
         blocks, issues = [], []
         for item in self.blocks:
             try:
-                metadata = json.loads(item.metadata_json)
-            except ValueError:
-                metadata = None
+                metadata = json.loads(item.metadata_json, strict=False)
+            except ValueError as error:
+                issues.append(f"{item.id}: metadata_json must contain a JSON object ({error}).")
+                continue
             if not isinstance(metadata, dict):
                 issues.append(f"{item.id}: metadata_json must contain a JSON object.")
                 continue

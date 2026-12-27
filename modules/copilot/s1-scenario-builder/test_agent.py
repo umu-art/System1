@@ -784,6 +784,78 @@ class AgentTest(unittest.TestCase):
         result = next(item for item in agent.history if item.get("type") == "function_call_output")
         self.assertEqual(json.loads(result["output"]), {"error": "Arguments do not match the tool schema"})
 
+    def test_decode_error_preserves_raw_attempted_blocks_for_repair(self):
+        broken_graph = {
+            "blocks": [
+                {"id": "entry", "type": "command", "metadata_json": '{"command":"/voice","scope":"entry","next":"analyze"}'},
+                {"id": "analyze", "type": "send_message", "metadata_json": '{"text":"unterminated'},
+            ],
+            "findings": [],
+        }
+        repaired_graph = {
+            "blocks": [
+                {"id": "entry", "type": "command", "metadata_json": '{"command":"/voice","scope":"entry","next":"analyze"}'},
+                {"id": "analyze", "type": "send_message", "metadata_json": '{"text":"Fixed"}'},
+            ],
+            "findings": [],
+        }
+        model = Model(
+            message('{"specification_issues":[],"blocking_questions":[]}'),
+            message(json.dumps(broken_graph)),
+            message(json.dumps(repaired_graph)),
+        )
+        agent = Agent(model)
+        agent.save_specification(Specification.model_validate(specification()))
+        agent.validate_specification()
+        saved = build_and_save(agent, 0)
+        self.assertEqual(saved["block_issues"], [])
+        self.assertEqual(len(model.builds[-1]["raw_attempted_blocks"]), 2)
+        self.assertEqual(model.builds[-1]["raw_attempted_blocks"][1]["id"], "analyze")
+
+    def test_turn_nudges_when_graphs_remain_unvalidated_or_need_repair(self):
+        graph_bad = message(json.dumps({
+            "blocks": [
+                {"id": "entry", "type": "command", "metadata_json": '{"command":"/voice","scope":"entry","next":"reply"}'},
+                {"id": "reply", "type": "send_message", "metadata_json": '{"text":"Wrong"}'},
+            ],
+            "findings": [],
+        }))
+        graph_good = message(json.dumps({
+            "blocks": [
+                {"id": "entry", "type": "command", "metadata_json": '{"command":"/voice","scope":"entry","next":"reply"}'},
+                {"id": "reply", "type": "send_message", "metadata_json": '{"text":"Right"}'},
+            ],
+            "findings": [],
+        }))
+        model = Model(
+            tool("save_specification", **specification()),
+            tool("validate_specification"),
+            message('{"specification_issues":[],"blocking_questions":[]}'),
+            tool("build_workflow_blocks", workflow_index=0),
+            select_build,
+            message("Premature summary before validation."),
+            tool("validate_workflow_blocks", workflow_index=0),
+            message(json.dumps({"checks": [{
+                "requirement_id": "r1", "block_ids": ["reply"], "verdict": "violated",
+                "event": "/voice", "expected_behavior": "Right", "observed_behavior": "Wrong",
+                "message": "Wrong reply.",
+            }]})),
+            message("Premature summary before semantic repair."),
+            tool("build_workflow_blocks", workflow_index=0),
+            graph_good,
+            select_build,
+            tool("validate_workflow_blocks", workflow_index=0),
+            message('{"checks":[]}'),
+            message("All workflows are validated and ready."),
+        )
+        model.responses.insert(4, graph_bad)
+        agent = Agent(model)
+        reply = agent.turn("Сделай озвучку по /voice.")
+        self.assertEqual(reply, "All workflows are validated and ready.")
+        wf_id = agent.specification.workflows[0].workflow_id
+        self.assertEqual(agent.workflow_builds[wf_id]["summary"]["workflow_issues"], [])
+        self.assertEqual(agent.workflow_builds[wf_id]["blocks"][-1]["metadata"]["text"], "Right")
+
 
 class ApiDocumentationTest(unittest.TestCase):
     def test_explicit_documentation_url_takes_precedence_over_search_filters(self):

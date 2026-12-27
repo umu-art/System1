@@ -1,0 +1,77 @@
+.compact {
+  position: relative;
+}
+.compact:hover {
+  background: #393939;
+}
+.button > [role='status'],
+.compact > [role='status'] {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.bubble {
+  position: absolute;
+  pointer-events: none;
+  bottom: calc(100% + 12px);
+  right: 0;
+  width: max-content;
+  max-width: min(226px, calc(100cqi - 40px));
+  padding: 10px 14px;
+  border: 1px solid #e1e3e6;
+  border-radius: 15px;
+  background: white;
+  box-shadow:
+    0 3px 16px #18192114,
+    0 1px 3px #1819210a;
+  color: #202124;
+  font-size: 13px;
+  line-height: 1.45;
+  font-weight: 480;
+  text-align: start;
+  text-wrap: balance;
+  animation: appear 160ms ease-out;
+  transform-origin: right bottom;
+}
+.bubble::after {
+  content: '';
+  position: absolute;
+  right: 16px;
+  bottom: -6px;
+  width: 11px;
+  height: 11px;
+  background: inherit;
+  border-right: inherit;
+  border-bottom: inherit;
+  transform: rotate(45deg);
+}
+.compact .bubble {
+  top: calc(100% + 14px);
+  bottom: auto;
+  right: -34px;
+  max-width: min(226px, calc(100cqi - 84px));
+  transform-origin: right top;
+}
+.compact .bubble::after {
+  right: 43px;
+  top: -6px;
+  bottom: auto;
+  transform: rotate(225deg);
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bubble {
+    animation: none;
+  }
+  .button:is(:hover, :active),
+  .button,
+  .compact {
+    transition: none;
+    transform: none;
+  }
+}
