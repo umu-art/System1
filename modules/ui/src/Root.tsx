@@ -1,8 +1,10 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { Loader2 } from 'lucide-react'
 import {
   Component,
   lazy,
   Suspense,
+  useEffect,
   useLayoutEffect,
   useRef,
   type ReactNode,
@@ -12,9 +14,11 @@ import type { OwnerDto } from 's1-ui-api'
 import App from '@/App'
 import { Button } from '@/components/ui'
 import { AppStateProvider } from '@/lib/app-state'
-import { useMe } from '@/lib/auth'
+import { useExpiredOwnerId, useMe } from '@/lib/auth'
 import { useTheme } from '@/lib/theme'
 import { navigate, useRoutePath } from '@/lib/router'
+import { hasDrafts } from '@/studio/dialogs/drafts'
+import { hasPendingChanges } from '@/studio/pendingChanges'
 import { isStudioPath, loginTargetFor, postLoginPath } from '@/studio/routes'
 import { LocaleProvider, useLocale } from '@/studio/locale'
 import { OpenStudioContext, readPreference, useDashboardVersion } from '@/studio/version'
@@ -158,10 +162,30 @@ function pendingTarget() {
   }
 }
 
+function useUnsavedWorkWarning(ownerId: string | undefined) {
+  const queryClient = useQueryClient()
+  useEffect(() => {
+    if (!ownerId) return
+    const warn = (event: BeforeUnloadEvent) => {
+      if (!hasDrafts() && !hasPendingChanges(queryClient, ownerId)) return
+      event.preventDefault()
+      event.returnValue = true
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [queryClient, ownerId])
+}
+
 export function Root() {
   const path = useRoutePath()
   const pathname = window.location.pathname
   const me = useMe()
+  const expiredOwnerId = useExpiredOwnerId()
+  const ownerChanged = !!me.data && !!expiredOwnerId && me.data.id !== expiredOwnerId
+  useUnsavedWorkWarning(me.data === null ? expiredOwnerId : undefined)
+  useEffect(() => {
+    if (ownerChanged) window.location.reload()
+  }, [ownerChanged])
   const pending = useRef<string | null>(null)
   const isWorkspace = pathname === '/dashboard' || isStudioPath(pathname)
   const isEntry = pathname === '/login' || path === '/' || path === '/dashboard'
@@ -204,6 +228,8 @@ export function Root() {
       </LocaleProvider>
     )
   }
+
+  if (ownerChanged) return <FullScreenSpinner />
 
   if (resume && resume !== path) return <Redirect to={resume} />
 

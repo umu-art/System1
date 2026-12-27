@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useSyncExternalStore, type ReactNode } from 'react'
 
 import type { Attachment } from './compose'
 
@@ -15,6 +15,30 @@ interface Store {
   update: (key: string, draft: Draft) => void
   allowUnload: () => void
 }
+let current: Drafts = {}
+const listeners = new Set<() => void>()
+function subscribe(onChange: () => void) {
+  listeners.add(onChange)
+  return () => {
+    listeners.delete(onChange)
+  }
+}
+function replaceDrafts(next: Drafts) {
+  current = next
+  listeners.forEach((listener) => listener())
+}
+function update(key: string, draft: Draft) {
+  const next = { ...current }
+  if (draft.text || draft.attachments?.length || draft.sending) next[key] = draft
+  else delete next[key]
+  replaceDrafts(next)
+}
+export function discardDrafts() {
+  replaceDrafts({})
+}
+export function hasDrafts() {
+  return Object.keys(current).length > 0
+}
 function warn(event: BeforeUnloadEvent) {
   event.preventDefault()
   event.returnValue = true
@@ -24,21 +48,13 @@ function allowUnload() {
 }
 const Context = createContext<Store | null>(null)
 export function DraftProvider({ children }: { children: ReactNode }) {
-  const [drafts, setDrafts] = useState<Drafts>({})
+  const drafts = useSyncExternalStore(subscribe, () => current)
   const dirty = Object.keys(drafts).length > 0
   useEffect(() => {
     if (!dirty) return
     window.addEventListener('beforeunload', warn)
     return allowUnload
   }, [dirty])
-  function update(key: string, draft: Draft) {
-    setDrafts((previous) => {
-      const next = { ...previous }
-      if (draft.text || draft.attachments?.length || draft.sending) next[key] = draft
-      else delete next[key]
-      return next
-    })
-  }
   return (
     <Context.Provider
       value={{

@@ -1,7 +1,9 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
 import { ResponseError, type OwnerDto } from 's1-ui-api'
 import { authApi } from '@/lib/api'
 import { queryKeys } from '@/lib/query-keys'
+import { isSessionExpired, onUnauthorized } from '@/lib/session'
 
 // useMe возвращает владельца, который вошёл, или null, если /api/owners/me ответил 401.
 export function useMe() {
@@ -18,6 +20,25 @@ export function useMe() {
     retry: false,
     staleTime: Infinity,
   })
+}
+
+export function useExpiredOwnerId() {
+  const queryClient = useQueryClient()
+  const [expiredOwnerId, setExpiredOwnerId] = useState<string>()
+  useEffect(() => {
+    let checking = false
+    return onUnauthorized(async () => {
+      const owner = queryClient.getQueryData<OwnerDto | null>(queryKeys.me())
+      if (!owner || checking) return
+      checking = true
+      const expired = await isSessionExpired(() => authApi.getMe())
+      checking = false
+      if (!expired || queryClient.getQueryData(queryKeys.me()) !== owner) return
+      setExpiredOwnerId(owner.id)
+      queryClient.setQueryData(queryKeys.me(), null)
+    })
+  }, [queryClient])
+  return expiredOwnerId
 }
 
 export async function logout(onSignedOut?: () => void) {

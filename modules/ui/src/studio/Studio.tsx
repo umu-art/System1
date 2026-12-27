@@ -1,5 +1,5 @@
 import { useConfirm } from './Confirm'
-import { skipToken, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Popover } from 'radix-ui'
 import {
   lazy,
@@ -23,8 +23,9 @@ import { initials } from './Avatar'
 import { ServicePicker } from './ServicePicker'
 import { Icon } from './Icon'
 import { useLocale } from './locale'
-import { DraftProvider, useDrafts } from './dialogs/drafts'
+import { DraftProvider, discardDrafts, useDrafts } from './dialogs/drafts'
 import { Dialogs } from './dialogs/Dialogs'
+import { hasPendingChanges } from './pendingChanges'
 import s from './Studio.module.css'
 
 const Audience = lazy(() => import('./audience/Audience').then((m) => ({ default: m.Audience })))
@@ -60,19 +61,6 @@ async function workflowService(userId: string, workflowId: string, signal: Abort
     if (error instanceof ResponseError && [403, 404].includes(error.response.status)) return null
     throw error
   }
-}
-
-function hasPendingChanges(cache: QueryClient, ownerId: string) {
-  return cache
-    .getQueriesData({ queryKey: ['studio', ownerId] })
-    .some(
-      ([key, data]) =>
-        (key[3] === 'publishing' && data === true) ||
-        (key[3] === 'unapplied' && data instanceof Map && data.size > 0) ||
-        (key[3] === 'local-edits' &&
-          data instanceof Map &&
-          [...data.values()].some((v) => v.status !== 'device')),
-    )
 }
 
 function Profile({ owner, onLegacy }: { owner: OwnerDto; onLegacy: () => void }) {
@@ -152,7 +140,10 @@ function Profile({ owner, onLegacy }: { owner: OwnerDto; onLegacy: () => void })
         <button
           disabled={sending || busy}
           onClick={() => {
-            leave(onLegacy)
+            leave(() => {
+              discardDrafts()
+              onLegacy()
+            })
           }}
         >
           <Icon name="side" size={17} />

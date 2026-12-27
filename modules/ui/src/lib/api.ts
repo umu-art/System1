@@ -16,6 +16,7 @@ import {
 } from 's1-ui-api'
 import { toast } from 'sonner'
 import { pushApiLog, setDebugDrawerOpen } from '@/lib/debug-log'
+import { reportUnauthorized } from '@/lib/session'
 
 function parseJsonSafe(raw: string): unknown {
   if (!raw) return undefined
@@ -41,6 +42,7 @@ interface LoggedFetchOptions {
   silent?: boolean
   omitRequestBody?: boolean
   omitResponseBody?: boolean
+  ignoreUnauthorized?: boolean
 }
 
 async function loggedFetch(
@@ -60,6 +62,7 @@ async function loggedFetch(
 
   try {
     const res = await window.fetch(input, init)
+    if (res.status === 401 && !opts?.ignoreUnauthorized) reportUnauthorized()
     const latencyMs = Math.round(performance.now() - started)
 
     let responseBody: unknown
@@ -153,6 +156,7 @@ const authConfig = new Configuration({
     loggedFetch(input, init, {
       silent: true,
       omitRequestBody: true,
+      ignoreUnauthorized: true,
     }),
 })
 
