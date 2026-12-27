@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, SecretStr
 from starlette.concurrency import run_in_threadpool
 
 from agent import Agent, Record, Text, TimewebModerationError, timeweb_session
-from session_store import SessionStore, session_pool
+from session_store import SessionStore, parse_public_key, session_pool
 from workflow_blocks import (
     SERVICE_SETTINGS, configuration_fields, configuration_form, credential_fields, review_build,
     update_build_settings, validate_settings,
@@ -27,6 +27,7 @@ load_dotenv(root / ".env")
 
 @asynccontextmanager
 async def lifespan(app):
+    app.state.jwt_public_key = parse_public_key(os.getenv("JWT_PUBLIC_KEY", ""))
     # Long provider calls must not consume the workers used for short API requests.
     app.state.copilot_workers = CapacityLimiter(int(os.getenv("COPILOT_MAX_PARALLEL_TURNS", "40")))
     with session_pool() as pool:

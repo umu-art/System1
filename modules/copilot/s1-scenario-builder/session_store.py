@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import logging
 import os
@@ -7,6 +8,7 @@ from uuid import UUID, uuid4
 
 import jwt
 import psycopg
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from fastapi import HTTPException
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
@@ -34,15 +36,20 @@ def session_pool():
     )
 
 
+def parse_public_key(value):
+    try:
+        return Ed25519PublicKey.from_public_bytes(base64.b64decode(value, validate=True))
+    except ValueError as exc:
+        raise ValueError("JWT_PUBLIC_KEY must be a base64-encoded 32-byte Ed25519 public key") from exc
+
+
 def authenticated_owner(request):
     token = request.cookies.get(os.getenv("AUTH_COOKIE_NAME", "s1_token"))
     if not token:
         return None
-    secret = os.getenv("JWT_SECRET")
-    if not secret:
-        raise HTTPException(503, "Не настроена проверка входа владельца.")
     try:
-        claims = jwt.decode(token, secret, algorithms=["HS256"], options={"require": ["exp", "sub"]})
+        claims = jwt.decode(token, request.app.state.jwt_public_key, algorithms=["EdDSA"],
+                            options={"require": ["exp", "sub"]})
         return UUID(claims["sub"])
     except (jwt.InvalidTokenError, TypeError, ValueError):
         raise HTTPException(401, "Войдите в аккаунт заново.") from None
