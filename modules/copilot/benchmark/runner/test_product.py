@@ -9,16 +9,19 @@ from unittest.mock import patch
 from case_archive import CaseArchive
 from dataset import CONTINUATIONS
 from metrics import summarize
-from product import (CHECKS, PRODUCT_VERSION, block_descriptions, product_evidence,
+from product import (CHECKS, MESSAGE_QUALITY, PRODUCT_VERSION, block_descriptions, product_evidence,
                      product_row, validate_review)
-from report import METRIC_DESCRIPTIONS, metric_value, save_reports, write_json
+from report import METRIC_DESCRIPTIONS, message_quality_value, metric_value, save_reports, write_json
 from run import main, run_case
-from tester import CodexTester, TesterError
+from tester import CodexTester, MODEL, REASONING_EFFORT, TesterError
 
 
 def verdict(**changes):
-    return {**{k: {"verdict": changes.get(k, "pass"), "reason": "Evidence"} for k in CHECKS},
-            "owner_actions": [], "external_steps": []}
+    return {
+        **{k: {"verdict": changes.get(k, "pass"), "reason": "Evidence"} for k in CHECKS},
+        MESSAGE_QUALITY: {"verdict": changes.get(MESSAGE_QUALITY, "1"), "reason": "Clear baseline text"},
+        "owner_actions": [], "external_steps": [],
+    }
 
 
 def record(i=1, ready=True):
@@ -78,9 +81,9 @@ class ProductReviewTest(unittest.TestCase):
             self.assertEqual(tester.return_value.evaluate_product.call_count, 2)
 
     def test_denominators_and_independent_verdicts(self):
-        rows = [reviewed(1, tone_fit="fail", graceful_degradation_rate="na", memory="na"),
-                reviewed(2, runtime_realism_rate="fail", end_user_ux_pass="unknown", privacy="fail",
-                         full_scope_rate="fail", graceful_degradation_rate="fail"),
+        rows = [reviewed(1, message_quality="0", graceful_degradation_rate="na", memory="na"),
+                reviewed(2, message_quality="2", runtime_realism_rate="fail", end_user_ux_pass="unknown",
+                         privacy="fail", full_scope_rate="fail", graceful_degradation_rate="fail"),
                 record(3, False), record(4)]
         result = summarize(rows)
         self.assertEqual(result["ready_count"], 3)
@@ -88,17 +91,19 @@ class ProductReviewTest(unittest.TestCase):
         self.assertEqual(result["full_scope_rate"]["evaluated"], 3)
         self.assertEqual(result["full_scope_rate"]["missing"], 1)
         self.assertEqual(result["scope_among_ready"]["evaluated"], 2)
-        self.assertEqual(result["message_craft"]["rate"], 50)
+        self.assertEqual(result["message_quality"]["average"], 1.0)
+        self.assertEqual(result["message_quality"]["adequate_rate"], 50)
+        self.assertEqual(result["message_quality"]["counts"], {"0": 1, "1": 0, "2": 1})
         self.assertEqual(result["product_craft"]["memory"]["evaluated"], 1)
         self.assertEqual(result["product_craft"]["privacy"]["rate"], 50)
-        self.assertEqual(set(result["product_craft"]), {"hint", "memory", "promises", "privacy"})
+        self.assertEqual(set(result["product_craft"]), {"memory", "promises", "privacy"})
         self.assertEqual(result["graceful_degradation_rate"]["rate"], 0)
         self.assertEqual(result["graceful_degradation_rate"]["not_applicable"], 1)
         self.assertEqual(result["end_user_ux_pass"]["unknown"], 1)
         self.assertEqual(result["runtime_realism_rate"]["rate"], 50)
         self.assertEqual(result["owner_launch_friction"]["totals"]["reminders"], 3)
         self.assertEqual(result["extra_owner_turns_all"], 4)
-        self.assertIsNone(summarize([])["message_craft"]["rate"])
+        self.assertIsNone(summarize([])["message_quality"]["average"])
 
     def test_no_secret_values_in_product_evidence_and_dedup_inside_service(self):
         r = reviewed()
@@ -136,11 +141,11 @@ class ProductReviewTest(unittest.TestCase):
             self.assertEqual(block_descriptions(), {"sample": "test"})
 
     def test_unknown_is_not_success_and_bad_verdicts_are_rejected(self):
-        self.assertEqual(product_row(reviewed(clarity="unknown"))["message_craft"], "unknown")
-        self.assertEqual(product_row(reviewed(clarity="unknown", tone_fit="fail"))["message_craft"], "fail")
+        self.assertEqual(product_row(reviewed(message_quality="unknown"))["message_quality"], "unknown")
+        self.assertEqual(product_row(reviewed(message_quality="2"))["message_quality"], "2")
         bad = verdict()
         bad.pop("privacy")
-        for value in [bad, verdict(full_scope_rate="na"), verdict(privacy="maybe"),
+        for value in [bad, verdict(full_scope_rate="na"), verdict(privacy="maybe"), verdict(message_quality="3"),
                       {**verdict(), "memory": {"verdict": "pass", "reason": ""}}]:
             with self.subTest(value=value), self.assertRaises(ValueError):
                 validate_review(value, [])
@@ -183,48 +188,63 @@ class ProductReviewTest(unittest.TestCase):
             self.assertEqual(summary["by_variant"]["synthetic"]["overall"]["end_user_ux_pass"]["passed"], 2)
             self.assertEqual(summary["by_difficulty"]["simple"]["runtime_realism_rate"]["passed"], 2)
 
-    def test_startup_is_independent_of_later_logic_and_ready(self):
-        a = reviewed(1, runtime_realism_rate="fail", full_scope_rate="fail")
-        b = reviewed(2, startup_pass_rate="fail")
-        c = reviewed(3, startup_pass_rate="unknown")
-        stats = summarize([a, b, c, record(4, False)])
-        self.assertEqual(stats["ready_count"], 3)
-        self.assertEqual(stats["startup_pass_rate"]["rate"], 33.33)
-        self.assertEqual(stats["startup_pass_rate"]["unknown"], 1)
-        self.assertEqual(stats["runtime_realism_rate"]["passed"], 2)
+    def test_message_quality_scale_and_display(self):
+        rows = [reviewed(1, message_quality="0"), reviewed(2, message_quality="1"),
+                reviewed(3, message_quality="2"), reviewed(4, message_quality="unknown")]
+        stats = summarize(rows)["message_quality"]
+        self.assertEqual(stats["average"], 1.0)
+        self.assertEqual(stats["adequate"], 2)
+        self.assertEqual(stats["evaluated"], 3)
+        self.assertEqual(stats["unknown"], 1)
+        self.assertEqual(message_quality_value(stats), "1,00/2 (1/1/1) · ? 1")
 
-    def test_regrade_v1_only_adds_startup(self):
+    def test_single_local_judge_is_pinned_to_gpt_6_2_sol_xhigh(self):
+        self.assertEqual(MODEL, "gpt-6.2-sol")
+        self.assertEqual(REASONING_EFFORT, "xhigh")
+        self.assertNotIn("startup_pass_rate", CHECKS)
+
+        def fake_run(command, **kwargs):
+            out_path = Path(command[command.index("--output-last-message") + 1])
+            out_path.write_text(json.dumps({"reply": "ok"}), encoding="utf-8")
+            self.assertEqual(command[1:4], ["exec", "--model", "gpt-6.2-sol"])
+            self.assertIn('model_reasoning_effort="xhigh"', command)
+            return type("R", (), {"returncode": 0, "stderr": ""})()
+
+        with patch("tester.subprocess.run", side_effect=fake_run):
+            self.assertEqual(CodexTester()._respond("hi", {"required": ["reply"]}), {"reply": "ok"})
+
+    def test_regrade_v2_only_adds_message_quality_and_drops_legacy_fields(self):
         original = reviewed(runtime_realism_rate="fail")
         old = original["product_review"]
-        old["version"] = 1
-        start = old.pop("startup_pass_rate")
-        stats = summarize([original])
-        self.assertIsNone(stats["startup_pass_rate"]["rate"])
-        self.assertEqual(stats["runtime_realism_rate"]["evaluated"], 1)
-        with patch.object(CodexTester, "respond", return_value={"startup_pass_rate": start}) as respond:
+        mq = old.pop(MESSAGE_QUALITY)
+        old["version"] = 2
+        old["startup_pass_rate"] = {"verdict": "pass", "reason": "legacy"}
+        old["tone_fit"] = {"verdict": "pass", "reason": "legacy"}
+        with patch.object(CodexTester, "respond", return_value={MESSAGE_QUALITY: mq}) as respond:
             result = CodexTester().evaluate_product(original, original["snapshot"])
-        self.assertEqual(respond.call_args.args[0], "startup")
-        self.assertNotIn("initial_request", respond.call_args.args[1])
-        self.assertEqual(result, {**old, "startup_pass_rate": start, "version": PRODUCT_VERSION})
-        self.assertNotIn("startup_pass_rate", old)
+        self.assertEqual(respond.call_args.args[0], "message_quality")
+        self.assertEqual(result["version"], PRODUCT_VERSION)
+        self.assertEqual(result[MESSAGE_QUALITY], mq)
+        self.assertEqual(result["runtime_realism_rate"]["verdict"], "fail")
+        self.assertNotIn("startup_pass_rate", result)
+        self.assertNotIn("tone_fit", result)
 
     def test_craft_checks_are_separate_and_keep_their_own_denominators(self):
-        rows = [reviewed(1, hint="na", memory="pass", promises="fail"),
+        rows = [reviewed(1, memory="pass", promises="fail"),
                 reviewed(2, memory="fail", privacy="na")]
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder)
-            info = {"case_ids": [1, 2], "base_url": "test", "tester_model": "local", "tester_reasoning_effort": "xhigh"}
+            info = {"case_ids": [1, 2], "base_url": "test", "tester_model": "gpt-6.2-sol", "tester_reasoning_effort": "xhigh"}
             save_reports(path, rows, info)
             md = (path / "summary.md").read_text(encoding="utf-8")
         main = md.split("### Разбор оценок по графам")[0]
-        self.assertIn("| 10.1 Полезные подсказки ↑ | 1/1 (100,0%) |", main)
-        self.assertIn("| 10.2 Работа с памятью ↑ | 1/2 (50,0%) |", main)
-        self.assertIn("| 10.3 Выполнение обещаний ↑ | 1/2 (50,0%) |", main)
-        self.assertIn("| 10.4 Приватность ↑ | 1/1 (100,0%) |", main)
+        self.assertIn("| 10.1 Работа с памятью ↑ | 1/2 (50,0%) |", main)
+        self.assertIn("| 10.2 Выполнение обещаний ↑ | 1/2 (50,0%) |", main)
+        self.assertIn("| 10.3 Приватность ↑ | 1/1 (100,0%) |", main)
         self.assertIn("| 11. Восстановление при сбое", main)
         self.assertEqual(main.count("Вау-эффект"), 1)
-        self.assertNotIn("10.5", md)
-        self.assertIn("| 10.1 Полезные подсказки | 10.2 Работа с памятью |", md)
+        self.assertNotIn("10.4", md)
+        self.assertIn("| 10.1 Работа с памятью | 10.2 Выполнение обещаний |", md)
 
     def test_all_metrics_in_reports_and_legacy_rows(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -232,17 +252,18 @@ class ProductReviewTest(unittest.TestCase):
             a, b = reviewed(), record()
             b["variant"] = "humanlike"
             info = {"variant": "both", "case_ids": [1], "base_url": "test",
-                    "tester_model": "local", "tester_reasoning_effort": "xhigh"}
+                    "tester_model": "gpt-6.2-sol", "tester_reasoning_effort": "xhigh"}
             summary = save_reports(out, [a, b], info)
-            self.assertEqual(len(METRIC_DESCRIPTIONS), 14)
+            self.assertEqual(len(METRIC_DESCRIPTIONS), 13)
             md = (out / "summary.md").read_text(encoding="utf-8")
+            self.assertNotIn("startup_pass_rate", md)
             for key, *_ in METRIC_DESCRIPTIONS:
                 self.assertIn(key, md)
                 self.assertIn(key.strip("`"), summary["overall"])
             with (out / "metrics.csv").open(encoding="utf-8-sig") as file:
                 x, y = csv.DictReader(file)
-            self.assertEqual(x["message_craft"], "pass")
-            self.assertEqual(y["message_craft"], "")
+            self.assertEqual(x["message_quality"], "1")
+            self.assertEqual(y["message_quality"], "")
             self.assertEqual(json.loads(x["owner_launch_friction"])["extra_turns"], 1)
             self.assertIsNone(summary["by_variant"]["humanlike"]["overall"]["full_scope_rate"]["rate"])
 

@@ -9,18 +9,20 @@ from statistics import median
 from dataset import CONTINUATIONS
 
 
-PRODUCT_VERSION = 2
-STARTUP = "startup_pass_rate"
-MESSAGE_CHECKS = ("tone_fit", "readability", "clarity", "language_consistency")
-CRAFT_CHECKS = ("hint", "memory", "promises", "privacy")
-PATH_CHECKS = ("graceful_degradation_rate", "end_user_ux_pass", "runtime_realism_rate", STARTUP)
-CHECKS = ("full_scope_rate", *MESSAGE_CHECKS, *CRAFT_CHECKS, *PATH_CHECKS)
-OPTIONAL = {"hint", "memory", "privacy", "graceful_degradation_rate"}
+PRODUCT_VERSION = 3
+MESSAGE_QUALITY = "message_quality"
+MESSAGE_VERDICTS = ("0", "1", "2", "unknown")
+CRAFT_CHECKS = ("memory", "promises", "privacy")
+PATH_CHECKS = ("graceful_degradation_rate", "end_user_ux_pass", "runtime_realism_rate")
+CHECKS = ("full_scope_rate", *CRAFT_CHECKS, *PATH_CHECKS)
+OPTIONAL = {"memory", "privacy", "graceful_degradation_rate"}
 ACTIONS = ("fact", "choice", "default", "compromise", "retry", "technical")
 CATALOG = Path(__file__).resolve().parent.joinpath("../../../../api/src/workflow-blocks.schema.yaml").resolve()
 
 
 def statuses(key):
+    if key == MESSAGE_QUALITY:
+        return list(MESSAGE_VERDICTS)
     return ["pass", "fail", "unknown"] + (["na"] if key in OPTIONAL else [])
 
 
@@ -52,9 +54,10 @@ def product_evidence(state):
 
 
 def validate_review(review, candidates):
-    if not isinstance(review, dict) or set(review) != {*CHECKS, "owner_actions", "external_steps"}:
+    expected_keys = {*CHECKS, MESSAGE_QUALITY, "owner_actions", "external_steps"}
+    if not isinstance(review, dict) or set(review) != expected_keys:
         raise ValueError("Incomplete product review")
-    for key in CHECKS:
+    for key in (*CHECKS, MESSAGE_QUALITY):
         item = review[key]
         if (not isinstance(item, dict) or item.get("verdict") not in statuses(key)
                 or not isinstance(item.get("reason"), str) or not item["reason"].strip()):
@@ -111,7 +114,7 @@ def setup_counts(state):
 
 def current_review(report):
     review = report.get("product_review") or {}
-    return review if report["ready"] and review.get("version") in (1, PRODUCT_VERSION) else {}
+    return review if report["ready"] and review.get("version") in (1, 2, PRODUCT_VERSION) else {}
 
 
 def owner_effort(report):
@@ -135,24 +138,33 @@ def owner_effort(report):
     return effort
 
 
-def combined_message(verdicts):
-    results = [verdicts[k] for k in MESSAGE_CHECKS]
-    if "fail" in results:
-        return "fail"
-    return "pass" if all(v == "pass" for v in results) else "unknown"
-
-
 def product_row(report):
     review = current_review(report)
     values = {k: review[k]["verdict"] if k in review else None for k in CHECKS}
-    values["startup_reason"] = review.get(STARTUP, {}).get("reason")
+    mq = review.get(MESSAGE_QUALITY)
+    values[MESSAGE_QUALITY] = mq["verdict"] if isinstance(mq, dict) and mq.get("verdict") in MESSAGE_VERDICTS else None
     if not report["ready"]:
         values["full_scope_rate"] = "fail"
-    values["message_craft"] = combined_message(values) if review else None
     values["product_craft"] = {key: values[key] for key in CRAFT_CHECKS}
     values["owner_launch_friction"] = owner_effort(report)
     values["product_error"] = report.get("product_regrade_error") or report.get("product_error")
     return values
+
+
+def message_quality_counts(values):
+    counts = Counter(values)
+    scores = [int(v) for v in values if v in ("0", "1", "2")]
+    evaluated = len(scores)
+    adequate = counts["1"] + counts["2"]
+    return {
+        "average": round(sum(scores) / evaluated, 2) if evaluated else None,
+        "adequate": adequate,
+        "evaluated": evaluated,
+        "adequate_rate": round(100 * adequate / evaluated, 2) if evaluated else None,
+        "counts": {"0": counts["0"], "1": counts["1"], "2": counts["2"]},
+        "unknown": counts["unknown"],
+        "missing": counts[None],
+    }
 
 
 def verdict_counts(values):
@@ -195,15 +207,13 @@ def summarize_product(reports):
     ready = [row for row, report in zip(rows, reports) if report["ready"]]
     craft = {key: verdict_counts(row[key] for row in ready) for key in CRAFT_CHECKS}
     return {
-        "product_reviewed": sum(row["message_craft"] is not None for row in ready),
+        "product_reviewed": sum(bool(current_review(r)) for r in reports if r["ready"]),
         "full_scope_rate": confirmed_fraction(rows, "full_scope_rate"),
         "scope_among_ready": confirmed_fraction(ready, "full_scope_rate"),
-        "message_craft": {**verdict_counts(row["message_craft"] for row in ready),
-                          "checks": {k: verdict_counts(row[k] for row in ready) for k in MESSAGE_CHECKS}},
+        "message_quality": message_quality_counts([row[MESSAGE_QUALITY] for row in ready]),
         "owner_launch_friction": summarize_effort([row["owner_launch_friction"] for row in ready]),
         "extra_owner_turns_all": sum(row["owner_launch_friction"]["extra_turns"] for row in rows),
         "reminders_all": sum(row["owner_launch_friction"]["reminders"] for row in rows),
         "product_craft": craft,
-        **{key: confirmed_fraction(ready, key) if key == STARTUP else verdict_counts(row[key] for row in ready)
-           for key in PATH_CHECKS},
+        **{key: verdict_counts(row[key] for row in ready) for key in PATH_CHECKS},
     }

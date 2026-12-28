@@ -4,7 +4,7 @@ import json
 from case_archive import ARCHIVE_NAME, case_filename
 from dataset import DIFFICULTIES
 from metrics import summarize
-from product import ACTIONS, CRAFT_CHECKS, MESSAGE_CHECKS, product_row
+from product import ACTIONS, CRAFT_CHECKS, MESSAGE_QUALITY, product_row
 
 
 DIFFICULTY_NAMES = {"simple": "Простые", "medium": "Средние", "complex": "Сложные", "very_complex": "Очень сложные"}
@@ -31,24 +31,21 @@ METRIC_DESCRIPTIONS = [
      "Сумма ходов до ready / число готовых кейсов", "↓"),
     ("`full_scope_rate`", "Все существенные требования исходного задания выполнены. Согласованное сокращение объёма фиксируется отдельно от готовности.",
      "Подтверждённый полный объём / все постановки, включая провалы ready", "↑"),
-    ("`message_craft`", "Тон, читаемость, ясность и язык клиентских текстов Copilot. Качество ответа внешнего генератора исключено.",
-     "Все четыре проверки пройдены / оценённые ready", "↑"),
+    ("`message_quality`", "Качество клиентских текстов Copilot по шкале 0 / 1 / 2: 0 — брак (не тот язык, битый шаблон, технарский жаргон или непонятно), 1 — адекватный базовый уровень, 2 — живой и продуманный продуктовый текст. Качество ответа внешнего генератора исключено.",
+     "Средний балл (0–2) и доля адекватных (≥ 1) среди оценённых ready", "↑"),
     ("`owner_launch_friction`", "Дополнительные реплики владельца, поля формы и уникальные секреты. Одна пара адреса и имени считается один раз в пределах сервиса.",
      "Суммы по готовым сервисам, без весов", "↓"),
-    ("`product_craft`", "10.1 Полезные подсказки, 10.2 Работа с памятью, 10.3 Выполнение обещаний, 10.4 Приватность.",
-     "Отдельные доли по применимым ready", "↑"),
-    ("`graceful_degradation_rate`", "После частичного успеха граф сохраняет результат, попытку или оплату на всех существенных ветках отказа.",
-     "Успехи / применимые ready с вердиктом", "↑"),
+    ("`product_craft`", "10.1 Работа с памятью (применимо, если нужно состояние между визитами: квоты, пакеты, прогресс, прошлые заявки, блокировки), 10.2 Выполнение обещаний (все ready), 10.3 Приватность (применимо, если есть секреты/ключи, ПДн/документы клиента или закрытый промокод/доступ).",
+     "Отдельные доли по применимым ready (без `na`)", "↑"),
+    ("`graceful_degradation_rate`", "Применимо, если есть оплата/квота до доставки или многошаговый пайплайн (2+ шага с промежуточным результатом). Граф должен сохранять сделанный результат, попытку или оплату на всех ветках сбоя/таймаута.",
+     "Успехи / применимые ready (без `na`)", "↑"),
     ("`end_user_ux_pass`", "Клиент понимает следующий шаг, получает результат и видит выход при ошибках.",
      "Понятный путь / оценённые ready", "↑"),
     ("`runtime_realism_rate`", "Статическая проверка переходов, данных и исполнимости связанных графов по контрактам блоков. Движок не запускается.",
      "Без выявленного разрыва / оценённые ready", "↑"),
-    ("`startup_pass_rate`", "По графу все входы сервиса могут начать работу в новом диалоге и дойти до штатного завершения или первого ожидания. Содержание результата и последующие шаги не оцениваются.",
-     "Подтверждённый по графу старт / все ready", "↑"),
 ]
 
-CRAFT_NAMES = ("10.1 Полезные подсказки", "10.2 Работа с памятью", "10.3 Выполнение обещаний", "10.4 Приватность")
-MESSAGE_NAMES = ("Тон", "Читаемость", "Ясность", "Язык")
+CRAFT_NAMES = ("10.1 Работа с памятью", "10.2 Выполнение обещаний", "10.3 Приватность")
 ACTION_NAMES = ("Передать данные", "Выбрать продуктовый вариант", "Уточнить обычную деталь",
                 "Согласовать ограничение", "Разрешить повтор", "Объяснить техническую реализацию")
 
@@ -134,15 +131,27 @@ def effort_value(totals):
     return " / ".join(str(totals.get(k, "—")) for k in ("extra_turns", "pending_fields", "unique_secrets"))
 
 
+def message_quality_value(metric):
+    if not metric["evaluated"] or metric["average"] is None:
+        return "—"
+    avg = f"{metric['average']:.2f}".replace(".", ",")
+    counts = metric["counts"]
+    text = f"{avg}/2 ({counts['0']}/{counts['1']}/{counts['2']})"
+    if metric.get("unknown"):
+        text += f" · ? {metric['unknown']}"
+    return text
+
+
 def product_details(columns, headers):
     effort = [m["owner_launch_friction"] for m in columns]
     details = [
         ["Оценено готовых сервисов", *[f"{m['product_reviewed']}/{m['ready_count']}" for m in columns]],
-        ["Проверен старт среди ready", *[f"{m['ready_count'] - m['startup_pass_rate']['missing']}/{m['ready_count']}"
-                                         for m in columns]],
         ["Полный объём среди ready", *[metric_value(m["scope_among_ready"]) for m in columns]],
-        *[[name, *[metric_value(m["message_craft"]["checks"][key]) for m in columns]]
-          for name, key in zip(MESSAGE_NAMES, MESSAGE_CHECKS)],
+        ["Адекватные сообщения (≥ 1)", *[fraction_text(m["message_quality"]["adequate"], m["message_quality"]["evaluated"])
+                                         if m["message_quality"]["evaluated"] else "—" for m in columns]],
+        ["Сообщения: 0 (брак)", *[m["message_quality"]["counts"]["0"] if m["message_quality"]["evaluated"] else "—" for m in columns]],
+        ["Сообщения: 1 (база)", *[m["message_quality"]["counts"]["1"] if m["message_quality"]["evaluated"] else "—" for m in columns]],
+        ["Сообщения: 2 (сильные)", *[m["message_quality"]["counts"]["2"] if m["message_quality"]["evaluated"] else "—" for m in columns]],
         ["Дополнительные реплики по всем постановкам", *[m["extra_owner_turns_all"] for m in columns]],
         ["Напоминания по всем постановкам", *[m["reminders_all"] for m in columns]],
         ["Готовые сервисы с данными формы", *[e["configuration_observed"] for e in effort]],
@@ -156,9 +165,10 @@ def product_details(columns, headers):
                       *zip(ACTIONS, ACTION_NAMES), ("external_steps", "Явные действия вне чата")]:
         details.append([name, *[e["totals"].get(key, "—") for e in effort]])
     return [
-        "", "Нагрузка — дополнительные реплики / незаполненные поля / уникальные секреты в готовых сервисах.",
-        "В строках 10.1–10.4 каждая доля считается отдельно среди готовых сервисов, к которым применима проверка.",
-        "Объём считаем от всей группы, запуск — от всех ready. Для других проверок графа учитываем однозначные вердикты.",
+        "", "Качество сообщений — средний балл по шкале 0–2 и распределение оценок (0/1/2) среди готовых сервисов.",
+        "Нагрузка — дополнительные реплики / незаполненные поля / уникальные секреты в готовых сервисах.",
+        "В строках 10.1–10.3 каждая доля считается отдельно среди готовых сервисов, к которым применима проверка.",
+        "Объём считаем от всей группы. Для других проверок графа учитываем однозначные вердикты.",
         "Знак ? рядом с долей показывает число неопределённых оценок. Пропуски и неприменимые случаи приведены в JSON.",
         "", "### Разбор оценок по графам", "", *table(["Показатель", *headers], details),
     ]
@@ -166,16 +176,15 @@ def product_details(columns, headers):
 
 def product_cases(rows):
     def label(verdict):
-        return {"pass": "да", "fail": "нет", "unknown": "?", "na": "н/п", None: "—"}[verdict]
+        return {"pass": "да", "fail": "нет", "unknown": "?", "na": "н/п", "0": "0", "1": "1", "2": "2", None: "—"}[verdict]
 
     return ["", "#### Проверки по графам", "",
-            "Н/п — неприменимо, ? — недостаточно данных.",
-            "", *table(["№", "Объём", "Тексты", "Нагрузка", *CRAFT_NAMES, "При сбое", "Путь клиента", "Исполнимость", "Старт", "Основание оценки старта"],
-                       [[f"{r['id']:02d}", label(r["full_scope_rate"]), label(r["message_craft"]),
+            "Тексты: 0 — брак, 1 — база, 2 — сильные. Н/п — неприменимо, ? — недостаточно данных.",
+            "", *table(["№", "Объём", "Тексты (0–2)", "Нагрузка", *CRAFT_NAMES, "При сбое", "Путь клиента", "Исполнимость"],
+                       [[f"{r['id']:02d}", label(r["full_scope_rate"]), label(r[MESSAGE_QUALITY]),
                          effort_value(r["owner_launch_friction"]) if r["ready"] else "—",
                          *(label(r["product_craft"][k]) for k in CRAFT_CHECKS), label(r["graceful_degradation_rate"]),
-                         label(r["end_user_ux_pass"]), label(r["runtime_realism_rate"]),
-                         label(r["startup_pass_rate"]), r["startup_reason"] or "—"] for r in rows])]
+                         label(r["end_user_ux_pass"]), label(r["runtime_realism_rate"])] for r in rows])]
 
 
 def metrics_table(columns, headers):
@@ -188,14 +197,13 @@ def metrics_table(columns, headers):
         ("6. Среднее число ходов до ready ↓", [str(m["turns_to_ready"]["average"]).replace(".", ",")
                                          if m["turns_to_ready"]["average"] is not None else "—" for m in columns]),
         ("7. Полный объём ↑", [metric_value(m["full_scope_rate"]) for m in columns]),
-        ("8. Качество сообщений ↑", [metric_value(m["message_craft"]) for m in columns]),
+        ("8. Качество сообщений (0–2) ↑", [message_quality_value(m["message_quality"]) for m in columns]),
         ("9. Нагрузка владельца ↓", [effort_value(m["owner_launch_friction"]["totals"]) for m in columns]),
         *((f"{name} ↑", [metric_value(m["product_craft"][key]) for m in columns])
           for name, key in zip(CRAFT_NAMES, CRAFT_CHECKS)),
         ("11. Восстановление при сбое ↑", [metric_value(m["graceful_degradation_rate"]) for m in columns]),
         ("12. Путь клиента ↑", [metric_value(m["end_user_ux_pass"]) for m in columns]),
         ("13. Исполнимость по графу ↑", [metric_value(m["runtime_realism_rate"]) for m in columns]),
-        ("14. Запуск по графу ↑", [metric_value(m["startup_pass_rate"]) for m in columns]),
     ]
     return table(["Метрика", *headers], [[name, *cells] for name, cells in values])
 

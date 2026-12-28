@@ -85,10 +85,9 @@
       "Локальный Copilot работал через Polza (openai/gpt-6-luna, reasoning medium) с локальным валидатором workflow и живым Context7 (339 запросов, 0 ошибок 429).",
       "После клиентских тайм-аутов на пике параллелизма 2 затронутых задания прошли повторно через --resume. В таблицах учтён итог каждого диалога.",
       "Идентификаторы сессий заменены метками кейсов.",
-      "Ретроспектива 14 метрик. Сохранены предыдущие 13 оценок. Для каждого входа Codex отдельно разобрал путь до первой остановки без запуска сервисов. Новый вызов проверяющей модели через CLI не выполнялся."
+      "Все 13 метрик (включая product_review v3 с message_quality 0–2) оценены единым локальным судьёй gpt-6.2-sol (xhigh) через codex exec."
     ],
-    "product_rubric_version": 2,
-    "startup_review_source": "direct_static_review"
+    "product_rubric_version": 3
   },
   "overall": {
     "total": 94,
@@ -113,47 +112,18 @@
       "missing": 0,
       "total": 89
     },
-    "message_craft": {
-      "passed": 64,
+    "message_quality": {
+      "average": 1.47,
+      "adequate": 78,
       "evaluated": 89,
-      "rate": 71.91,
-      "not_applicable": 0,
+      "adequate_rate": 87.64,
+      "counts": {
+        "0": 11,
+        "1": 25,
+        "2": 53
+      },
       "unknown": 0,
-      "missing": 0,
-      "checks": {
-        "tone_fit": {
-          "passed": 88,
-          "evaluated": 89,
-          "rate": 98.88,
-          "not_applicable": 0,
-          "unknown": 0,
-          "missing": 0
-        },
-        "readability": {
-          "passed": 84,
-          "evaluated": 89,
-          "rate": 94.38,
-          "not_applicable": 0,
-          "unknown": 0,
-          "missing": 0
-        },
-        "clarity": {
-          "passed": 78,
-          "evaluated": 89,
-          "rate": 87.64,
-          "not_applicable": 0,
-          "unknown": 0,
-          "missing": 0
-        },
-        "language_consistency": {
-          "passed": 75,
-          "evaluated": 89,
-          "rate": 84.27,
-          "not_applicable": 0,
-          "unknown": 0,
-          "missing": 0
-        }
-      }
+      "missing": 0
     },
     "owner_launch_friction": {
       "services": 89,
@@ -174,7 +144,7 @@
         "compromise": 2,
         "retry": 0,
         "technical": 0,
-        "external_steps": 8
+        "external_steps": 9
       },
       "configuration_observed": 89,
       "median_secrets": 1,
@@ -188,71 +158,54 @@
     "extra_owner_turns_all": 25,
     "reminders_all": 12,
     "product_craft": {
-      "hint": {
-        "passed": 65,
-        "evaluated": 65,
-        "rate": 100.0,
-        "not_applicable": 24,
-        "unknown": 0,
-        "missing": 0
-      },
       "memory": {
-        "passed": 9,
-        "evaluated": 12,
-        "rate": 75.0,
-        "not_applicable": 77,
+        "passed": 11,
+        "evaluated": 13,
+        "rate": 84.62,
+        "not_applicable": 76,
         "unknown": 0,
         "missing": 0
       },
       "promises": {
-        "passed": 73,
+        "passed": 70,
         "evaluated": 89,
-        "rate": 82.02,
+        "rate": 78.65,
         "not_applicable": 0,
         "unknown": 0,
         "missing": 0
       },
       "privacy": {
-        "passed": 55,
-        "evaluated": 61,
-        "rate": 90.16,
-        "not_applicable": 28,
+        "passed": 60,
+        "evaluated": 63,
+        "rate": 95.24,
+        "not_applicable": 26,
         "unknown": 0,
         "missing": 0
       }
     },
     "graceful_degradation_rate": {
       "passed": 10,
-      "evaluated": 41,
-      "rate": 24.39,
-      "not_applicable": 48,
+      "evaluated": 46,
+      "rate": 21.74,
+      "not_applicable": 43,
       "unknown": 0,
       "missing": 0
     },
     "end_user_ux_pass": {
-      "passed": 36,
+      "passed": 40,
       "evaluated": 89,
-      "rate": 40.45,
+      "rate": 44.94,
       "not_applicable": 0,
       "unknown": 0,
       "missing": 0
     },
     "runtime_realism_rate": {
-      "passed": 53,
+      "passed": 54,
       "evaluated": 89,
-      "rate": 59.55,
+      "rate": 60.67,
       "not_applicable": 0,
       "unknown": 0,
       "missing": 0
-    },
-    "startup_pass_rate": {
-      "passed": 89,
-      "evaluated": 89,
-      "rate": 100.0,
-      "not_applicable": 0,
-      "unknown": 0,
-      "missing": 0,
-      "total": 89
     },
     "graph_ready_count": 111,
     "declared_graph_count": 115,
@@ -301,64 +254,35 @@
       "ready_rate": 91.67,
       "product_reviewed": 11,
       "full_scope_rate": {
-        "passed": 8,
+        "passed": 9,
         "evaluated": 12,
-        "rate": 66.67,
+        "rate": 75.0,
         "not_applicable": 0,
         "unknown": 0,
         "missing": 0,
         "total": 12
       },
       "scope_among_ready": {
-        "passed": 8,
+        "passed": 9,
         "evaluated": 11,
-        "rate": 72.73,
+        "rate": 81.82,
         "not_applicable": 0,
         "unknown": 0,
         "missing": 0,
         "total": 11
       },
-      "message_craft": {
-        "passed": 10,
+      "message_quality": {
+        "average": 1.64,
+        "adequate": 11,
         "evaluated": 11,
-        "rate": 90.91,
-        "not_applicable": 0,
+        "adequate_rate": 100.0,
+        "counts": {
+          "0": 0,
+          "1": 4,
+          "2": 7
+        },
         "unknown": 0,
-        "missing": 0,
-        "checks": {
-          "tone_fit": {
-            "passed": 11,
-            "evaluated": 11,
-            "rate": 100.0,
-            "not_applicable": 0,
-            "unknown": 0,
-            "missing": 0
-          },
-          "readability": {
-            "passed": 10,
-            "evaluated": 11,
-            "rate": 90.91,
-            "not_applicable": 0,
-            "unknown": 0,
-            "missing": 0
-          },
-          "clarity": {
-            "passed": 11,
-            "evaluated": 11,
-            "rate": 100.0,
-            "not_applicable": 0,
-            "unknown": 0,
-            "missing": 0
-          },
-          "language_consistency": {
-            "passed": 11,
-            "evaluated": 11,
-            "rate": 100.0,
-            "not_applicable": 0,
-            "unknown": 0,
-            "missing": 0
-          }
-        }
+        "missing": 0
       },
       "owner_launch_friction": {
         "services": 11,
@@ -379,7 +303,7 @@
           "compromise": 1,
           "retry": 0,
           "technical": 0,
-          "external_steps": 3
+          "external_steps": 4
         },
         "configuration_observed": 11,
         "median_secrets": 0,
@@ -393,14 +317,6 @@
       "extra_owner_turns_all": 7,
       "reminders_all": 0,
       "product_craft": {
-        "hint": {
-          "passed": 2,
-          "evaluated": 2,
-          "rate": 100.0,
-          "not_applicable": 9,
-          "unknown": 0,
-          "missing": 0
-        },
         "memory": {
           "passed": 0,
           "evaluated": 0,
@@ -410,18 +326,18 @@
           "missing": 0
         },
         "promises": {
-          "passed": 9,
+          "passed": 8,
           "evaluated": 11,
-          "rate": 81.82,
+          "rate": 72.73,
           "not_applicable": 0,
           "unknown": 0,
           "missing": 0
         },
         "privacy": {
-          "passed": 4,
-          "evaluated": 4,
+          "passed": 5,
+          "evaluated": 5,
           "rate": 100.0,
-          "not_applicable": 7,
+          "not_applicable": 6,
           "unknown": 0,
           "missing": 0
         }
@@ -449,15 +365,6 @@
         "not_applicable": 0,
         "unknown": 0,
         "missing": 0
-      },
-      "startup_pass_rate": {
-        "passed": 11,
-        "evaluated": 11,
-        "rate": 100.0,
-        "not_applicable": 0,
-        "unknown": 0,
-        "missing": 0,
-        "total": 11
       },
       "graph_ready_count": 21,
       "declared_graph_count": 21,
@@ -520,47 +427,18 @@
         "missing": 0,
         "total": 32
       },
-      "message_craft": {
-        "passed": 22,
+      "message_quality": {
+        "average": 1.47,
+        "adequate": 28,
         "evaluated": 32,
-        "rate": 68.75,
-        "not_applicable": 0,
+        "adequate_rate": 87.5,
+        "counts": {
+          "0": 4,
+          "1": 9,
+          "2": 19
+        },
         "unknown": 0,
-        "missing": 0,
-        "checks": {
-          "tone_fit": {
-            "passed": 31,
-            "evaluated": 32,
-            "rate": 96.88,
-            "not_applicable": 0,
-            "unknown": 0,
-            "missing": 0
-          },
-          "readability": {
-            "passed": 30,
-            "evaluated": 32,
-            "rate": 93.75,
-            "not_applicable": 0,
-            "unknown": 0,
-            "missing": 0
-          },
-          "clarity": {
-            "passed": 29,
-            "evaluated": 32,
-            "rate": 90.62,
-            "not_applicable": 0,
-            "unknown": 0,
-            "missing": 0
-          },
-          "language_consistency": {
-            "passed": 24,
-            "evaluated": 32,
-            "rate": 75.0,
-            "not_applicable": 0,
-            "unknown": 0,
-            "missing": 0
-          }
-        }
+        "missing": 0
       },
       "owner_launch_friction": {
         "services": 32,
@@ -581,7 +459,7 @@
           "compromise": 0,
           "retry": 0,
           "technical": 0,
-          "external_steps": 1
+          "external_steps": 2
         },
         "configuration_observed": 32,
         "median_secrets": 1.0,
@@ -589,77 +467,60 @@
         "incomplete_forms": 1,
         "actions_observed": 32,
         "technical_help_services": 0,
-        "services_with_external_steps": 1,
+        "services_with_external_steps": 2,
         "questions_observed": 32
       },
       "extra_owner_turns_all": 1,
       "reminders_all": 1,
       "product_craft": {
-        "hint": {
-          "passed": 22,
-          "evaluated": 22,
-          "rate": 100.0,
-          "not_applicable": 10,
-          "unknown": 0,
-          "missing": 0
-        },
         "memory": {
           "passed": 6,
-          "evaluated": 7,
-          "rate": 85.71,
-          "not_applicable": 25,
+          "evaluated": 6,
+          "rate": 100.0,
+          "not_applicable": 26,
           "unknown": 0,
           "missing": 0
         },
         "promises": {
-          "passed": 28,
+          "passed": 27,
           "evaluated": 32,
-          "rate": 87.5,
+          "rate": 84.38,
           "not_applicable": 0,
           "unknown": 0,
           "missing": 0
         },
         "privacy": {
-          "passed": 16,
-          "evaluated": 19,
-          "rate": 84.21,
-          "not_applicable": 13,
+          "passed": 17,
+          "evaluated": 18,
+          "rate": 94.44,
+          "not_applicable": 14,
           "unknown": 0,
           "missing": 0
         }
       },
       "graceful_degradation_rate": {
         "passed": 3,
-        "evaluated": 12,
-        "rate": 25.0,
-        "not_applicable": 20,
+        "evaluated": 13,
+        "rate": 23.08,
+        "not_applicable": 19,
         "unknown": 0,
         "missing": 0
       },
       "end_user_ux_pass": {
-        "passed": 13,
+        "passed": 15,
         "evaluated": 32,
-        "rate": 40.62,
+        "rate": 46.88,
         "not_applicable": 0,
         "unknown": 0,
         "missing": 0
       },
       "runtime_realism_rate": {
-        "passed": 18,
+        "passed": 20,
         "evaluated": 32,
-        "rate": 56.25,
+        "rate": 62.5,
         "not_applicable": 0,
         "unknown": 0,
         "missing": 0
-      },
-      "startup_pass_rate": {
-        "passed": 32,
-        "evaluated": 32,
-        "rate": 100.0,
-        "not_applicable": 0,
-        "unknown": 0,
-        "missing": 0,
-        "total": 32
       },
       "graph_ready_count": 40,
       "declared_graph_count": 40,
@@ -721,47 +582,18 @@
         "missing": 0,
         "total": 37
       },
-      "message_craft": {
-        "passed": 26,
+      "message_quality": {
+        "average": 1.43,
+        "adequate": 31,
         "evaluated": 37,
-        "rate": 70.27,
-        "not_applicable": 0,
+        "adequate_rate": 83.78,
+        "counts": {
+          "0": 6,
+          "1": 9,
+          "2": 22
+        },
         "unknown": 0,
-        "missing": 0,
-        "checks": {
-          "tone_fit": {
-            "passed": 37,
-            "evaluated": 37,
-            "rate": 100.0,
-            "not_applicable": 0,
-            "unknown": 0,
-            "missing": 0
-          },
-          "readability": {
-            "passed": 35,
-            "evaluated": 37,
-            "rate": 94.59,
-            "not_applicable": 0,
-            "unknown": 0,
-            "missing": 0
-          },
-          "clarity": {
-            "passed": 31,
-            "evaluated": 37,
-            "rate": 83.78,
-            "not_applicable": 0,
-            "unknown": 0,
-            "missing": 0
-          },
-          "language_consistency": {
-            "passed": 33,
-            "evaluated": 37,
-            "rate": 89.19,
-            "not_applicable": 0,
-            "unknown": 0,
-            "missing": 0
-          }
-        }
+        "missing": 0
       },
       "owner_launch_friction": {
         "services": 37,
@@ -796,19 +628,11 @@
       "extra_owner_turns_all": 9,
       "reminders_all": 6,
       "product_craft": {
-        "hint": {
-          "passed": 33,
-          "evaluated": 33,
-          "rate": 100.0,
-          "not_applicable": 4,
-          "unknown": 0,
-          "missing": 0
-        },
         "memory": {
-          "passed": 3,
-          "evaluated": 3,
+          "passed": 4,
+          "evaluated": 4,
           "rate": 100.0,
-          "not_applicable": 34,
+          "not_applicable": 33,
           "unknown": 0,
           "missing": 0
         },
@@ -821,26 +645,26 @@
           "missing": 0
         },
         "privacy": {
-          "passed": 26,
-          "evaluated": 29,
-          "rate": 89.66,
-          "not_applicable": 8,
+          "passed": 29,
+          "evaluated": 31,
+          "rate": 93.55,
+          "not_applicable": 6,
           "unknown": 0,
           "missing": 0
         }
       },
       "graceful_degradation_rate": {
         "passed": 6,
-        "evaluated": 20,
-        "rate": 30.0,
-        "not_applicable": 17,
+        "evaluated": 24,
+        "rate": 25.0,
+        "not_applicable": 13,
         "unknown": 0,
         "missing": 0
       },
       "end_user_ux_pass": {
-        "passed": 16,
+        "passed": 18,
         "evaluated": 37,
-        "rate": 43.24,
+        "rate": 48.65,
         "not_applicable": 0,
         "unknown": 0,
         "missing": 0
@@ -852,15 +676,6 @@
         "not_applicable": 0,
         "unknown": 0,
         "missing": 0
-      },
-      "startup_pass_rate": {
-        "passed": 37,
-        "evaluated": 37,
-        "rate": 100.0,
-        "not_applicable": 0,
-        "unknown": 0,
-        "missing": 0,
-        "total": 37
       },
       "graph_ready_count": 39,
       "declared_graph_count": 42,
@@ -907,64 +722,35 @@
       "ready_rate": 90.0,
       "product_reviewed": 9,
       "full_scope_rate": {
-        "passed": 4,
+        "passed": 3,
         "evaluated": 10,
-        "rate": 40.0,
+        "rate": 30.0,
         "not_applicable": 0,
         "unknown": 0,
         "missing": 0,
         "total": 10
       },
       "scope_among_ready": {
-        "passed": 4,
+        "passed": 3,
         "evaluated": 9,
-        "rate": 44.44,
+        "rate": 33.33,
         "not_applicable": 0,
         "unknown": 0,
         "missing": 0,
         "total": 9
       },
-      "message_craft": {
-        "passed": 6,
+      "message_quality": {
+        "average": 1.44,
+        "adequate": 8,
         "evaluated": 9,
-        "rate": 66.67,
-        "not_applicable": 0,
+        "adequate_rate": 88.89,
+        "counts": {
+          "0": 1,
+          "1": 3,
+          "2": 5
+        },
         "unknown": 0,
-        "missing": 0,
-        "checks": {
-          "tone_fit": {
-            "passed": 9,
-            "evaluated": 9,
-            "rate": 100.0,
-            "not_applicable": 0,
-            "unknown": 0,
-            "missing": 0
-          },
-          "readability": {
-            "passed": 9,
-            "evaluated": 9,
-            "rate": 100.0,
-            "not_applicable": 0,
-            "unknown": 0,
-            "missing": 0
-          },
-          "clarity": {
-            "passed": 7,
-            "evaluated": 9,
-            "rate": 77.78,
-            "not_applicable": 0,
-            "unknown": 0,
-            "missing": 0
-          },
-          "language_consistency": {
-            "passed": 7,
-            "evaluated": 9,
-            "rate": 77.78,
-            "not_applicable": 0,
-            "unknown": 0,
-            "missing": 0
-          }
-        }
+        "missing": 0
       },
       "owner_launch_friction": {
         "services": 9,
@@ -985,7 +771,7 @@
           "compromise": 1,
           "retry": 0,
           "technical": 0,
-          "external_steps": 4
+          "external_steps": 3
         },
         "configuration_observed": 9,
         "median_secrets": 1,
@@ -993,32 +779,24 @@
         "incomplete_forms": 2,
         "actions_observed": 9,
         "technical_help_services": 0,
-        "services_with_external_steps": 4,
+        "services_with_external_steps": 3,
         "questions_observed": 9
       },
       "extra_owner_turns_all": 8,
       "reminders_all": 5,
       "product_craft": {
-        "hint": {
-          "passed": 8,
-          "evaluated": 8,
-          "rate": 100.0,
-          "not_applicable": 1,
-          "unknown": 0,
-          "missing": 0
-        },
         "memory": {
-          "passed": 0,
-          "evaluated": 2,
-          "rate": 0.0,
-          "not_applicable": 7,
+          "passed": 1,
+          "evaluated": 3,
+          "rate": 33.33,
+          "not_applicable": 6,
           "unknown": 0,
           "missing": 0
         },
         "promises": {
-          "passed": 5,
+          "passed": 4,
           "evaluated": 9,
-          "rate": 55.56,
+          "rate": 44.44,
           "not_applicable": 0,
           "unknown": 0,
           "missing": 0
@@ -1049,21 +827,12 @@
         "missing": 0
       },
       "runtime_realism_rate": {
-        "passed": 3,
+        "passed": 2,
         "evaluated": 9,
-        "rate": 33.33,
+        "rate": 22.22,
         "not_applicable": 0,
         "unknown": 0,
         "missing": 0
-      },
-      "startup_pass_rate": {
-        "passed": 9,
-        "evaluated": 9,
-        "rate": 100.0,
-        "not_applicable": 0,
-        "unknown": 0,
-        "missing": 0,
-        "total": 9
       },
       "graph_ready_count": 11,
       "declared_graph_count": 12,
@@ -1128,47 +897,18 @@
           "missing": 0,
           "total": 45
         },
-        "message_craft": {
-          "passed": 33,
+        "message_quality": {
+          "average": 1.49,
+          "adequate": 40,
           "evaluated": 45,
-          "rate": 73.33,
-          "not_applicable": 0,
+          "adequate_rate": 88.89,
+          "counts": {
+            "0": 5,
+            "1": 13,
+            "2": 27
+          },
           "unknown": 0,
-          "missing": 0,
-          "checks": {
-            "tone_fit": {
-              "passed": 45,
-              "evaluated": 45,
-              "rate": 100.0,
-              "not_applicable": 0,
-              "unknown": 0,
-              "missing": 0
-            },
-            "readability": {
-              "passed": 43,
-              "evaluated": 45,
-              "rate": 95.56,
-              "not_applicable": 0,
-              "unknown": 0,
-              "missing": 0
-            },
-            "clarity": {
-              "passed": 41,
-              "evaluated": 45,
-              "rate": 91.11,
-              "not_applicable": 0,
-              "unknown": 0,
-              "missing": 0
-            },
-            "language_consistency": {
-              "passed": 36,
-              "evaluated": 45,
-              "rate": 80.0,
-              "not_applicable": 0,
-              "unknown": 0,
-              "missing": 0
-            }
-          }
+          "missing": 0
         },
         "owner_launch_friction": {
           "services": 45,
@@ -1189,7 +929,7 @@
             "compromise": 2,
             "retry": 0,
             "technical": 0,
-            "external_steps": 4
+            "external_steps": 5
           },
           "configuration_observed": 45,
           "median_secrets": 1,
@@ -1203,19 +943,11 @@
         "extra_owner_turns_all": 15,
         "reminders_all": 7,
         "product_craft": {
-          "hint": {
-            "passed": 34,
-            "evaluated": 34,
-            "rate": 100.0,
-            "not_applicable": 11,
-            "unknown": 0,
-            "missing": 0
-          },
           "memory": {
-            "passed": 3,
-            "evaluated": 4,
-            "rate": 75.0,
-            "not_applicable": 41,
+            "passed": 2,
+            "evaluated": 3,
+            "rate": 66.67,
+            "not_applicable": 42,
             "unknown": 0,
             "missing": 0
           },
@@ -1228,46 +960,37 @@
             "missing": 0
           },
           "privacy": {
-            "passed": 26,
-            "evaluated": 29,
-            "rate": 89.66,
-            "not_applicable": 16,
+            "passed": 29,
+            "evaluated": 31,
+            "rate": 93.55,
+            "not_applicable": 14,
             "unknown": 0,
             "missing": 0
           }
         },
         "graceful_degradation_rate": {
           "passed": 5,
-          "evaluated": 19,
-          "rate": 26.32,
-          "not_applicable": 26,
+          "evaluated": 22,
+          "rate": 22.73,
+          "not_applicable": 23,
           "unknown": 0,
           "missing": 0
         },
         "end_user_ux_pass": {
-          "passed": 18,
+          "passed": 23,
           "evaluated": 45,
-          "rate": 40.0,
+          "rate": 51.11,
           "not_applicable": 0,
           "unknown": 0,
           "missing": 0
         },
         "runtime_realism_rate": {
-          "passed": 27,
+          "passed": 29,
           "evaluated": 45,
-          "rate": 60.0,
+          "rate": 64.44,
           "not_applicable": 0,
           "unknown": 0,
           "missing": 0
-        },
-        "startup_pass_rate": {
-          "passed": 45,
-          "evaluated": 45,
-          "rate": 100.0,
-          "not_applicable": 0,
-          "unknown": 0,
-          "missing": 0,
-          "total": 45
         },
         "graph_ready_count": 56,
         "declared_graph_count": 58,
@@ -1332,47 +1055,18 @@
             "missing": 0,
             "total": 6
           },
-          "message_craft": {
-            "passed": 5,
+          "message_quality": {
+            "average": 1.67,
+            "adequate": 6,
             "evaluated": 6,
-            "rate": 83.33,
-            "not_applicable": 0,
+            "adequate_rate": 100.0,
+            "counts": {
+              "0": 0,
+              "1": 2,
+              "2": 4
+            },
             "unknown": 0,
-            "missing": 0,
-            "checks": {
-              "tone_fit": {
-                "passed": 6,
-                "evaluated": 6,
-                "rate": 100.0,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              },
-              "readability": {
-                "passed": 5,
-                "evaluated": 6,
-                "rate": 83.33,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              },
-              "clarity": {
-                "passed": 6,
-                "evaluated": 6,
-                "rate": 100.0,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              },
-              "language_consistency": {
-                "passed": 6,
-                "evaluated": 6,
-                "rate": 100.0,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              }
-            }
+            "missing": 0
           },
           "owner_launch_friction": {
             "services": 6,
@@ -1393,7 +1087,7 @@
               "compromise": 1,
               "retry": 0,
               "technical": 0,
-              "external_steps": 1
+              "external_steps": 2
             },
             "configuration_observed": 6,
             "median_secrets": 0.5,
@@ -1407,14 +1101,6 @@
           "extra_owner_turns_all": 5,
           "reminders_all": 0,
           "product_craft": {
-            "hint": {
-              "passed": 1,
-              "evaluated": 1,
-              "rate": 100.0,
-              "not_applicable": 5,
-              "unknown": 0,
-              "missing": 0
-            },
             "memory": {
               "passed": 0,
               "evaluated": 0,
@@ -1464,15 +1150,6 @@
             "unknown": 0,
             "missing": 0
           },
-          "startup_pass_rate": {
-            "passed": 6,
-            "evaluated": 6,
-            "rate": 100.0,
-            "not_applicable": 0,
-            "unknown": 0,
-            "missing": 0,
-            "total": 6
-          },
           "graph_ready_count": 11,
           "declared_graph_count": 11,
           "statuses": {
@@ -1516,64 +1193,35 @@
           "ready_rate": 100.0,
           "product_reviewed": 16,
           "full_scope_rate": {
-            "passed": 12,
+            "passed": 13,
             "evaluated": 16,
-            "rate": 75.0,
+            "rate": 81.25,
             "not_applicable": 0,
             "unknown": 0,
             "missing": 0,
             "total": 16
           },
           "scope_among_ready": {
-            "passed": 12,
+            "passed": 13,
             "evaluated": 16,
-            "rate": 75.0,
+            "rate": 81.25,
             "not_applicable": 0,
             "unknown": 0,
             "missing": 0,
             "total": 16
           },
-          "message_craft": {
-            "passed": 11,
+          "message_quality": {
+            "average": 1.38,
+            "adequate": 14,
             "evaluated": 16,
-            "rate": 68.75,
-            "not_applicable": 0,
+            "adequate_rate": 87.5,
+            "counts": {
+              "0": 2,
+              "1": 6,
+              "2": 8
+            },
             "unknown": 0,
-            "missing": 0,
-            "checks": {
-              "tone_fit": {
-                "passed": 16,
-                "evaluated": 16,
-                "rate": 100.0,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              },
-              "readability": {
-                "passed": 15,
-                "evaluated": 16,
-                "rate": 93.75,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              },
-              "clarity": {
-                "passed": 14,
-                "evaluated": 16,
-                "rate": 87.5,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              },
-              "language_consistency": {
-                "passed": 11,
-                "evaluated": 16,
-                "rate": 68.75,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              }
-            }
+            "missing": 0
           },
           "owner_launch_friction": {
             "services": 16,
@@ -1594,7 +1242,7 @@
               "compromise": 0,
               "retry": 0,
               "technical": 0,
-              "external_steps": 0
+              "external_steps": 1
             },
             "configuration_observed": 16,
             "median_secrets": 1.0,
@@ -1602,32 +1250,24 @@
             "incomplete_forms": 1,
             "actions_observed": 16,
             "technical_help_services": 0,
-            "services_with_external_steps": 0,
+            "services_with_external_steps": 1,
             "questions_observed": 16
           },
           "extra_owner_turns_all": 0,
           "reminders_all": 0,
           "product_craft": {
-            "hint": {
-              "passed": 11,
-              "evaluated": 11,
-              "rate": 100.0,
-              "not_applicable": 5,
-              "unknown": 0,
-              "missing": 0
-            },
             "memory": {
-              "passed": 2,
-              "evaluated": 2,
+              "passed": 1,
+              "evaluated": 1,
               "rate": 100.0,
-              "not_applicable": 14,
+              "not_applicable": 15,
               "unknown": 0,
               "missing": 0
             },
             "promises": {
-              "passed": 15,
+              "passed": 14,
               "evaluated": 16,
-              "rate": 93.75,
+              "rate": 87.5,
               "not_applicable": 0,
               "unknown": 0,
               "missing": 0
@@ -1643,36 +1283,27 @@
           },
           "graceful_degradation_rate": {
             "passed": 0,
-            "evaluated": 5,
+            "evaluated": 6,
             "rate": 0.0,
-            "not_applicable": 11,
+            "not_applicable": 10,
             "unknown": 0,
             "missing": 0
           },
           "end_user_ux_pass": {
-            "passed": 6,
+            "passed": 8,
             "evaluated": 16,
-            "rate": 37.5,
+            "rate": 50.0,
             "not_applicable": 0,
             "unknown": 0,
             "missing": 0
           },
           "runtime_realism_rate": {
-            "passed": 9,
+            "passed": 11,
             "evaluated": 16,
-            "rate": 56.25,
+            "rate": 68.75,
             "not_applicable": 0,
             "unknown": 0,
             "missing": 0
-          },
-          "startup_pass_rate": {
-            "passed": 16,
-            "evaluated": 16,
-            "rate": 100.0,
-            "not_applicable": 0,
-            "unknown": 0,
-            "missing": 0,
-            "total": 16
           },
           "graph_ready_count": 21,
           "declared_graph_count": 21,
@@ -1717,64 +1348,35 @@
           "ready_rate": 90.0,
           "product_reviewed": 18,
           "full_scope_rate": {
-            "passed": 14,
+            "passed": 13,
             "evaluated": 20,
-            "rate": 70.0,
+            "rate": 65.0,
             "not_applicable": 0,
             "unknown": 0,
             "missing": 0,
             "total": 20
           },
           "scope_among_ready": {
-            "passed": 14,
+            "passed": 13,
             "evaluated": 18,
-            "rate": 77.78,
+            "rate": 72.22,
             "not_applicable": 0,
             "unknown": 0,
             "missing": 0,
             "total": 18
           },
-          "message_craft": {
-            "passed": 14,
+          "message_quality": {
+            "average": 1.5,
+            "adequate": 15,
             "evaluated": 18,
-            "rate": 77.78,
-            "not_applicable": 0,
+            "adequate_rate": 83.33,
+            "counts": {
+              "0": 3,
+              "1": 3,
+              "2": 12
+            },
             "unknown": 0,
-            "missing": 0,
-            "checks": {
-              "tone_fit": {
-                "passed": 18,
-                "evaluated": 18,
-                "rate": 100.0,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              },
-              "readability": {
-                "passed": 18,
-                "evaluated": 18,
-                "rate": 100.0,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              },
-              "clarity": {
-                "passed": 17,
-                "evaluated": 18,
-                "rate": 94.44,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              },
-              "language_consistency": {
-                "passed": 15,
-                "evaluated": 18,
-                "rate": 83.33,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              }
-            }
+            "missing": 0
           },
           "owner_launch_friction": {
             "services": 18,
@@ -1809,14 +1411,6 @@
           "extra_owner_turns_all": 5,
           "reminders_all": 4,
           "product_craft": {
-            "hint": {
-              "passed": 17,
-              "evaluated": 17,
-              "rate": 100.0,
-              "not_applicable": 1,
-              "unknown": 0,
-              "missing": 0
-            },
             "memory": {
               "passed": 1,
               "evaluated": 1,
@@ -1826,34 +1420,34 @@
               "missing": 0
             },
             "promises": {
-              "passed": 15,
+              "passed": 16,
               "evaluated": 18,
-              "rate": 83.33,
+              "rate": 88.89,
               "not_applicable": 0,
               "unknown": 0,
               "missing": 0
             },
             "privacy": {
-              "passed": 11,
-              "evaluated": 13,
-              "rate": 84.62,
-              "not_applicable": 5,
+              "passed": 14,
+              "evaluated": 15,
+              "rate": 93.33,
+              "not_applicable": 3,
               "unknown": 0,
               "missing": 0
             }
           },
           "graceful_degradation_rate": {
             "passed": 4,
-            "evaluated": 10,
-            "rate": 40.0,
-            "not_applicable": 8,
+            "evaluated": 12,
+            "rate": 33.33,
+            "not_applicable": 6,
             "unknown": 0,
             "missing": 0
           },
           "end_user_ux_pass": {
-            "passed": 8,
+            "passed": 11,
             "evaluated": 18,
-            "rate": 44.44,
+            "rate": 61.11,
             "not_applicable": 0,
             "unknown": 0,
             "missing": 0
@@ -1865,15 +1459,6 @@
             "not_applicable": 0,
             "unknown": 0,
             "missing": 0
-          },
-          "startup_pass_rate": {
-            "passed": 18,
-            "evaluated": 18,
-            "rate": 100.0,
-            "not_applicable": 0,
-            "unknown": 0,
-            "missing": 0,
-            "total": 18
           },
           "graph_ready_count": 18,
           "declared_graph_count": 20,
@@ -1937,47 +1522,18 @@
             "missing": 0,
             "total": 5
           },
-          "message_craft": {
-            "passed": 3,
+          "message_quality": {
+            "average": 1.6,
+            "adequate": 5,
             "evaluated": 5,
-            "rate": 60.0,
-            "not_applicable": 0,
+            "adequate_rate": 100.0,
+            "counts": {
+              "0": 0,
+              "1": 2,
+              "2": 3
+            },
             "unknown": 0,
-            "missing": 0,
-            "checks": {
-              "tone_fit": {
-                "passed": 5,
-                "evaluated": 5,
-                "rate": 100.0,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              },
-              "readability": {
-                "passed": 5,
-                "evaluated": 5,
-                "rate": 100.0,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              },
-              "clarity": {
-                "passed": 4,
-                "evaluated": 5,
-                "rate": 80.0,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              },
-              "language_consistency": {
-                "passed": 4,
-                "evaluated": 5,
-                "rate": 80.0,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              }
-            }
+            "missing": 0
           },
           "owner_launch_friction": {
             "services": 5,
@@ -1998,7 +1554,7 @@
               "compromise": 1,
               "retry": 0,
               "technical": 0,
-              "external_steps": 3
+              "external_steps": 2
             },
             "configuration_observed": 5,
             "median_secrets": 1,
@@ -2006,20 +1562,12 @@
             "incomplete_forms": 1,
             "actions_observed": 5,
             "technical_help_services": 0,
-            "services_with_external_steps": 3,
+            "services_with_external_steps": 2,
             "questions_observed": 5
           },
           "extra_owner_turns_all": 5,
           "reminders_all": 3,
           "product_craft": {
-            "hint": {
-              "passed": 5,
-              "evaluated": 5,
-              "rate": 100.0,
-              "not_applicable": 0,
-              "unknown": 0,
-              "missing": 0
-            },
             "memory": {
               "passed": 0,
               "evaluated": 1,
@@ -2068,15 +1616,6 @@
             "not_applicable": 0,
             "unknown": 0,
             "missing": 0
-          },
-          "startup_pass_rate": {
-            "passed": 5,
-            "evaluated": 5,
-            "rate": 100.0,
-            "not_applicable": 0,
-            "unknown": 0,
-            "missing": 0,
-            "total": 5
           },
           "graph_ready_count": 6,
           "declared_graph_count": 6,
@@ -2140,47 +1679,18 @@
           "missing": 0,
           "total": 44
         },
-        "message_craft": {
-          "passed": 31,
+        "message_quality": {
+          "average": 1.45,
+          "adequate": 38,
           "evaluated": 44,
-          "rate": 70.45,
-          "not_applicable": 0,
+          "adequate_rate": 86.36,
+          "counts": {
+            "0": 6,
+            "1": 12,
+            "2": 26
+          },
           "unknown": 0,
-          "missing": 0,
-          "checks": {
-            "tone_fit": {
-              "passed": 43,
-              "evaluated": 44,
-              "rate": 97.73,
-              "not_applicable": 0,
-              "unknown": 0,
-              "missing": 0
-            },
-            "readability": {
-              "passed": 41,
-              "evaluated": 44,
-              "rate": 93.18,
-              "not_applicable": 0,
-              "unknown": 0,
-              "missing": 0
-            },
-            "clarity": {
-              "passed": 37,
-              "evaluated": 44,
-              "rate": 84.09,
-              "not_applicable": 0,
-              "unknown": 0,
-              "missing": 0
-            },
-            "language_consistency": {
-              "passed": 39,
-              "evaluated": 44,
-              "rate": 88.64,
-              "not_applicable": 0,
-              "unknown": 0,
-              "missing": 0
-            }
-          }
+          "missing": 0
         },
         "owner_launch_friction": {
           "services": 44,
@@ -2215,34 +1725,26 @@
         "extra_owner_turns_all": 10,
         "reminders_all": 5,
         "product_craft": {
-          "hint": {
-            "passed": 31,
-            "evaluated": 31,
-            "rate": 100.0,
-            "not_applicable": 13,
-            "unknown": 0,
-            "missing": 0
-          },
           "memory": {
-            "passed": 6,
-            "evaluated": 8,
-            "rate": 75.0,
-            "not_applicable": 36,
+            "passed": 9,
+            "evaluated": 10,
+            "rate": 90.0,
+            "not_applicable": 34,
             "unknown": 0,
             "missing": 0
           },
           "promises": {
-            "passed": 34,
+            "passed": 31,
             "evaluated": 44,
-            "rate": 77.27,
+            "rate": 70.45,
             "not_applicable": 0,
             "unknown": 0,
             "missing": 0
           },
           "privacy": {
-            "passed": 29,
+            "passed": 31,
             "evaluated": 32,
-            "rate": 90.62,
+            "rate": 96.88,
             "not_applicable": 12,
             "unknown": 0,
             "missing": 0
@@ -2250,36 +1752,27 @@
         },
         "graceful_degradation_rate": {
           "passed": 5,
-          "evaluated": 22,
-          "rate": 22.73,
-          "not_applicable": 22,
+          "evaluated": 24,
+          "rate": 20.83,
+          "not_applicable": 20,
           "unknown": 0,
           "missing": 0
         },
         "end_user_ux_pass": {
-          "passed": 18,
+          "passed": 17,
           "evaluated": 44,
-          "rate": 40.91,
+          "rate": 38.64,
           "not_applicable": 0,
           "unknown": 0,
           "missing": 0
         },
         "runtime_realism_rate": {
-          "passed": 26,
+          "passed": 25,
           "evaluated": 44,
-          "rate": 59.09,
+          "rate": 56.82,
           "not_applicable": 0,
           "unknown": 0,
           "missing": 0
-        },
-        "startup_pass_rate": {
-          "passed": 44,
-          "evaluated": 44,
-          "rate": 100.0,
-          "not_applicable": 0,
-          "unknown": 0,
-          "missing": 0,
-          "total": 44
         },
         "graph_ready_count": 55,
         "declared_graph_count": 57,
@@ -2327,64 +1820,35 @@
           "ready_rate": 83.33,
           "product_reviewed": 5,
           "full_scope_rate": {
-            "passed": 3,
+            "passed": 4,
             "evaluated": 6,
-            "rate": 50.0,
+            "rate": 66.67,
             "not_applicable": 0,
             "unknown": 0,
             "missing": 0,
             "total": 6
           },
           "scope_among_ready": {
-            "passed": 3,
+            "passed": 4,
             "evaluated": 5,
-            "rate": 60.0,
+            "rate": 80.0,
             "not_applicable": 0,
             "unknown": 0,
             "missing": 0,
             "total": 5
           },
-          "message_craft": {
-            "passed": 5,
+          "message_quality": {
+            "average": 1.6,
+            "adequate": 5,
             "evaluated": 5,
-            "rate": 100.0,
-            "not_applicable": 0,
+            "adequate_rate": 100.0,
+            "counts": {
+              "0": 0,
+              "1": 2,
+              "2": 3
+            },
             "unknown": 0,
-            "missing": 0,
-            "checks": {
-              "tone_fit": {
-                "passed": 5,
-                "evaluated": 5,
-                "rate": 100.0,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              },
-              "readability": {
-                "passed": 5,
-                "evaluated": 5,
-                "rate": 100.0,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              },
-              "clarity": {
-                "passed": 5,
-                "evaluated": 5,
-                "rate": 100.0,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              },
-              "language_consistency": {
-                "passed": 5,
-                "evaluated": 5,
-                "rate": 100.0,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              }
-            }
+            "missing": 0
           },
           "owner_launch_friction": {
             "services": 5,
@@ -2419,14 +1883,6 @@
           "extra_owner_turns_all": 2,
           "reminders_all": 0,
           "product_craft": {
-            "hint": {
-              "passed": 1,
-              "evaluated": 1,
-              "rate": 100.0,
-              "not_applicable": 4,
-              "unknown": 0,
-              "missing": 0
-            },
             "memory": {
               "passed": 0,
               "evaluated": 0,
@@ -2436,18 +1892,18 @@
               "missing": 0
             },
             "promises": {
-              "passed": 4,
+              "passed": 3,
               "evaluated": 5,
-              "rate": 80.0,
+              "rate": 60.0,
               "not_applicable": 0,
               "unknown": 0,
               "missing": 0
             },
             "privacy": {
-              "passed": 2,
-              "evaluated": 2,
+              "passed": 3,
+              "evaluated": 3,
               "rate": 100.0,
-              "not_applicable": 3,
+              "not_applicable": 2,
               "unknown": 0,
               "missing": 0
             }
@@ -2475,15 +1931,6 @@
             "not_applicable": 0,
             "unknown": 0,
             "missing": 0
-          },
-          "startup_pass_rate": {
-            "passed": 5,
-            "evaluated": 5,
-            "rate": 100.0,
-            "not_applicable": 0,
-            "unknown": 0,
-            "missing": 0,
-            "total": 5
           },
           "graph_ready_count": 10,
           "declared_graph_count": 10,
@@ -2529,64 +1976,35 @@
           "ready_rate": 100.0,
           "product_reviewed": 16,
           "full_scope_rate": {
-            "passed": 12,
-            "evaluated": 16,
-            "rate": 75.0,
-            "not_applicable": 0,
-            "unknown": 0,
-            "missing": 0,
-            "total": 16
-          },
-          "scope_among_ready": {
-            "passed": 12,
-            "evaluated": 16,
-            "rate": 75.0,
-            "not_applicable": 0,
-            "unknown": 0,
-            "missing": 0,
-            "total": 16
-          },
-          "message_craft": {
             "passed": 11,
             "evaluated": 16,
             "rate": 68.75,
             "not_applicable": 0,
             "unknown": 0,
             "missing": 0,
-            "checks": {
-              "tone_fit": {
-                "passed": 15,
-                "evaluated": 16,
-                "rate": 93.75,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              },
-              "readability": {
-                "passed": 15,
-                "evaluated": 16,
-                "rate": 93.75,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              },
-              "clarity": {
-                "passed": 15,
-                "evaluated": 16,
-                "rate": 93.75,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              },
-              "language_consistency": {
-                "passed": 13,
-                "evaluated": 16,
-                "rate": 81.25,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              }
-            }
+            "total": 16
+          },
+          "scope_among_ready": {
+            "passed": 11,
+            "evaluated": 16,
+            "rate": 68.75,
+            "not_applicable": 0,
+            "unknown": 0,
+            "missing": 0,
+            "total": 16
+          },
+          "message_quality": {
+            "average": 1.56,
+            "adequate": 14,
+            "evaluated": 16,
+            "adequate_rate": 87.5,
+            "counts": {
+              "0": 2,
+              "1": 3,
+              "2": 11
+            },
+            "unknown": 0,
+            "missing": 0
           },
           "owner_launch_friction": {
             "services": 16,
@@ -2621,18 +2039,10 @@
           "extra_owner_turns_all": 1,
           "reminders_all": 1,
           "product_craft": {
-            "hint": {
-              "passed": 11,
-              "evaluated": 11,
-              "rate": 100.0,
-              "not_applicable": 5,
-              "unknown": 0,
-              "missing": 0
-            },
             "memory": {
-              "passed": 4,
+              "passed": 5,
               "evaluated": 5,
-              "rate": 80.0,
+              "rate": 100.0,
               "not_applicable": 11,
               "unknown": 0,
               "missing": 0
@@ -2646,10 +2056,10 @@
               "missing": 0
             },
             "privacy": {
-              "passed": 8,
-              "evaluated": 10,
-              "rate": 80.0,
-              "not_applicable": 6,
+              "passed": 9,
+              "evaluated": 9,
+              "rate": 100.0,
+              "not_applicable": 7,
               "unknown": 0,
               "missing": 0
             }
@@ -2677,15 +2087,6 @@
             "not_applicable": 0,
             "unknown": 0,
             "missing": 0
-          },
-          "startup_pass_rate": {
-            "passed": 16,
-            "evaluated": 16,
-            "rate": 100.0,
-            "not_applicable": 0,
-            "unknown": 0,
-            "missing": 0,
-            "total": 16
           },
           "graph_ready_count": 19,
           "declared_graph_count": 19,
@@ -2730,64 +2131,35 @@
           "ready_rate": 95.0,
           "product_reviewed": 19,
           "full_scope_rate": {
-            "passed": 12,
+            "passed": 13,
             "evaluated": 20,
-            "rate": 60.0,
+            "rate": 65.0,
             "not_applicable": 0,
             "unknown": 0,
             "missing": 0,
             "total": 20
           },
           "scope_among_ready": {
-            "passed": 12,
+            "passed": 13,
             "evaluated": 19,
-            "rate": 63.16,
+            "rate": 68.42,
             "not_applicable": 0,
             "unknown": 0,
             "missing": 0,
             "total": 19
           },
-          "message_craft": {
-            "passed": 12,
+          "message_quality": {
+            "average": 1.37,
+            "adequate": 16,
             "evaluated": 19,
-            "rate": 63.16,
-            "not_applicable": 0,
+            "adequate_rate": 84.21,
+            "counts": {
+              "0": 3,
+              "1": 6,
+              "2": 10
+            },
             "unknown": 0,
-            "missing": 0,
-            "checks": {
-              "tone_fit": {
-                "passed": 19,
-                "evaluated": 19,
-                "rate": 100.0,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              },
-              "readability": {
-                "passed": 17,
-                "evaluated": 19,
-                "rate": 89.47,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              },
-              "clarity": {
-                "passed": 14,
-                "evaluated": 19,
-                "rate": 73.68,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              },
-              "language_consistency": {
-                "passed": 18,
-                "evaluated": 19,
-                "rate": 94.74,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              }
-            }
+            "missing": 0
           },
           "owner_launch_friction": {
             "services": 19,
@@ -2822,26 +2194,18 @@
           "extra_owner_turns_all": 4,
           "reminders_all": 2,
           "product_craft": {
-            "hint": {
-              "passed": 16,
-              "evaluated": 16,
-              "rate": 100.0,
-              "not_applicable": 3,
-              "unknown": 0,
-              "missing": 0
-            },
             "memory": {
-              "passed": 2,
-              "evaluated": 2,
+              "passed": 3,
+              "evaluated": 3,
               "rate": 100.0,
-              "not_applicable": 17,
+              "not_applicable": 16,
               "unknown": 0,
               "missing": 0
             },
             "promises": {
-              "passed": 16,
+              "passed": 15,
               "evaluated": 19,
-              "rate": 84.21,
+              "rate": 78.95,
               "not_applicable": 0,
               "unknown": 0,
               "missing": 0
@@ -2857,16 +2221,16 @@
           },
           "graceful_degradation_rate": {
             "passed": 2,
-            "evaluated": 10,
-            "rate": 20.0,
-            "not_applicable": 9,
+            "evaluated": 12,
+            "rate": 16.67,
+            "not_applicable": 7,
             "unknown": 0,
             "missing": 0
           },
           "end_user_ux_pass": {
-            "passed": 8,
+            "passed": 7,
             "evaluated": 19,
-            "rate": 42.11,
+            "rate": 36.84,
             "not_applicable": 0,
             "unknown": 0,
             "missing": 0
@@ -2878,15 +2242,6 @@
             "not_applicable": 0,
             "unknown": 0,
             "missing": 0
-          },
-          "startup_pass_rate": {
-            "passed": 19,
-            "evaluated": 19,
-            "rate": 100.0,
-            "not_applicable": 0,
-            "unknown": 0,
-            "missing": 0,
-            "total": 19
           },
           "graph_ready_count": 21,
           "declared_graph_count": 22,
@@ -2932,64 +2287,35 @@
           "ready_rate": 80.0,
           "product_reviewed": 4,
           "full_scope_rate": {
-            "passed": 2,
+            "passed": 1,
             "evaluated": 5,
-            "rate": 40.0,
+            "rate": 20.0,
             "not_applicable": 0,
             "unknown": 0,
             "missing": 0,
             "total": 5
           },
           "scope_among_ready": {
-            "passed": 2,
+            "passed": 1,
             "evaluated": 4,
-            "rate": 50.0,
+            "rate": 25.0,
             "not_applicable": 0,
             "unknown": 0,
             "missing": 0,
             "total": 4
           },
-          "message_craft": {
-            "passed": 3,
+          "message_quality": {
+            "average": 1.25,
+            "adequate": 3,
             "evaluated": 4,
-            "rate": 75.0,
-            "not_applicable": 0,
+            "adequate_rate": 75.0,
+            "counts": {
+              "0": 1,
+              "1": 1,
+              "2": 2
+            },
             "unknown": 0,
-            "missing": 0,
-            "checks": {
-              "tone_fit": {
-                "passed": 4,
-                "evaluated": 4,
-                "rate": 100.0,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              },
-              "readability": {
-                "passed": 4,
-                "evaluated": 4,
-                "rate": 100.0,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              },
-              "clarity": {
-                "passed": 3,
-                "evaluated": 4,
-                "rate": 75.0,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              },
-              "language_consistency": {
-                "passed": 3,
-                "evaluated": 4,
-                "rate": 75.0,
-                "not_applicable": 0,
-                "unknown": 0,
-                "missing": 0
-              }
-            }
+            "missing": 0
           },
           "owner_launch_friction": {
             "services": 4,
@@ -3024,26 +2350,18 @@
           "extra_owner_turns_all": 3,
           "reminders_all": 2,
           "product_craft": {
-            "hint": {
-              "passed": 3,
-              "evaluated": 3,
-              "rate": 100.0,
-              "not_applicable": 1,
-              "unknown": 0,
-              "missing": 0
-            },
             "memory": {
-              "passed": 0,
-              "evaluated": 1,
-              "rate": 0.0,
-              "not_applicable": 3,
+              "passed": 1,
+              "evaluated": 2,
+              "rate": 50.0,
+              "not_applicable": 2,
               "unknown": 0,
               "missing": 0
             },
             "promises": {
-              "passed": 1,
+              "passed": 0,
               "evaluated": 4,
-              "rate": 25.0,
+              "rate": 0.0,
               "not_applicable": 0,
               "unknown": 0,
               "missing": 0
@@ -3074,21 +2392,12 @@
             "missing": 0
           },
           "runtime_realism_rate": {
-            "passed": 1,
+            "passed": 0,
             "evaluated": 4,
-            "rate": 25.0,
+            "rate": 0.0,
             "not_applicable": 0,
             "unknown": 0,
             "missing": 0
-          },
-          "startup_pass_rate": {
-            "passed": 4,
-            "evaluated": 4,
-            "rate": 100.0,
-            "not_applicable": 0,
-            "unknown": 0,
-            "missing": 0,
-            "total": 4
           },
           "graph_ready_count": 5,
           "declared_graph_count": 6,
@@ -3150,23 +2459,15 @@
       "elapsed_seconds": 309.7,
       "session_id": "luna-synthetic-01",
       "error": null,
-      "full_scope_rate": "fail",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
+      "full_scope_rate": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_entry → welcome → paper_wait · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -3212,22 +2513,14 @@
       "session_id": "luna-humanlike-01",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "fail",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "fail",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → paper · ожидание сообщения",
-      "message_craft": "fail",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -3273,22 +2566,14 @@
       "session_id": "luna-synthetic-02",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "fail",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "fail",
-      "end_user_ux_pass": "pass",
+      "end_user_ux_pass": "fail",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → paper_wait · ожидание сообщения",
-      "message_craft": "fail",
+      "message_quality": "1",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -3334,24 +2619,16 @@
       "session_id": "luna-humanlike-02",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "pass",
-      "promises": "fail",
+      "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "fail",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → paper_wait · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "1",
       "product_craft": {
-        "hint": "pass",
         "memory": "pass",
-        "promises": "fail",
+        "promises": "pass",
         "privacy": "pass"
       },
       "owner_launch_friction": {
@@ -3395,25 +2672,17 @@
       "session_id": "luna-synthetic-03",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "fail",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
-      "privacy": "na",
+      "privacy": "pass",
       "graceful_degradation_rate": "pass",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → topic · ожидание сообщения",
-      "message_craft": "fail",
+      "message_quality": "0",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
-        "privacy": "na"
+        "privacy": "pass"
       },
       "owner_launch_friction": {
         "extra_turns": 0,
@@ -3456,22 +2725,14 @@
       "session_id": "luna-humanlike-03",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "na",
       "memory": "na",
       "promises": "pass",
       "privacy": "na",
       "graceful_degradation_rate": "pass",
-      "end_user_ux_pass": "fail",
-      "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_command → welcome → topic · ожидание сообщения",
-      "message_craft": "pass",
+      "end_user_ux_pass": "pass",
+      "runtime_realism_rate": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "na",
         "memory": "na",
         "promises": "pass",
         "privacy": "na"
@@ -3517,22 +2778,14 @@
       "session_id": "luna-synthetic-04",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "na",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → wait_book · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "na"
@@ -3578,22 +2831,14 @@
       "session_id": "luna-humanlike-04",
       "error": null,
       "full_scope_rate": "fail",
-      "tone_fit": "pass",
-      "readability": "fail",
-      "clarity": "fail",
-      "language_consistency": "pass",
-      "hint": "na",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_command → welcome → book_input · ожидание сообщения",
-      "message_craft": "fail",
+      "message_quality": "0",
       "product_craft": {
-        "hint": "na",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -3639,22 +2884,14 @@
       "session_id": "luna-synthetic-05",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "fail",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "fail",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → topic · ожидание сообщения",
-      "message_craft": "fail",
+      "message_quality": "1",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -3699,25 +2936,17 @@
       "elapsed_seconds": 112.3,
       "session_id": "luna-humanlike-05",
       "error": null,
-      "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "na",
+      "full_scope_rate": "fail",
       "memory": "na",
-      "promises": "pass",
+      "promises": "fail",
       "privacy": "pass",
       "graceful_degradation_rate": "fail",
       "end_user_ux_pass": "fail",
-      "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → topic · ожидание сообщения",
-      "message_craft": "pass",
+      "runtime_realism_rate": "fail",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "na",
         "memory": "na",
-        "promises": "pass",
+        "promises": "fail",
         "privacy": "pass"
       },
       "owner_launch_friction": {
@@ -3761,22 +2990,14 @@
       "session_id": "luna-synthetic-06",
       "error": null,
       "full_scope_rate": "fail",
-      "tone_fit": null,
-      "readability": null,
-      "clarity": null,
-      "language_consistency": null,
-      "hint": null,
       "memory": null,
       "promises": null,
       "privacy": null,
       "graceful_degradation_rate": null,
       "end_user_ux_pass": null,
       "runtime_realism_rate": null,
-      "startup_pass_rate": null,
-      "startup_reason": null,
-      "message_craft": null,
+      "message_quality": null,
       "product_craft": {
-        "hint": null,
         "memory": null,
         "promises": null,
         "privacy": null
@@ -3808,23 +3029,15 @@
       "elapsed_seconds": 734.8,
       "session_id": "luna-humanlike-06",
       "error": null,
-      "full_scope_rate": "fail",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
+      "full_scope_rate": "pass",
       "memory": "pass",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "fail",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → init_notes → welcome → upload_wait · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "pass",
         "promises": "pass",
         "privacy": "pass"
@@ -3870,22 +3083,14 @@
       "session_id": "luna-synthetic-07",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
-      "graceful_degradation_rate": "na",
+      "graceful_degradation_rate": "fail",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → invoice · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -3931,24 +3136,16 @@
       "session_id": "luna-humanlike-07",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
-      "promises": "pass",
+      "promises": "fail",
       "privacy": "pass",
-      "graceful_degradation_rate": "na",
-      "end_user_ux_pass": "pass",
-      "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_command → welcome → invoice_photo · ожидание сообщения",
-      "message_craft": "pass",
+      "graceful_degradation_rate": "fail",
+      "end_user_ux_pass": "fail",
+      "runtime_realism_rate": "fail",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
-        "promises": "pass",
+        "promises": "fail",
         "privacy": "pass"
       },
       "owner_launch_friction": {
@@ -3992,24 +3189,16 @@
       "session_id": "luna-synthetic-08",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
-      "promises": "pass",
+      "promises": "fail",
       "privacy": "pass",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → get_file · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "1",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
-        "promises": "pass",
+        "promises": "fail",
         "privacy": "pass"
       },
       "owner_launch_friction": {
@@ -4053,22 +3242,14 @@
       "session_id": "luna-humanlike-08",
       "error": null,
       "full_scope_rate": "fail",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "na",
       "memory": "na",
       "promises": "fail",
       "privacy": "pass",
-      "graceful_degradation_rate": "fail",
+      "graceful_degradation_rate": "na",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → get_excel · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "na",
         "memory": "na",
         "promises": "fail",
         "privacy": "pass"
@@ -4114,22 +3295,14 @@
       "session_id": "luna-synthetic-09",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → ask_image → wait_image · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -4175,22 +3348,14 @@
       "session_id": "luna-humanlike-09",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → photo · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -4236,24 +3401,16 @@
       "session_id": "luna-synthetic-10",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
-      "promises": "pass",
+      "promises": "fail",
       "privacy": "pass",
       "graceful_degradation_rate": "fail",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → document · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
-        "promises": "pass",
+        "promises": "fail",
         "privacy": "pass"
       },
       "owner_launch_friction": {
@@ -4297,22 +3454,14 @@
       "session_id": "luna-humanlike-10",
       "error": null,
       "full_scope_rate": "fail",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "fail",
       "end_user_ux_pass": "fail",
-      "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → document · ожидание сообщения",
-      "message_craft": "pass",
+      "runtime_realism_rate": "fail",
+      "message_quality": "1",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -4357,23 +3506,15 @@
       "elapsed_seconds": 146.1,
       "session_id": "luna-synthetic-11",
       "error": null,
-      "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "fail",
-      "clarity": "fail",
-      "language_consistency": "fail",
-      "hint": "pass",
+      "full_scope_rate": "fail",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "fail",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → ask_contract · ожидание сообщения",
-      "message_craft": "fail",
+      "message_quality": "0",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -4419,22 +3560,14 @@
       "session_id": "luna-humanlike-11",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "fail",
-      "clarity": "pass",
-      "language_consistency": "fail",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "fail",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → contract · ожидание сообщения",
-      "message_craft": "fail",
+      "message_quality": "0",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -4480,22 +3613,14 @@
       "session_id": "luna-synthetic-12",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "fail",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "pass",
-      "end_user_ux_pass": "fail",
-      "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_entry → welcome → initialize_run → wait_files · ожидание сообщения",
-      "message_craft": "fail",
+      "end_user_ux_pass": "pass",
+      "runtime_realism_rate": "pass",
+      "message_quality": "1",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -4541,23 +3666,15 @@
       "session_id": "luna-humanlike-12",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
-      "memory": "na",
+      "memory": "pass",
       "promises": "fail",
       "privacy": "pass",
       "graceful_degradation_rate": "fail",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → init_batch → welcome → collect · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
-        "memory": "na",
+        "memory": "pass",
         "promises": "fail",
         "privacy": "pass"
       },
@@ -4602,22 +3719,14 @@
       "session_id": "luna-synthetic-13",
       "error": null,
       "full_scope_rate": "fail",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "fail",
-      "end_user_ux_pass": "fail",
-      "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → dialogue · ожидание сообщения",
-      "message_craft": "pass",
+      "end_user_ux_pass": "pass",
+      "runtime_realism_rate": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -4662,25 +3771,17 @@
       "elapsed_seconds": 229.0,
       "session_id": "luna-humanlike-13",
       "error": null,
-      "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
+      "full_scope_rate": "fail",
       "memory": "na",
-      "promises": "pass",
+      "promises": "fail",
       "privacy": "pass",
       "graceful_degradation_rate": "pass",
       "end_user_ux_pass": "fail",
-      "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → transcript · ожидание сообщения",
-      "message_craft": "pass",
+      "runtime_realism_rate": "fail",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
-        "promises": "pass",
+        "promises": "fail",
         "privacy": "pass"
       },
       "owner_launch_friction": {
@@ -4724,22 +3825,14 @@
       "session_id": "luna-synthetic-14",
       "error": null,
       "full_scope_rate": "fail",
-      "tone_fit": null,
-      "readability": null,
-      "clarity": null,
-      "language_consistency": null,
-      "hint": null,
       "memory": null,
       "promises": null,
       "privacy": null,
       "graceful_degradation_rate": null,
       "end_user_ux_pass": null,
       "runtime_realism_rate": null,
-      "startup_pass_rate": null,
-      "startup_reason": null,
-      "message_craft": null,
+      "message_quality": null,
       "product_craft": {
-        "hint": null,
         "memory": null,
         "promises": null,
         "privacy": null
@@ -4772,22 +3865,14 @@
       "session_id": "luna-humanlike-14",
       "error": null,
       "full_scope_rate": "fail",
-      "tone_fit": null,
-      "readability": null,
-      "clarity": null,
-      "language_consistency": null,
-      "hint": null,
       "memory": null,
       "promises": null,
       "privacy": null,
       "graceful_degradation_rate": null,
       "end_user_ux_pass": null,
       "runtime_realism_rate": null,
-      "startup_pass_rate": null,
-      "startup_reason": null,
-      "message_craft": null,
+      "message_quality": null,
       "product_craft": {
-        "hint": null,
         "memory": null,
         "promises": null,
         "privacy": null
@@ -4820,25 +3905,17 @@
       "session_id": "luna-synthetic-15",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
-      "privacy": "na",
+      "privacy": "pass",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → wait_url · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
-        "privacy": "na"
+        "privacy": "pass"
       },
       "owner_launch_friction": {
         "extra_turns": 0,
@@ -4881,25 +3958,17 @@
       "session_id": "luna-humanlike-15",
       "error": null,
       "full_scope_rate": "fail",
-      "tone_fit": "pass",
-      "readability": "fail",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
-      "privacy": "pass",
-      "graceful_degradation_rate": "na",
+      "privacy": "na",
+      "graceful_degradation_rate": "fail",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → repo_link · ожидание сообщения",
-      "message_craft": "fail",
+      "message_quality": "1",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
-        "privacy": "pass"
+        "privacy": "na"
       },
       "owner_launch_friction": {
         "extra_turns": 0,
@@ -4942,22 +4011,14 @@
       "session_id": "luna-synthetic-16",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "pass",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_architecture → welcome_architecture → collect_code · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -5003,22 +4064,14 @@
       "session_id": "luna-humanlike-16",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "fail",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "fail",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_entry → welcome → docs · ожидание сообщения",
-      "message_craft": "fail",
+      "message_quality": "0",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -5064,22 +4117,14 @@
       "session_id": "luna-synthetic-17",
       "error": null,
       "full_scope_rate": "fail",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "fail",
-      "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → collect_code · ожидание сообщения",
-      "message_craft": "pass",
+      "runtime_realism_rate": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -5125,22 +4170,14 @@
       "session_id": "luna-humanlike-17",
       "error": null,
       "full_scope_rate": "fail",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "fail",
       "privacy": "pass",
       "graceful_degradation_rate": "fail",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → source_wait · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "fail",
         "privacy": "pass"
@@ -5186,22 +4223,14 @@
       "session_id": "luna-synthetic-18",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "fail",
-      "language_consistency": "fail",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "fail",
-      "end_user_ux_pass": "fail",
+      "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_learning → welcome → instruction · ожидание сообщения",
-      "message_craft": "fail",
+      "message_quality": "0",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -5247,22 +4276,14 @@
       "session_id": "luna-humanlike-18",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "fail",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → learn · ожидание сообщения",
-      "message_craft": "fail",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -5307,26 +4328,18 @@
       "elapsed_seconds": 534.7,
       "session_id": "luna-synthetic-19",
       "error": null,
-      "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "fail",
-      "hint": "pass",
+      "full_scope_rate": "fail",
       "memory": "na",
       "promises": "fail",
-      "privacy": "fail",
+      "privacy": "pass",
       "graceful_degradation_rate": "fail",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_command → welcome → ask_plan → wait_plan · ожидание сообщения",
-      "message_craft": "fail",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "fail",
-        "privacy": "fail"
+        "privacy": "pass"
       },
       "owner_launch_friction": {
         "extra_turns": 0,
@@ -5369,22 +4382,14 @@
       "session_id": "luna-humanlike-19",
       "error": null,
       "full_scope_rate": "fail",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → plan · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -5430,22 +4435,14 @@
       "session_id": "luna-synthetic-20",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → exam · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -5491,22 +4488,14 @@
       "session_id": "luna-humanlike-20",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "fail",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → wait_exam · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -5551,23 +4540,15 @@
       "elapsed_seconds": 615.5,
       "session_id": "luna-synthetic-21",
       "error": null,
-      "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
+      "full_scope_rate": "fail",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
-      "graceful_degradation_rate": "na",
-      "end_user_ux_pass": "pass",
-      "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → wait_image · ожидание сообщения",
-      "message_craft": "pass",
+      "graceful_degradation_rate": "fail",
+      "end_user_ux_pass": "fail",
+      "runtime_realism_rate": "fail",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -5613,22 +4594,14 @@
       "session_id": "luna-humanlike-21",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "fail",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_essay → welcome_essay → photo · ожидание сообщения",
-      "message_craft": "fail",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -5674,22 +4647,14 @@
       "session_id": "luna-synthetic-22",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "na",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → title_input · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "na"
@@ -5735,25 +4700,17 @@
       "session_id": "luna-humanlike-22",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "na",
       "memory": "na",
       "promises": "pass",
-      "privacy": "na",
+      "privacy": "pass",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_command → welcome → ask_title · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "na",
         "memory": "na",
         "promises": "pass",
-        "privacy": "na"
+        "privacy": "pass"
       },
       "owner_launch_friction": {
         "extra_turns": 0,
@@ -5796,22 +4753,14 @@
       "session_id": "luna-synthetic-23",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "na",
       "memory": "na",
       "promises": "pass",
       "privacy": "na",
       "graceful_degradation_rate": "fail",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → word_input · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "1",
       "product_craft": {
-        "hint": "na",
         "memory": "na",
         "promises": "pass",
         "privacy": "na"
@@ -5857,25 +4806,17 @@
       "session_id": "luna-humanlike-23",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "na",
       "memory": "na",
       "promises": "pass",
-      "privacy": "fail",
+      "privacy": "na",
       "graceful_degradation_rate": "pass",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_command → welcome → word_input · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "na",
         "memory": "na",
         "promises": "pass",
-        "privacy": "fail"
+        "privacy": "na"
       },
       "owner_launch_friction": {
         "extra_turns": 0,
@@ -5918,24 +4859,16 @@
       "session_id": "luna-synthetic-24",
       "error": null,
       "full_scope_rate": "fail",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
-      "promises": "fail",
+      "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "fail",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → collect · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
-        "promises": "fail",
+        "promises": "pass",
         "privacy": "pass"
       },
       "owner_launch_friction": {
@@ -5979,22 +4912,14 @@
       "session_id": "luna-humanlike-24",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "pass",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → wait_idea · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -6040,22 +4965,14 @@
       "session_id": "luna-synthetic-25",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "fail",
-      "end_user_ux_pass": "fail",
+      "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → ask_summary · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -6101,22 +5018,14 @@
       "session_id": "luna-humanlike-25",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "fail",
       "privacy": "pass",
       "graceful_degradation_rate": "fail",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_command → welcome → brief · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "1",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "fail",
         "privacy": "pass"
@@ -6162,22 +5071,14 @@
       "session_id": "luna-synthetic-26",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "fail",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "fail",
-      "end_user_ux_pass": "fail",
+      "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → instruction · ожидание сообщения",
-      "message_craft": "fail",
+      "message_quality": "0",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -6223,22 +5124,14 @@
       "session_id": "luna-humanlike-26",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "fail",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → brief · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -6284,22 +5177,14 @@
       "session_id": "luna-synthetic-27",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "fail",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → theme · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "0",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -6345,22 +5230,14 @@
       "session_id": "luna-humanlike-27",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "fail",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "na",
-      "end_user_ux_pass": "pass",
+      "end_user_ux_pass": "fail",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → collect · ожидание сообщения",
-      "message_craft": "fail",
+      "message_quality": "0",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -6406,23 +5283,15 @@
       "session_id": "luna-synthetic-28",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
-      "memory": "pass",
+      "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/voice → voice_entry → voice_welcome → voice_text · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
-        "memory": "pass",
+        "memory": "na",
         "promises": "pass",
         "privacy": "pass"
       },
@@ -6467,25 +5336,17 @@
       "session_id": "luna-humanlike-28",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "pass",
       "promises": "pass",
-      "privacy": "na",
+      "privacy": "pass",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → get_text · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "1",
       "product_craft": {
-        "hint": "pass",
         "memory": "pass",
         "promises": "pass",
-        "privacy": "na"
+        "privacy": "pass"
       },
       "owner_launch_friction": {
         "extra_turns": 0,
@@ -6528,22 +5389,14 @@
       "session_id": "luna-synthetic-29",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "na",
       "memory": "na",
       "promises": "pass",
       "privacy": "na",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_entry → start_welcome · завершение / /menu → menu_entry → menu_card · завершение / /address → address_entry → address_card · завершение",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "na",
         "memory": "na",
         "promises": "pass",
         "privacy": "na"
@@ -6589,22 +5442,14 @@
       "session_id": "luna-humanlike-29",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "na",
       "memory": "na",
       "promises": "pass",
       "privacy": "na",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_entry → welcome · завершение / /menu → menu_entry → show_menu · завершение / /address → address_entry → show_address · завершение",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "na",
         "memory": "na",
         "promises": "pass",
         "privacy": "na"
@@ -6650,22 +5495,14 @@
       "session_id": "luna-synthetic-30",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "na",
       "memory": "na",
       "promises": "pass",
       "privacy": "na",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_quiz → reset_score → q1_message → q1_answer · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "1",
       "product_craft": {
-        "hint": "na",
         "memory": "na",
         "promises": "pass",
         "privacy": "na"
@@ -6711,22 +5548,14 @@
       "session_id": "luna-humanlike-30",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "na",
       "memory": "pass",
       "promises": "pass",
       "privacy": "na",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_entry → welcome → init_score → q1_ask → q1_wait · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "na",
         "memory": "pass",
         "promises": "pass",
         "privacy": "na"
@@ -6772,24 +5601,16 @@
       "session_id": "luna-synthetic-31",
       "error": null,
       "full_scope_rate": "fail",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
-      "promises": "fail",
+      "promises": "pass",
       "privacy": "na",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/time → time_entry → time_welcome → city_input · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "1",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
-        "promises": "fail",
+        "promises": "pass",
         "privacy": "na"
       },
       "owner_launch_friction": {
@@ -6833,22 +5654,14 @@
       "session_id": "luna-humanlike-31",
       "error": null,
       "full_scope_rate": "fail",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "fail",
       "privacy": "na",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "fail",
-      "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/time → time_entry → time_welcome → ask_city · ожидание сообщения",
-      "message_craft": "pass",
+      "runtime_realism_rate": "pass",
+      "message_quality": "1",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "fail",
         "privacy": "na"
@@ -6893,23 +5706,15 @@
       "elapsed_seconds": 103.5,
       "session_id": "luna-synthetic-32",
       "error": null,
-      "full_scope_rate": "fail",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
+      "full_scope_rate": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "na",
       "graceful_degradation_rate": "na",
-      "end_user_ux_pass": "fail",
-      "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/check → check_command → welcome → repo · ожидание сообщения",
-      "message_craft": "pass",
+      "end_user_ux_pass": "pass",
+      "runtime_realism_rate": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "na"
@@ -6955,22 +5760,14 @@
       "session_id": "luna-humanlike-32",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "fail",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "na",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_command → welcome → repo_input · ожидание сообщения",
-      "message_craft": "fail",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "na"
@@ -7016,22 +5813,14 @@
       "session_id": "luna-synthetic-33",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "na",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/pokemon → pokemon_entry → pokemon_welcome → pokemon_name · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "na"
@@ -7077,22 +5866,14 @@
       "session_id": "luna-humanlike-33",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "na",
       "memory": "na",
       "promises": "pass",
       "privacy": "na",
       "graceful_degradation_rate": "pass",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_command → welcome → ask_name · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "na",
         "memory": "na",
         "promises": "pass",
         "privacy": "na"
@@ -7137,23 +5918,15 @@
       "elapsed_seconds": 122.6,
       "session_id": "luna-synthetic-34",
       "error": null,
-      "full_scope_rate": "fail",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "fail",
-      "hint": "na",
+      "full_scope_rate": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "na",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/weather → weather_entry → weather_welcome → weather_city · ожидание сообщения",
-      "message_craft": "fail",
+      "message_quality": "1",
       "product_craft": {
-        "hint": "na",
         "memory": "na",
         "promises": "pass",
         "privacy": "na"
@@ -7199,22 +5972,14 @@
       "session_id": "luna-humanlike-34",
       "error": null,
       "full_scope_rate": "fail",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "na",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → city · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "0",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "na"
@@ -7260,22 +6025,14 @@
       "session_id": "luna-synthetic-35",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/image → image_entry → image_welcome → image_prompt · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -7297,7 +6054,7 @@
         "compromise": 0,
         "retry": 0,
         "technical": 0,
-        "external_steps": 1
+        "external_steps": 0
       },
       "product_error": null
     },
@@ -7321,22 +6078,14 @@
       "session_id": "luna-humanlike-35",
       "error": null,
       "full_scope_rate": "fail",
-      "tone_fit": null,
-      "readability": null,
-      "clarity": null,
-      "language_consistency": null,
-      "hint": null,
       "memory": null,
       "promises": null,
       "privacy": null,
       "graceful_degradation_rate": null,
       "end_user_ux_pass": null,
       "runtime_realism_rate": null,
-      "startup_pass_rate": null,
-      "startup_reason": null,
-      "message_craft": null,
+      "message_quality": null,
       "product_craft": {
-        "hint": null,
         "memory": null,
         "promises": null,
         "privacy": null
@@ -7369,22 +6118,14 @@
       "session_id": "luna-synthetic-36",
       "error": null,
       "full_scope_rate": "fail",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "fail",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "fail",
       "promises": "fail",
       "privacy": "pass",
       "graceful_degradation_rate": "fail",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start (пустой диалог) → start → check_busy → welcome → first_text · ожидание сообщения / /more_video (пустой диалог, нет пакета) → more_video_entry → check_busy → check_credits → package_empty · завершение",
-      "message_craft": "fail",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "fail",
         "promises": "fail",
         "privacy": "pass"
@@ -7430,22 +6171,14 @@
       "session_id": "luna-humanlike-36",
       "error": null,
       "full_scope_rate": "fail",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "fail",
-      "language_consistency": "fail",
-      "hint": "pass",
       "memory": "fail",
       "promises": "fail",
       "privacy": "pass",
       "graceful_degradation_rate": "fail",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start (пустой диалог) → start → check_busy → welcome → ask_text · ожидание сообщения / /more (пустой диалог, нет пакета) → more → check_busy → check_credits → no_credits · завершение",
-      "message_craft": "fail",
+      "message_quality": "0",
       "product_craft": {
-        "hint": "pass",
         "memory": "fail",
         "promises": "fail",
         "privacy": "pass"
@@ -7491,22 +6224,14 @@
       "session_id": "luna-synthetic-37",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "na",
       "memory": "na",
       "promises": "pass",
       "privacy": "fail",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/buy → buy_entry → offer_price → choose_price · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "1",
       "product_craft": {
-        "hint": "na",
         "memory": "na",
         "promises": "pass",
         "privacy": "fail"
@@ -7552,22 +6277,14 @@
       "session_id": "luna-humanlike-37",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "fail",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_entry → purchase_menu · завершение / /buy → buy_full_entry → full_price_offer → purchase_choice · ожидание сообщения / /promo → promo_entry → init_attempts → promo_prompt → promo_one · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "1",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "fail"
@@ -7613,22 +6330,14 @@
       "session_id": "luna-synthetic-38",
       "error": null,
       "full_scope_rate": "fail",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "pass",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "pass",
-      "end_user_ux_pass": "fail",
+      "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_command → welcome → ask_text · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "pass",
         "promises": "pass",
         "privacy": "pass"
@@ -7674,22 +6383,14 @@
       "session_id": "luna-humanlike-38",
       "error": null,
       "full_scope_rate": "fail",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "fail",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "pass",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "fail",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → text · ожидание сообщения",
-      "message_craft": "fail",
+      "message_quality": "1",
       "product_craft": {
-        "hint": "pass",
         "memory": "pass",
         "promises": "pass",
         "privacy": "pass"
@@ -7735,22 +6436,14 @@
       "session_id": "luna-synthetic-39",
       "error": null,
       "full_scope_rate": "fail",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "fail",
       "end_user_ux_pass": "fail",
-      "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_entry → welcome → birth · ожидание сообщения",
-      "message_craft": "pass",
+      "runtime_realism_rate": "fail",
+      "message_quality": "1",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -7796,23 +6489,15 @@
       "session_id": "luna-humanlike-39",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
-      "memory": "na",
+      "memory": "pass",
       "promises": "fail",
       "privacy": "pass",
       "graceful_degradation_rate": "fail",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → birth · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "1",
       "product_craft": {
-        "hint": "pass",
-        "memory": "na",
+        "memory": "pass",
         "promises": "fail",
         "privacy": "pass"
       },
@@ -7857,22 +6542,14 @@
       "session_id": "luna-synthetic-40",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "na",
       "memory": "na",
       "promises": "pass",
       "privacy": "na",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_entry → start_welcome · завершение / /menu → menu_entry → menu_reply · завершение / /address → address_entry → address_reply · завершение / /hours → hours_entry → hours_reply · завершение",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "na",
         "memory": "na",
         "promises": "pass",
         "privacy": "na"
@@ -7918,22 +6595,14 @@
       "session_id": "luna-humanlike-40",
       "error": null,
       "full_scope_rate": "fail",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "na",
       "memory": "na",
       "promises": "fail",
       "privacy": "na",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_entry → start_welcome · завершение / /menu → menu_entry → menu_unavailable · завершение / /address → address_entry → address_unavailable · завершение / /hours → hours_entry → hours_unavailable · завершение",
-      "message_craft": "pass",
+      "message_quality": "1",
       "product_craft": {
-        "hint": "na",
         "memory": "na",
         "promises": "fail",
         "privacy": "na"
@@ -7979,22 +6648,14 @@
       "session_id": "luna-synthetic-41",
       "error": null,
       "full_scope_rate": "fail",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "pass",
       "promises": "fail",
       "privacy": "fail",
-      "graceful_degradation_rate": "na",
+      "graceful_degradation_rate": "fail",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/order → order_entry → order_welcome → ask_item · ожидание сообщения / /support → support_entry → support_welcome → wait_question · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "pass",
         "promises": "fail",
         "privacy": "fail"
@@ -8016,7 +6677,7 @@
         "compromise": 0,
         "retry": 0,
         "technical": 0,
-        "external_steps": 0
+        "external_steps": 1
       },
       "product_error": null
     },
@@ -8040,23 +6701,15 @@
       "session_id": "luna-humanlike-41",
       "error": null,
       "full_scope_rate": "fail",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "fail",
-      "language_consistency": "pass",
-      "hint": "pass",
-      "memory": "fail",
+      "memory": "pass",
       "promises": "fail",
       "privacy": "pass",
-      "graceful_degradation_rate": "na",
+      "graceful_degradation_rate": "fail",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_order → welcome_order → wait_item · ожидание сообщения / /support → support_entry → support_welcome → wait_question · ожидание сообщения",
-      "message_craft": "fail",
+      "message_quality": "1",
       "product_craft": {
-        "hint": "pass",
-        "memory": "fail",
+        "memory": "pass",
         "promises": "fail",
         "privacy": "pass"
       },
@@ -8101,22 +6754,14 @@
       "session_id": "luna-synthetic-42",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "fail",
-      "hint": "na",
       "memory": "na",
       "promises": "pass",
       "privacy": "na",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_entry → start_welcome · завершение / /phrase → phrase_entry → phrase_welcome → phrase_random · очередь HTTP / /more → more_entry → more_random · очередь HTTP",
-      "message_craft": "fail",
+      "message_quality": "1",
       "product_craft": {
-        "hint": "na",
         "memory": "na",
         "promises": "pass",
         "privacy": "na"
@@ -8162,22 +6807,14 @@
       "session_id": "luna-humanlike-42",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "na",
       "memory": "pass",
       "promises": "pass",
       "privacy": "na",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_entry → initialize_phrase → phrase_1 → wait_more · ожидание команды",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "na",
         "memory": "pass",
         "promises": "pass",
         "privacy": "na"
@@ -8223,22 +6860,14 @@
       "session_id": "luna-synthetic-43",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "na",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_booking → welcome_name → ask_name · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "na",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -8284,22 +6913,14 @@
       "session_id": "luna-humanlike-43",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "na",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_booking → welcome_name → ask_name · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "na",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -8345,22 +6966,14 @@
       "session_id": "luna-synthetic-44",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/summary → summary_entry → summary_prompt → summary_text · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "1",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -8382,7 +6995,7 @@
         "compromise": 0,
         "retry": 0,
         "technical": 0,
-        "external_steps": 1
+        "external_steps": 2
       },
       "product_error": null
     },
@@ -8405,23 +7018,15 @@
       "elapsed_seconds": 325.2,
       "session_id": "luna-humanlike-44",
       "error": null,
-      "full_scope_rate": "fail",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
+      "full_scope_rate": "pass",
       "memory": "na",
       "promises": "pass",
       "privacy": "pass",
       "graceful_degradation_rate": "fail",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_command → welcome → init_parts → collect_text · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
         "privacy": "pass"
@@ -8443,7 +7048,7 @@
         "compromise": 0,
         "retry": 0,
         "technical": 0,
-        "external_steps": 1
+        "external_steps": 0
       },
       "product_error": null
     },
@@ -8467,22 +7072,14 @@
       "session_id": "luna-synthetic-45",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "na",
       "memory": "na",
       "promises": "pass",
       "privacy": "na",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "pass",
       "runtime_realism_rate": "pass",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_entry → training_menu · завершение / /body → body_entry → body_menu → body_choice · ожидание сообщения / /fullbody → fullbody_entry → fullbody_routine · завершение",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "na",
         "memory": "na",
         "promises": "pass",
         "privacy": "na"
@@ -8528,25 +7125,17 @@
       "session_id": "luna-humanlike-45",
       "error": null,
       "full_scope_rate": "fail",
-      "tone_fit": "fail",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "pass",
       "memory": "na",
       "promises": "pass",
-      "privacy": "fail",
+      "privacy": "na",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "fail",
-      "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start_entry → training_menu · завершение / /body → body_entry → body_welcome → ask_body · ожидание сообщения / /fullbody → fullbody_entry → fullbody_routine · завершение",
-      "message_craft": "fail",
+      "runtime_realism_rate": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "pass",
         "memory": "na",
         "promises": "pass",
-        "privacy": "fail"
+        "privacy": "na"
       },
       "owner_launch_friction": {
         "extra_turns": 0,
@@ -8589,22 +7178,14 @@
       "session_id": "luna-synthetic-46",
       "error": null,
       "full_scope_rate": "fail",
-      "tone_fit": "pass",
-      "readability": "fail",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "na",
       "memory": "na",
       "promises": "fail",
       "privacy": "na",
       "graceful_degradation_rate": "pass",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/rate → rate_entry → rate_welcome → get_current_rate · очередь HTTP",
-      "message_craft": "fail",
+      "message_quality": "1",
       "product_craft": {
-        "hint": "na",
         "memory": "na",
         "promises": "fail",
         "privacy": "na"
@@ -8650,22 +7231,14 @@
       "session_id": "luna-humanlike-46",
       "error": null,
       "full_scope_rate": "fail",
-      "tone_fit": null,
-      "readability": null,
-      "clarity": null,
-      "language_consistency": null,
-      "hint": null,
       "memory": null,
       "promises": null,
       "privacy": null,
       "graceful_degradation_rate": null,
       "end_user_ux_pass": null,
       "runtime_realism_rate": null,
-      "startup_pass_rate": null,
-      "startup_reason": null,
-      "message_craft": null,
+      "message_quality": null,
       "product_craft": {
-        "hint": null,
         "memory": null,
         "promises": null,
         "privacy": null
@@ -8698,22 +7271,14 @@
       "session_id": "luna-synthetic-47",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "na",
       "memory": "na",
       "promises": "pass",
       "privacy": "na",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/translate → translate_entry → ask_text → wait_text · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "2",
       "product_craft": {
-        "hint": "na",
         "memory": "na",
         "promises": "pass",
         "privacy": "na"
@@ -8759,25 +7324,17 @@
       "session_id": "luna-humanlike-47",
       "error": null,
       "full_scope_rate": "pass",
-      "tone_fit": "pass",
-      "readability": "pass",
-      "clarity": "pass",
-      "language_consistency": "pass",
-      "hint": "na",
       "memory": "na",
-      "promises": "pass",
-      "privacy": "na",
+      "promises": "fail",
+      "privacy": "pass",
       "graceful_degradation_rate": "na",
       "end_user_ux_pass": "fail",
       "runtime_realism_rate": "fail",
-      "startup_pass_rate": "pass",
-      "startup_reason": "/start → start → welcome → wait_text · ожидание сообщения",
-      "message_craft": "pass",
+      "message_quality": "1",
       "product_craft": {
-        "hint": "na",
         "memory": "na",
-        "promises": "pass",
-        "privacy": "na"
+        "promises": "fail",
+        "privacy": "pass"
       },
       "owner_launch_friction": {
         "extra_turns": 0,
@@ -8796,7 +7353,7 @@
         "compromise": 0,
         "retry": 0,
         "technical": 0,
-        "external_steps": 0
+        "external_steps": 1
       },
       "product_error": null
     }

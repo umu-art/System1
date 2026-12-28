@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import time
 
-from product import ACTIONS, CHECKS, STARTUP, product_evidence, statuses, validate_review
+from product import ACTIONS, CHECKS, MESSAGE_QUALITY, product_evidence, statuses, validate_review
 
 
 MODEL = "gpt-6.2-sol"
@@ -33,13 +33,13 @@ QUESTION_ASSESSMENTS = {"type": "array", "items": object_schema({
 QUESTION_SCHEMA = object_schema({"question_assessments": QUESTION_ASSESSMENTS})
 PRODUCT_SCHEMA = object_schema({
     **{key: object_schema({"verdict": {"type": "string", "enum": statuses(key)}, "reason": STRING})
-       for key in CHECKS},
+       for key in (*CHECKS, MESSAGE_QUALITY)},
     "owner_actions": {"type": "array", "items": object_schema({
         "id": {"type": "integer"}, "kind": {"type": "string", "enum": list(ACTIONS)},
     })},
     "external_steps": {"type": "array", "items": STRING},
 })
-STARTUP_SCHEMA = object_schema({STARTUP: PRODUCT_SCHEMA["properties"][STARTUP]})
+MESSAGE_QUALITY_SCHEMA = object_schema({MESSAGE_QUALITY: PRODUCT_SCHEMA["properties"][MESSAGE_QUALITY]})
 JUDGE_SCHEMA = object_schema({
     "wow_effect": BOOL, "wow_reason": STRING,
     "question_assessments": QUESTION_ASSESSMENTS,
@@ -69,8 +69,6 @@ class CodexTester:
     def respond(self, name, evidence, schema):
         directory = PROMPTS / ("owner" if name == "owner" else "judge")
         instructions = (directory / f"{name}.md").read_text(encoding="utf-8")
-        if name == "product":
-            instructions += "\n\n" + (directory / "startup.md").read_text(encoding="utf-8")
         if name == "judge":
             instructions += "\n\n" + (directory / "wow_effect.md").read_text(encoding="utf-8")
             instructions += "\n\n" + (directory / "questions.md").read_text(encoding="utf-8")
@@ -132,11 +130,17 @@ class CodexTester:
 
     def evaluate_product(self, case, state):
         previous = case.get("product_review") or {}
-        if previous.get("version") == 1:
-            evidence = {**product_evidence(state), "workflow_blocks": state.get("workflow_blocks") or []}
-            result = self.respond("startup", evidence, STARTUP_SCHEMA)
-            review = {k: v for k, v in previous.items() if k != "version"}
-            review[STARTUP] = result[STARTUP]
+        if previous.get("version") in (1, 2) and all(k in previous for k in (*CHECKS, "owner_actions", "external_steps")):
+            evidence = {
+                "initial_request": case["query"],
+                "reference_request": case.get("reference_request", case["query"]),
+                "language": case.get("language"),
+                "dialog": state.get("dialog", []),
+                "workflow_blocks": state.get("workflow_blocks") or [],
+            }
+            result = self.respond("message_quality", evidence, MESSAGE_QUALITY_SCHEMA)
+            review = {k: previous[k] for k in (*CHECKS, "owner_actions", "external_steps")}
+            review[MESSAGE_QUALITY] = result[MESSAGE_QUALITY]
             return validate_review(review, owner_questions(state))
         evidence = {**self.evidence(case, state), **product_evidence(state)}
         review = self.respond("product", evidence, PRODUCT_SCHEMA)
