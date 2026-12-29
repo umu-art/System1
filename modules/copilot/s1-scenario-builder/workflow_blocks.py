@@ -305,12 +305,61 @@ class BuildFinding(BaseModel):
     configuration_fields: list[str]
 
 
+def _escape_inner_quotes(text):
+    out = []
+    containers = []
+    in_string = False
+    is_key = False
+    escaped = False
+    length = len(text)
+    for i, ch in enumerate(text):
+        if not in_string:
+            if ch in "{[":
+                containers.append(ch)
+            elif ch in "}]" and containers:
+                containers.pop()
+            elif ch == '"':
+                in_string = True
+                j = len(out) - 1
+                while j >= 0 and out[j] in " \t\r\n":
+                    j -= 1
+                is_key = bool(containers and containers[-1] == "{" and j >= 0 and out[j] in "{,")
+            out.append(ch)
+            continue
+        if escaped:
+            out.append(ch)
+            escaped = False
+            continue
+        if ch == "\\":
+            out.append(ch)
+            escaped = True
+            continue
+        if ch == '"':
+            k = i + 1
+            while k < length and text[k] in " \t\r\n":
+                k += 1
+            nxt = text[k] if k < length else ""
+            valid_close = (nxt == ":") if is_key else (nxt in ",}]" or nxt == "")
+            if valid_close:
+                in_string = False
+                is_key = False
+                out.append(ch)
+            else:
+                out.append('\\"')
+            continue
+        out.append(ch)
+    return "".join(out)
+
+
 def _repair_json_object(raw):
     text = raw.strip()
     if text.startswith("```"):
         text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE).strip()
     repaired = re.sub(r",\s*([}\]])", r"\1", text)
-    return json.loads(repaired, strict=False)
+    try:
+        return json.loads(repaired, strict=False)
+    except ValueError:
+        return json.loads(_escape_inner_quotes(repaired), strict=False)
 
 
 class BuildResult(BaseModel):

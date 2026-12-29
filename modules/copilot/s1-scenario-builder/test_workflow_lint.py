@@ -133,6 +133,17 @@ class WorkflowStaticLintTest(unittest.TestCase):
         issues = block_issues(blocks)
         self.assertTrue(any("manually matches single command '/done'" in i for i in issues), issues)
 
+    def test_decode_blocks_repairs_unescaped_inner_quotes(self):
+        raw_metadata = '{"text": "Return JSON with keys "vendor" and "total" only.", "buttons": [{"label": "OK"}, {"label": "Cancel"}], "tags": ["a", "b"]}'
+        result = BuildResult(
+            blocks=[GeneratedBlock(id="start", type="send_message", metadata_json=raw_metadata)],
+            findings=[],
+        )
+        blocks, issues = result.decode_blocks()
+        self.assertEqual(issues, [])
+        self.assertEqual(blocks[0]["metadata"]["text"], 'Return JSON with keys "vendor" and "total" only.')
+        self.assertEqual(blocks[0]["metadata"]["tags"], ["a", "b"])
+
 
 if __name__ == "__main__":
     unittest.main()
