@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: Metrics Api
-  description: Контракт сервиса s1-metrics.
+  description: Показатели аудитории, сообщений и платежей сервиса за выбранный период. Для отчётов требуется действующая сессия s1_token. Владелец видит свои сервисы, администратор — все.
   version: 1.0.0
 
 paths:
@@ -19,3 +19,591 @@ paths:
             application/json:
               schema:
                 $ref: './common.yaml#/components/schemas/ServiceInfoDto'
+
+  /api/metrics/catalog:
+    get:
+      tags:
+        - metrics
+      operationId: getMetricsCatalog
+      summary: Список показателей и источников
+      description: >-
+        Для пользователей с действующей сессией s1_token. Каталог общий для всех сервисов. Запрашивать можно только доступные показатели.
+      responses:
+        '200':
+          description: Список показателей и источников.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricsCatalogDto'
+        '401':
+          description: Нет действующей сессии или пользователь удалён.
+        '429':
+          description: Превышен лимит запросов пользователя за минуту.
+          headers:
+            Retry-After:
+              description: Через сколько секунд повторить запрос.
+              schema:
+                type: integer
+                example: 60
+        '500':
+          description: Внутренняя ошибка обработки данных.
+        '503':
+          description: Аналитика временно недоступна из-за перегрузки или ошибки базы данных.
+
+  /api/metrics/dashboard/overview:
+    get:
+      tags:
+        - metrics
+      operationId: getMetricsOverview
+      summary: Сводка и динамика выбранного источника
+      description: >-
+        Доступ владельцу сервиса и администратору. Период до 31 дня включительно, по часам до 7 дней.
+        Попытки относятся к дате создания. paymentRate и completedPaymentRate показывают долю успешных
+        среди всех и среди завершённых попыток соответственно. Рублёвые оплаты и известные суммы возвратов
+        относятся к дате списания (при отсутствии даты — к созданию платежа). Тестовые магазины исключены.
+        Пропуск точки означает отсутствие записей.
+        Режим определяет набор показателей. Для полного набора запросите realtime и snapshot отдельно.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/ServiceIdQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsFirstQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsLastQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsChannelQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsModeQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsIntervalQuery'
+      responses:
+        '200':
+          description: Сводка и динамика выбранного источника.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricsReportDto'
+        '401':
+          description: Нет действующей сессии или пользователь удалён.
+        '404':
+          description: Сервис не найден или недоступен.
+        '422':
+          description: Неверные параметры или период больше 31 дня. Почасовой ряд доступен только в realtime за период до 7 дней.
+        '429':
+          description: Превышен лимит запросов пользователя за минуту.
+          headers:
+            Retry-After:
+              description: Через сколько секунд повторить запрос.
+              schema:
+                type: integer
+                example: 60
+        '500':
+          description: Внутренняя ошибка обработки данных.
+        '503':
+          description: Аналитика временно недоступна из-за перегрузки или ошибки базы данных.
+
+  /api/metrics/timeseries:
+    get:
+      tags:
+        - metrics
+      operationId: getMetricsTimeseries
+      summary: Ряд одного показателя
+      description: >-
+        Доступ владельцу сервиса и администратору. Период до 31 дня включительно, по часам до 7 дней.
+        Попытки относятся к дате создания. paymentRate и completedPaymentRate показывают долю успешных
+        среди всех и среди завершённых попыток соответственно. Рублёвые оплаты и известные суммы возвратов
+        относятся к дате списания (при отсутствии даты — к созданию платежа). Тестовые магазины исключены.
+        Пропуск точки означает отсутствие записей.
+        Режим определяет набор показателей. Для полного набора запросите realtime и snapshot отдельно.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/ServiceIdQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsFirstQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsLastQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsChannelQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsModeQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsIntervalQuery'
+        - name: metric
+          in: query
+          required: true
+          description: Код доступного показателя из каталога для выбранного источника.
+          example: gross
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Ряд одного показателя.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricsReportDto'
+        '401':
+          description: Нет действующей сессии или пользователь удалён.
+        '404':
+          description: Сервис не найден или недоступен.
+        '422':
+          description: Неверные параметры или период больше 31 дня. Почасовой ряд доступен только в realtime за период до 7 дней. Показатель должен быть доступен для выбранного источника.
+        '429':
+          description: Превышен лимит запросов пользователя за минуту.
+          headers:
+            Retry-After:
+              description: Через сколько секунд повторить запрос.
+              schema:
+                type: integer
+                example: 60
+        '500':
+          description: Внутренняя ошибка обработки данных.
+        '503':
+          description: Аналитика временно недоступна из-за перегрузки или ошибки базы данных.
+
+  /api/metrics/audience:
+    get:
+      tags:
+        - metrics
+      operationId: getMetricsAudience
+      summary: Аудитория и активность
+      description: >-
+        Доступ владельцу сервиса и администратору. Период до 31 дня включительно, по часам до 7 дней.
+        Пропуск точки означает отсутствие записей.
+        Режим определяет набор показателей. Для полного набора запросите realtime и snapshot отдельно.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/ServiceIdQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsFirstQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsLastQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsChannelQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsModeQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsIntervalQuery'
+      responses:
+        '200':
+          description: Аудитория и активность.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricsReportDto'
+        '401':
+          description: Нет действующей сессии или пользователь удалён.
+        '404':
+          description: Сервис не найден или недоступен.
+        '422':
+          description: Неверные параметры или период больше 31 дня. Почасовой ряд доступен только в realtime за период до 7 дней.
+        '429':
+          description: Превышен лимит запросов пользователя за минуту.
+          headers:
+            Retry-After:
+              description: Через сколько секунд повторить запрос.
+              schema:
+                type: integer
+                example: 60
+        '500':
+          description: Внутренняя ошибка обработки данных.
+        '503':
+          description: Аналитика временно недоступна из-за перегрузки или ошибки базы данных.
+
+  /api/metrics/economics:
+    get:
+      tags:
+        - metrics
+      operationId: getMetricsEconomics
+      summary: Платежи и возвраты
+      description: >-
+        Доступ владельцу сервиса и администратору. Период до 31 дня включительно, по часам до 7 дней.
+        Попытки относятся к дате создания. paymentRate и completedPaymentRate показывают долю успешных
+        среди всех и среди завершённых попыток соответственно. Рублёвые оплаты и известные суммы возвратов
+        относятся к дате списания (при отсутствии даты — к созданию платежа). Тестовые магазины исключены.
+        Пропуск точки означает отсутствие записей.
+        Режим определяет набор показателей. Для полного набора запросите realtime и snapshot отдельно.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/ServiceIdQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsFirstQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsLastQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsChannelQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsModeQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsIntervalQuery'
+      responses:
+        '200':
+          description: Платежи и возвраты.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricsReportDto'
+        '401':
+          description: Нет действующей сессии или пользователь удалён.
+        '404':
+          description: Сервис не найден или недоступен.
+        '422':
+          description: Неверные параметры или период больше 31 дня. Почасовой ряд доступен только в realtime за период до 7 дней.
+        '429':
+          description: Превышен лимит запросов пользователя за минуту.
+          headers:
+            Retry-After:
+              description: Через сколько секунд повторить запрос.
+              schema:
+                type: integer
+                example: 60
+        '500':
+          description: Внутренняя ошибка обработки данных.
+        '503':
+          description: Аналитика временно недоступна из-за перегрузки или ошибки базы данных.
+
+  /api/metrics/delivery:
+    get:
+      tags:
+        - metrics
+      operationId: getMetricsDelivery
+      summary: Статусы отправки сообщений на платформу
+      description: >-
+        Доступ владельцу сервиса и администратору. Период до 31 дня включительно, по часам до 7 дней.
+        Только realtime.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/ServiceIdQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsFirstQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsLastQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsChannelQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsIntervalQuery'
+      responses:
+        '200':
+          description: Статусы отправки сообщений на платформу.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricsReportDto'
+        '401':
+          description: Нет действующей сессии или пользователь удалён.
+        '404':
+          description: Сервис не найден или недоступен.
+        '422':
+          description: Неверные параметры или период больше 31 дня. Почасовой ряд доступен только в realtime за период до 7 дней.
+        '429':
+          description: Превышен лимит запросов пользователя за минуту.
+          headers:
+            Retry-After:
+              description: Через сколько секунд повторить запрос.
+              schema:
+                type: integer
+                example: 60
+        '500':
+          description: Внутренняя ошибка обработки данных.
+        '503':
+          description: Аналитика временно недоступна из-за перегрузки или ошибки базы данных.
+
+  /api/metrics/funnel:
+    get:
+      tags:
+        - metrics
+      operationId: getMetricsFunnel
+      summary: Конверсия заказов и успешность попыток оплаты
+      description: >-
+        orders и paidOrders считаются по старту запуска с входящим сообщением.
+        orderConversion учитывает первую успешную оплату до завершения запуска без ограничения по дате отчёта.
+        Доступ владельцу сервиса и администратору. Период до 31 дня включительно, по часам до 7 дней.
+        Попытки относятся к дате создания. paymentRate и completedPaymentRate показывают долю успешных
+        среди всех и среди завершённых попыток соответственно. Рублёвые оплаты и известные суммы возвратов
+        относятся к дате списания (при отсутствии даты — к созданию платежа). Тестовые магазины исключены.
+        Только realtime.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/ServiceIdQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsFirstQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsLastQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsChannelQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsIntervalQuery'
+      responses:
+        '200':
+          description: Конверсия заказов и успешность попыток оплаты.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricsReportDto'
+        '401':
+          description: Нет действующей сессии или пользователь удалён.
+        '404':
+          description: Сервис не найден или недоступен.
+        '422':
+          description: Неверные параметры или период больше 31 дня. Почасовой ряд доступен только в realtime за период до 7 дней.
+        '429':
+          description: Превышен лимит запросов пользователя за минуту.
+          headers:
+            Retry-After:
+              description: Через сколько секунд повторить запрос.
+              schema:
+                type: integer
+                example: 60
+        '500':
+          description: Внутренняя ошибка обработки данных.
+        '503':
+          description: Аналитика временно недоступна из-за перегрузки или ошибки базы данных.
+
+  /api/metrics/timing:
+    get:
+      tags:
+        - metrics
+      operationId: getMetricsTiming
+      summary: Время от первого сообщения запуска до первого подтверждённого списания по дате списания
+      description: >-
+        Доступ владельцу сервиса и администратору. Период до 31 дня включительно.
+        Только snapshot, время в секундах.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/ServiceIdQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsFirstQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsLastQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsChannelQuery'
+      responses:
+        '200':
+          description: Время от первого сообщения запуска до первого подтверждённого списания по дате списания.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricsReportDto'
+        '401':
+          description: Нет действующей сессии или пользователь удалён.
+        '404':
+          description: Сервис не найден или недоступен.
+        '422':
+          description: Неверные параметры или период больше 31 дня.
+        '429':
+          description: Превышен лимит запросов пользователя за минуту.
+          headers:
+            Retry-After:
+              description: Через сколько секунд повторить запрос.
+              schema:
+                type: integer
+                example: 60
+        '500':
+          description: Внутренняя ошибка обработки данных.
+        '503':
+          description: Аналитика временно недоступна из-за перегрузки или ошибки базы данных.
+
+  /api/metrics/export:
+    get:
+      tags:
+        - metrics
+      operationId: getMetricsExport
+      summary: Выгрузка ряда CSV
+      description: >-
+        Доступ владельцу сервиса и администратору. Период до 31 дня включительно, по часам до 7 дней.
+        Попытки относятся к дате создания. paymentRate и completedPaymentRate показывают долю успешных
+        среди всех и среди завершённых попыток соответственно. Рублёвые оплаты и известные суммы возвратов
+        относятся к дате списания (при отсутствии даты — к созданию платежа). Тестовые магазины исключены.
+        UTF-8, колонки period,metric,value. Только временной ряд без итогов. Для snapshot выгружаются готовые дни.
+        Режим определяет набор показателей. Для полного набора запросите realtime и snapshot отдельно.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/ServiceIdQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsFirstQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsLastQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsChannelQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsModeQuery'
+        - $ref: './common.yaml#/components/parameters/MetricsIntervalQuery'
+      responses:
+        '200':
+          description: Выгрузка ряда CSV.
+          headers:
+            X-Metrics-Complete:
+              description: Полностью ли покрыт выбранный период.
+              schema:
+                type: boolean
+            X-Metrics-Missing-Dates:
+              description: Отсутствующие даты по Москве через запятую.
+              schema:
+                type: string
+            X-Metrics-Partial-Dates:
+              description: Незавершённые дни по Москве через запятую.
+              schema:
+                type: string
+          content:
+            text/csv:
+              schema:
+                type: string
+        '401':
+          description: Нет действующей сессии или пользователь удалён.
+        '404':
+          description: Сервис не найден или недоступен.
+        '422':
+          description: Неверные параметры или период больше 31 дня. Почасовой ряд доступен только в realtime за период до 7 дней.
+        '429':
+          description: Превышен лимит запросов пользователя за минуту.
+          headers:
+            Retry-After:
+              description: Через сколько секунд повторить запрос.
+              schema:
+                type: integer
+                example: 60
+        '500':
+          description: Внутренняя ошибка обработки данных.
+        '503':
+          description: Аналитика временно недоступна из-за перегрузки или ошибки базы данных.
+
+  /internal/metrics/snapshot:
+    post:
+      tags:
+        - metrics
+      operationId: refreshMetricsSnapshot
+      summary: Пересчитать снимок завершённого дня
+      description: >-
+        Только для планировщика с X-Metrics-Key. Один вызов на сервис за завершённый день по Москве. Атомарно обновляет указанный день и готовые снимки за шесть предыдущих дней. Число строк относится к указанному дню.
+      parameters:
+        - $ref: './common.yaml#/components/parameters/ServiceIdQuery'
+        - name: day
+          in: query
+          required: true
+          description: Завершённый календарный день по Москве.
+          example: '2024-12-01'
+          schema:
+            type: string
+            format: date
+        - name: X-Metrics-Key
+          in: header
+          required: true
+          description: Служебный ключ планировщика.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Пересчитать снимок завершённого дня.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricsRefreshDto'
+        '401':
+          description: Неверный ключ планировщика.
+        '404':
+          description: Сервис не найден или недоступен.
+        '422':
+          description: Не передан ключ планировщика, неверны параметры или день ещё не завершён.
+        '500':
+          description: Внутренняя ошибка обработки данных.
+        '503':
+          description: Аналитика временно недоступна из-за перегрузки или ошибки базы данных.
+
+components:
+  schemas:
+    MetricsDefinitionDto:
+      type: object
+      description: Показатель каталога.
+      required:
+        - id
+        - name
+        - unit
+        - mode
+        - available
+      properties:
+        id:
+          description: Уникальный код.
+          example: gross
+          type: string
+        name:
+          description: Название и смысл показателя.
+          type: string
+        unit:
+          description: Единица измерения.
+          example: RUB
+          type: string
+        mode:
+          description: Источник.
+          $ref: './common.yaml#/components/schemas/MetricsMode'
+        available:
+          description: Можно запросить в текущей версии.
+          type: boolean
+
+    MetricsCatalogDto:
+      type: object
+      description: Каталог показателей.
+      required:
+        - metrics
+      properties:
+        metrics:
+          description: Определения показателей.
+          type: array
+          items:
+            $ref: '#/components/schemas/MetricsDefinitionDto'
+
+    MetricsValueDto:
+      type: object
+      description: Измерение.
+      required:
+        - id
+      properties:
+        id:
+          description: Код показателя.
+          example: gross
+          type: string
+        value:
+          description: Числовое значение, отсутствует при неопределённом результате.
+          type: number
+          format: double
+
+    MetricsPointDto:
+      type: object
+      description: Точка временного ряда.
+      required:
+        - period
+        - values
+      properties:
+        period:
+          description: Начало интервала.
+          example: '2024-12-01T00:00:00+03:00'
+          type: string
+          format: date-time
+        values:
+          description: Значения показателей.
+          type: array
+          items:
+            $ref: '#/components/schemas/MetricsValueDto'
+
+    MetricsReportDto:
+      type: object
+      description: Отчёт за выбранные даты.
+      required:
+        - serviceId
+        - mode
+        - complete
+        - missingDates
+        - partialDates
+        - summary
+        - series
+      properties:
+        serviceId:
+          description: Идентификатор приложения.
+          type: string
+          format: uuid
+        mode:
+          description: Источник.
+          $ref: './common.yaml#/components/schemas/MetricsMode'
+        complete:
+          type: boolean
+          description: Все запрошенные дни завершены и доступны на момент чтения.
+        missingDates:
+          type: array
+          description: Даты без готового снимка или будущие дни для realtime. Отсутствие событий не считается пропуском.
+          items:
+            type: string
+            format: date
+        partialDates:
+          type: array
+          description: Незавершённые дни по Москве, включённые в итог realtime.
+          items:
+            type: string
+            format: date
+        asOf:
+          description: Время чтения или старейшего готового снимка. Отсутствует, если нет готовых снимков.
+          example: '2024-12-02T00:00:00+03:00'
+          type: string
+          format: date-time
+        summary:
+          description: Итоги за период. При пропуске снимков массив пуст. Для скользящих показателей используется последняя дата.
+          type: array
+          items:
+            $ref: '#/components/schemas/MetricsValueDto'
+        series:
+          description: Точки по возрастанию времени.
+          type: array
+          items:
+            $ref: '#/components/schemas/MetricsPointDto'
+
+    MetricsRefreshDto:
+      type: object
+      description: Результат завершённого пересчёта.
+      required:
+        - day
+        - rows
+      properties:
+        day:
+          description: День снимка.
+          example: '2024-12-01'
+          type: string
+          format: date
+        rows:
+          description: Число записанных часовых строк.
+          type: integer
+          minimum: 0

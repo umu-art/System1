@@ -91,7 +91,79 @@ components:
         type: string
         format: uuid
 
+    MetricsFirstQuery:
+      name: first
+      in: query
+      required: true
+      description: Первый день включительно по Москве.
+      example: '2024-12-01'
+      schema:
+        type: string
+        format: date
+
+    MetricsLastQuery:
+      name: last
+      in: query
+      required: true
+      description: Последний день включительно по Москве.
+      example: '2024-12-14'
+      schema:
+        type: string
+        format: date
+
+    MetricsChannelQuery:
+      name: channel
+      in: query
+      required: false
+      description: Канал, при отсутствии учитываются все.
+      schema:
+        $ref: '#/components/schemas/MetricsChannel'
+
+    MetricsModeQuery:
+      name: mode
+      in: query
+      required: false
+      description: По умолчанию realtime. Выбор источника без объединения данных.
+      schema:
+        $ref: '#/components/schemas/MetricsMode'
+
+    MetricsIntervalQuery:
+      name: interval
+      in: query
+      required: false
+      description: По умолчанию day. Для snapshot допустим только day.
+      schema:
+        $ref: '#/components/schemas/MetricsInterval'
+
   schemas:
+    MetricsChannel:
+      type: string
+      default: all
+      example: all
+      description: Канал по текущей привязке. Неоднозначные привязки входят в unknown.
+      enum:
+        - telegram
+        - max
+        - unknown
+        - all
+
+    MetricsMode:
+      type: string
+      default: realtime
+      example: realtime
+      description: Источник показателей.
+      enum:
+        - realtime
+        - snapshot
+
+    MetricsInterval:
+      type: string
+      default: day
+      example: day
+      description: Размер интервала ряда по московскому времени.
+      enum:
+        - day
+        - hour
 
     ServiceInfoDto:
       type: object
