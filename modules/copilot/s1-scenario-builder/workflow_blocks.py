@@ -305,6 +305,63 @@ class BuildFinding(BaseModel):
     configuration_fields: list[str]
 
 
+def _escape_inner_quotes(text):
+    out = []
+    containers = []
+    in_string = False
+    is_key = False
+    escaped = False
+    length = len(text)
+    for i, ch in enumerate(text):
+        if not in_string:
+            if ch in "{[":
+                containers.append(ch)
+            elif ch in "}]" and containers:
+                containers.pop()
+            elif ch == '"':
+                in_string = True
+                j = len(out) - 1
+                while j >= 0 and out[j] in " \t\r\n":
+                    j -= 1
+                is_key = bool(containers and containers[-1] == "{" and j >= 0 and out[j] in "{,")
+            out.append(ch)
+            continue
+        if escaped:
+            out.append(ch)
+            escaped = False
+            continue
+        if ch == "\\":
+            out.append(ch)
+            escaped = True
+            continue
+        if ch == '"':
+            k = i + 1
+            while k < length and text[k] in " \t\r\n":
+                k += 1
+            nxt = text[k] if k < length else ""
+            valid_close = (nxt == ":") if is_key else (nxt in ",}]" or nxt == "")
+            if valid_close:
+                in_string = False
+                is_key = False
+                out.append(ch)
+            else:
+                out.append('\\"')
+            continue
+        out.append(ch)
+    return "".join(out)
+
+
+def _repair_json_object(raw):
+    text = raw.strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE).strip()
+    repaired = re.sub(r",\s*([}\]])", r"\1", text)
+    try:
+        return json.loads(repaired, strict=False)
+    except ValueError:
+        return json.loads(_escape_inner_quotes(repaired), strict=False)
+
+
 class BuildResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -317,8 +374,11 @@ class BuildResult(BaseModel):
             try:
                 metadata = json.loads(item.metadata_json, strict=False)
             except ValueError as error:
-                issues.append(f"{item.id}: metadata_json must contain a JSON object ({error}).")
-                continue
+                try:
+                    metadata = _repair_json_object(item.metadata_json)
+                except ValueError:
+                    issues.append(f"{item.id}: metadata_json must contain a JSON object ({error}).")
+                    continue
             if not isinstance(metadata, dict):
                 issues.append(f"{item.id}: metadata_json must contain a JSON object.")
                 continue
@@ -369,6 +429,115 @@ def _metadata_strings(metadata, path):
         else:
             values = [value[part] for value in values if isinstance(value, dict) and part in value]
     return (value for value in values if isinstance(value, str))
+
+
+def _iter_expressions(value, parent_key=None):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key == "$cel" and isinstance(item, str):
+                yield item
+            elif key in ("expr", "expression", "condition", "when", "expect") and isinstance(item, str):
+                yield item
+            elif key == "text" and isinstance(item, str):
+                for expr in re.findall(r"\{\{(.*?)\}\}", item, flags=re.DOTALL):
+                    yield expr
+            else:
+                yield from _iter_expressions(item, key)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _iter_expressions(item, parent_key)
+
+
+def _iter_refs(value):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key == "ref" and isinstance(item, str):
+                yield item
+            else:
+                yield from _iter_refs(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _iter_refs(item)
+
+
+def _static_lint_issues(by_id, links):
+    issues = []
+    known_roots = {"input", "state", "dialog", "config", "event", "context"}
+    http_ids = {bid for bid, b in by_id.items() if b["type"] in ("http", "poll_http")}
+    responses_http_ids = {
+        bid for bid in http_ids
+        if "/v1/responses" in str(
+            by_id[bid]["metadata"].get("url")
+            or (by_id[bid]["metadata"].get("request") or {}).get("url")
+            or ""
+        )
+    }
+    exposed_config = set()
+    for block in by_id.values():
+        exposed_config.update(configuration_fields(block).keys())
+        for name in credential_fields(block):
+            exposed_config.add(name.removeprefix("credential:"))
+
+    direct_success_from_http = {}
+    for bid in http_ids:
+        on_map = by_id[bid]["metadata"].get("on")
+        if isinstance(on_map, dict) and isinstance(on_map.get("success"), str):
+            direct_success_from_http.setdefault(on_map["success"], set()).add(bid)
+
+    for block_id, block in by_id.items():
+        metadata = block["metadata"]
+        for ref in _iter_refs(metadata):
+            if ref.startswith("steps."):
+                fixed = ref.removeprefix("steps.")
+                issues.append(f"{block_id}: ref {ref!r} must not start with 'steps.' (use {fixed!r}).")
+                continue
+            head = ref.split(".", 1)[0]
+            if head and head not in known_roots and head not in by_id:
+                issues.append(f"{block_id}: ref {ref!r} refers to unknown block {head!r}.")
+
+        exprs = list(_iter_expressions(metadata))
+        if block["type"] == "set":
+            if isinstance(metadata.get("value"), str):
+                exprs.append(metadata["value"])
+            for item in metadata.get("assign") or []:
+                if isinstance(item, dict) and isinstance(item.get("value"), str):
+                    exprs.append(item["value"])
+
+        for expr in exprs:
+            for step_id in re.findall(r"\bsteps\.([A-Za-z_][A-Za-z0-9_-]*)\b", expr):
+                if step_id not in by_id:
+                    issues.append(f"{block_id}: expression references unknown block 'steps.{step_id}'.")
+            for cfg_key in re.findall(r"\bconfig\.([A-Za-z_][A-Za-z0-9_-]*)\b", expr):
+                if cfg_key not in exposed_config:
+                    issues.append(
+                        f"{block_id}: references 'config.{cfg_key}', which is not exposed in any block configuration field."
+                    )
+            for resp_id in responses_http_ids:
+                if f"steps.{resp_id}.result.body.output_text" in expr:
+                    issues.append(
+                        f"{block_id}: raw HTTP /v1/responses block {resp_id!r} has no 'body.output_text' field; "
+                        "extract text from 'body.output' or use '/v1/chat/completions'."
+                    )
+
+        if block_id in direct_success_from_http and block["type"] in ("set", "send_message"):
+            for http_id in sorted(direct_success_from_http[block_id]):
+                if any(re.search(rf"\bsteps\.{re.escape(http_id)}\.result\.body\b.*\[0\]", e) for e in exprs):
+                    issues.append(
+                        f"{block_id}: indexes into 'steps.{http_id}.result.body' directly on HTTP success without a "
+                        "guarding condition checking non-null body and non-empty array."
+                    )
+
+        if block["type"] == "condition":
+            expr_text = " ".join(exprs)
+            slash_cmds = set(re.findall(r"""==\s*['"](/[a-z][a-z0-9_]*)['"]""", expr_text))
+            if len(slash_cmds) == 1 and re.search(r"\bsteps\.[A-Za-z_][A-Za-z0-9_-]*\.result\.text\b", expr_text):
+                cmd = next(iter(slash_cmds))
+                issues.append(
+                    f"{block_id}: manually matches single command {cmd!r} against wait_message text; "
+                    "use a native command block (scope: 'run' or separate entry workflow) instead."
+                )
+
+    return issues
 
 
 def block_issues(blocks, unconfigured_types=()):
@@ -435,4 +604,7 @@ def block_issues(blocks, unconfigured_types=()):
         if block_id not in visited:
             visited.add(block_id)
             pending.extend(links[block_id] - visited)
-    return [f"{block_id}: block is unreachable from the entry." for block_id in sorted(by_id.keys() - visited)]
+    unreachable = [f"{block_id}: block is unreachable from the entry." for block_id in sorted(by_id.keys() - visited)]
+    if unreachable:
+        return unreachable
+    return _static_lint_issues(by_id, links)
