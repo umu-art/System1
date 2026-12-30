@@ -80,7 +80,7 @@ if __name__ == "__main__":
     parser.add_argument("start", type=datetime.fromisoformat)
     parser.add_argument("end", type=datetime.fromisoformat)
     args = parser.parse_args()
-    with psycopg.connect(os.environ["METRICS_WRITER_URL"], autocommit=True) as conn:
+    with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as conn:
         repo = MetricsRepository(conn)
         scope(repo, args.owner, args.service, args.start, args.end)
         start, end = args.start.astimezone(MOSCOW), args.end.astimezone(MOSCOW)

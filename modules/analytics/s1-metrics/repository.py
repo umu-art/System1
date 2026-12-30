@@ -17,7 +17,7 @@ INSERT = (
     EVENTS
     + """
 insert into metrics.hourly (service_id, bucket, platform, client_id, joins, incoming,
-    sent, failed, pending, attempts, purchases, refunds, gross, returned, first_message, first_attempt,
+    sent, failed, pending, attempts, purchases, refunds, gross, returned,
     skipped, successful_attempts, completed_attempts, orders, paid_orders, payment_seconds)
 """
     + HOURS
@@ -25,7 +25,7 @@ insert into metrics.hourly (service_id, bucket, platform, client_id, joins, inco
 LIVE = EVENTS + ", source as (" + HOURS + ")"
 STORED = """with source as (
     select bucket, platform, client_id, joins, incoming, sent, failed, pending,
-           attempts, purchases, refunds, gross, returned, first_message, first_attempt,
+           attempts, purchases, refunds, gross, returned,
            skipped, successful_attempts, completed_attempts, orders, paid_orders, payment_seconds
     from metrics.hourly where service_id = %(service)s
       and bucket >= %(start)s and bucket < %(end)s
@@ -100,7 +100,7 @@ class MetricsRepository:
                 """
                 select day, coalesce(updated, created) as refreshed, wau, mau,
                        returning_count as returning_clients, retention
-                from metrics.daily where service_id=%s and day between %s and %s and platform=%s and calculation_version=2
+                from metrics.daily where service_id=%s and day between %s and %s and platform=%s
                 order by day
             """,
                 (service, first, last, platform or "all"),
@@ -133,9 +133,9 @@ class MetricsRepository:
 
 
 class Database:
-    def __init__(self, read_url, write_url=None):
-        self.read = self._pool(read_url, 2, 0.5)
-        self.write = self._pool(write_url, 1, 5)
+    def __init__(self, url):
+        self.read = self._pool(url, 2, 0.5)
+        self.write = self._pool(url, 1, 5)
 
     @staticmethod
     def _pool(url, size, timeout):

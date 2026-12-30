@@ -21,8 +21,27 @@ def test_reader_cannot_mutate_data(test_dsn):
             assert repo.conn.execute(
                 "show max_parallel_workers_per_gather"
             ).fetchone() == ("0",)
+        with db.repository(write=True) as writer:
+            assert writer.conn.execute("show transaction_read_only").fetchone() == (
+                "off",
+            )
+            assert writer.conn.execute("show statement_timeout").fetchone() == ("1min",)
+            writer.conn.execute("delete from metrics.daily where false")
     finally:
         db.close()
+
+
+def test_metrics_foreign_keys_restrict_deletes(test_dsn):
+    with psycopg.connect(test_dsn) as conn:
+        keys = conn.execute(
+            """select conname, confdeltype from pg_constraint
+               where connamespace = 'metrics'::regnamespace and contype = 'f'"""
+        ).fetchall()
+        assert dict(keys) == {
+            "fk_hourly_on_service_id": "r",
+            "fk_daily_on_service_id": "r",
+            "fk_hourly_on_client_id": "r",
+        }
 
 
 def test_snapshot_rollback_preserves_previous_day(test_dsn, santa):

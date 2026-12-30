@@ -35,6 +35,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MetricsCatalogDto'
+        '401':
+          description: Нет действующей сессии или пользователь удалён.
+        '429':
+          description: Превышен лимит запросов пользователя за минуту.
+          headers:
+            Retry-After:
+              description: Через сколько секунд повторить запрос.
+              schema:
+                type: integer
+                example: 60
+        '500':
+          description: Внутренняя ошибка обработки данных.
+        '503':
+          description: Аналитика временно недоступна из-за перегрузки или ошибки базы данных.
 
   /api/metrics/dashboard/overview:
     get:
@@ -63,6 +77,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MetricsReportDto'
+        '401':
+          description: Нет действующей сессии или пользователь удалён.
+        '404':
+          description: Сервис не найден или недоступен.
+        '422':
+          description: Неверные параметры или период больше 31 дня. Почасовой ряд доступен только в realtime за период до 7 дней.
+        '429':
+          description: Превышен лимит запросов пользователя за минуту.
+          headers:
+            Retry-After:
+              description: Через сколько секунд повторить запрос.
+              schema:
+                type: integer
+                example: 60
+        '500':
+          description: Внутренняя ошибка обработки данных.
+        '503':
+          description: Аналитика временно недоступна из-за перегрузки или ошибки базы данных.
 
   /api/metrics/timeseries:
     get:
@@ -98,6 +130,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MetricsReportDto'
+        '401':
+          description: Нет действующей сессии или пользователь удалён.
+        '404':
+          description: Сервис не найден или недоступен.
+        '422':
+          description: Неверные параметры или период больше 31 дня. Почасовой ряд доступен только в realtime за период до 7 дней. Показатель должен быть доступен для выбранного источника.
+        '429':
+          description: Превышен лимит запросов пользователя за минуту.
+          headers:
+            Retry-After:
+              description: Через сколько секунд повторить запрос.
+              schema:
+                type: integer
+                example: 60
+        '500':
+          description: Внутренняя ошибка обработки данных.
+        '503':
+          description: Аналитика временно недоступна из-за перегрузки или ошибки базы данных.
 
   /api/metrics/audience:
     get:
@@ -123,6 +173,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MetricsReportDto'
+        '401':
+          description: Нет действующей сессии или пользователь удалён.
+        '404':
+          description: Сервис не найден или недоступен.
+        '422':
+          description: Неверные параметры или период больше 31 дня. Почасовой ряд доступен только в realtime за период до 7 дней.
+        '429':
+          description: Превышен лимит запросов пользователя за минуту.
+          headers:
+            Retry-After:
+              description: Через сколько секунд повторить запрос.
+              schema:
+                type: integer
+                example: 60
+        '500':
+          description: Внутренняя ошибка обработки данных.
+        '503':
+          description: Аналитика временно недоступна из-за перегрузки или ошибки базы данных.
 
   /api/metrics/economics:
     get:
@@ -151,6 +219,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MetricsReportDto'
+        '401':
+          description: Нет действующей сессии или пользователь удалён.
+        '404':
+          description: Сервис не найден или недоступен.
+        '422':
+          description: Неверные параметры или период больше 31 дня. Почасовой ряд доступен только в realtime за период до 7 дней.
+        '429':
+          description: Превышен лимит запросов пользователя за минуту.
+          headers:
+            Retry-After:
+              description: Через сколько секунд повторить запрос.
+              schema:
+                type: integer
+                example: 60
+        '500':
+          description: Внутренняя ошибка обработки данных.
+        '503':
+          description: Аналитика временно недоступна из-за перегрузки или ошибки базы данных.
 
   /api/metrics/delivery:
     get:
@@ -174,6 +260,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MetricsReportDto'
+        '401':
+          description: Нет действующей сессии или пользователь удалён.
+        '404':
+          description: Сервис не найден или недоступен.
+        '422':
+          description: Неверные параметры или период больше 31 дня. Почасовой ряд доступен только в realtime за период до 7 дней.
+        '429':
+          description: Превышен лимит запросов пользователя за минуту.
+          headers:
+            Retry-After:
+              description: Через сколько секунд повторить запрос.
+              schema:
+                type: integer
+                example: 60
+        '500':
+          description: Внутренняя ошибка обработки данных.
+        '503':
+          description: Аналитика временно недоступна из-за перегрузки или ошибки базы данных.
 
   /api/metrics/funnel:
     get:
@@ -202,6 +306,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MetricsReportDto'
+        '401':
+          description: Нет действующей сессии или пользователь удалён.
+        '404':
+          description: Сервис не найден или недоступен.
+        '422':
+          description: Неверные параметры или период больше 31 дня. Почасовой ряд доступен только в realtime за период до 7 дней.
+        '429':
+          description: Превышен лимит запросов пользователя за минуту.
+          headers:
+            Retry-After:
+              description: Через сколько секунд повторить запрос.
+              schema:
+                type: integer
+                example: 60
+        '500':
+          description: Внутренняя ошибка обработки данных.
+        '503':
+          description: Аналитика временно недоступна из-за перегрузки или ошибки базы данных.
 
   /api/metrics/timing:
     get:
@@ -224,6 +346,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MetricsReportDto'
+        '401':
+          description: Нет действующей сессии или пользователь удалён.
+        '404':
+          description: Сервис не найден или недоступен.
+        '422':
+          description: Неверные параметры или период больше 31 дня.
+        '429':
+          description: Превышен лимит запросов пользователя за минуту.
+          headers:
+            Retry-After:
+              description: Через сколько секунд повторить запрос.
+              schema:
+                type: integer
+                example: 60
+        '500':
+          description: Внутренняя ошибка обработки данных.
+        '503':
+          description: Аналитика временно недоступна из-за перегрузки или ошибки базы данных.
 
   /api/metrics/export:
     get:
@@ -265,6 +405,24 @@ paths:
             text/csv:
               schema:
                 type: string
+        '401':
+          description: Нет действующей сессии или пользователь удалён.
+        '404':
+          description: Сервис не найден или недоступен.
+        '422':
+          description: Неверные параметры или период больше 31 дня. Почасовой ряд доступен только в realtime за период до 7 дней.
+        '429':
+          description: Превышен лимит запросов пользователя за минуту.
+          headers:
+            Retry-After:
+              description: Через сколько секунд повторить запрос.
+              schema:
+                type: integer
+                example: 60
+        '500':
+          description: Внутренняя ошибка обработки данных.
+        '503':
+          description: Аналитика временно недоступна из-за перегрузки или ошибки базы данных.
 
   /internal/metrics/snapshot:
     post:
@@ -297,6 +455,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MetricsRefreshDto'
+        '401':
+          description: Неверный ключ планировщика.
+        '404':
+          description: Сервис не найден или недоступен.
+        '422':
+          description: Не передан ключ планировщика, неверны параметры или день ещё не завершён.
+        '500':
+          description: Внутренняя ошибка обработки данных.
+        '503':
+          description: Аналитика временно недоступна из-за перегрузки или ошибки базы данных.
 
 components:
   schemas:

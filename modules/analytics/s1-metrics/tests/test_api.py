@@ -123,11 +123,6 @@ def test_routes(monkeypatch, test_dsn, santa, issuer):
             == 100
         )
         assert len(MetricsRepository(db).daily(service, "2024-12-01", day, None)) == 2
-        db.execute(
-            "update metrics.daily set calculation_version=1 where service_id=%s and day=%s",
-            (service, day),
-        )
-        assert not MetricsRepository(db).daily(service, day, day, None)
         outsider = uuid4()
         login(outsider)
         assert client.get(ROOT + "/catalog").status_code == 401
@@ -187,9 +182,7 @@ def test_reject_other_signers_and_invalid_subject(issuer):
             assert client.get(ROOT + "/catalog").status_code == 401
 
 
-@pytest.mark.parametrize(
-    "key", ["DATABASE_URL", "METRICS_WRITER_URL", "METRICS_JOB_KEY"]
-)
+@pytest.mark.parametrize("key", ["DATABASE_URL", "METRICS_JOB_KEY"])
 def test_missing_settings_fail_startup(issuer, monkeypatch, key):
     monkeypatch.delenv(key)
     with pytest.raises(ValueError, match=key), TestClient(app):

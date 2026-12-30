@@ -53,19 +53,19 @@ async def bind_request(request: Request):
 @asynccontextmanager
 async def lifespan(app):
     app.state.jwt_public_key = parse_public_key(os.getenv("JWT_PUBLIC_KEY", ""))
-    for key in ("DATABASE_URL", "METRICS_WRITER_URL", "METRICS_JOB_KEY"):
+    for key in ("DATABASE_URL", "METRICS_JOB_KEY"):
         if not os.getenv(key, "").strip():
             raise ValueError(f"{key} is required")
-    for key in ("DATABASE_URL", "METRICS_WRITER_URL"):
-        try:
-            conninfo_to_dict(os.environ[key])
-        except psycopg.Error:
-            raise ValueError(f"{key} is invalid") from None
+    url = os.environ["DATABASE_URL"]
+    try:
+        conninfo_to_dict(url)
+    except psycopg.Error:
+        raise ValueError("DATABASE_URL is invalid") from None
     app.state.job_key = os.environ["METRICS_JOB_KEY"].encode()
     app.state.requests_per_minute = int(os.getenv("METRICS_REQUESTS_PER_MINUTE", "30"))
     if app.state.requests_per_minute < 1:
         raise ValueError("METRICS_REQUESTS_PER_MINUTE must be positive")
-    db = Database(os.environ["DATABASE_URL"], os.environ["METRICS_WRITER_URL"])
+    db = Database(url)
     app.state.metrics = MetricsService(db)
     app.state.limits = OrderedDict()
     app.state.read_guards = ReadGuards()

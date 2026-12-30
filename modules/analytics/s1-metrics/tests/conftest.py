@@ -90,7 +90,6 @@ def issuer(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def isolated_settings(monkeypatch):
-    for key in ("DATABASE_URL", "METRICS_WRITER_URL"):
-        monkeypatch.setenv(key, "host=127.0.0.1 port=1 dbname=unconfigured")
+    monkeypatch.setenv("DATABASE_URL", "host=127.0.0.1 port=1 dbname=unconfigured")
     monkeypatch.setenv("METRICS_JOB_KEY", "test-job")
     monkeypatch.delenv("METRICS_REQUESTS_PER_MINUTE", raising=False)

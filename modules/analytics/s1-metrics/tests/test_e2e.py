@@ -27,7 +27,6 @@ def backend(temporary_dsn, santa, monkeypatch, issuer):
         )
     job = secrets.token_hex(32)
     monkeypatch.setenv("DATABASE_URL", temporary_dsn)
-    monkeypatch.setenv("METRICS_WRITER_URL", temporary_dsn)
     monkeypatch.setenv("METRICS_JOB_KEY", job)
 
     with socket.socket() as sock:
