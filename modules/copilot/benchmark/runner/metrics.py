@@ -1,6 +1,8 @@
 from collections import Counter
 from statistics import mean, median
 
+from product import summarize_product
+
 
 def last_reply(state):
     return next((message["content"] for message in reversed(state.get("dialog", []))
@@ -141,6 +143,7 @@ def summarize(reports):
     dumb_total = sum(verdict["no_dumb_questions_count"] for verdict in question_judgments)
     question_total = sum(len(verdict["question_assessments"]) for verdict in question_judgments)
     return {"total": count, "ready_count": ready, "ready_rate": rate(ready, count),
+            **summarize_product(reports),
             "graph_ready_count": sum(graph["ready"] for graph in graphs), "declared_graph_count": graph_count,
             "statuses": dict(Counter(report.get("status") for report in reports)),
             "judged": len(judgments), "wow_effect": boolean_metric("wow_effect", judgments),

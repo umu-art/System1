@@ -2,9 +2,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from report import DIFFICULTIES
-
-
+DIFFICULTIES = ("simple", "medium", "complex", "very_complex")
 VARIANTS = ("synthetic", "humanlike", "both")
 CONTINUATIONS = {
     "en": "Please finish the requested scenario. Independently resolve the remaining issues and verify it again.",
