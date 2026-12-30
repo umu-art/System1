@@ -3,6 +3,8 @@ package executor
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -23,13 +25,16 @@ import (
 
 func ownerCookies(t *testing.T) func(string) *http.Cookie {
 	t.Helper()
-	key := uuid.NewString()
-	t.Setenv("JWT_SECRET", key)
+	publicKey, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("JWT_PUBLIC_KEY", base64.StdEncoding.EncodeToString(publicKey))
 	t.Setenv("AUTH_COOKIE_NAME", "s1_token")
 	return func(ownerID string) *http.Cookie {
 		t.Helper()
 		claims := jwt.MapClaims{"sub": ownerID, "exp": time.Now().Add(time.Hour).Unix()}
-		value, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(key))
+		value, err := jwt.NewWithClaims(jwt.SigningMethodEdDSA, claims).SignedString(key)
 		if err != nil {
 			t.Fatal(err)
 		}

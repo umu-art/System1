@@ -3,6 +3,8 @@ package sales
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -99,8 +101,11 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 		exec("DELETE FROM workflow_validator.workflows WHERE service_id=$1", service)
 		exec("DELETE FROM owners.services WHERE id=$1", service)
 	})
-	sessionKey := uuid.NewString()
-	t.Setenv("JWT_SECRET", sessionKey)
+	publicKey, sessionKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("JWT_PUBLIC_KEY", base64.StdEncoding.EncodeToString(publicKey))
 	t.Setenv("AUTH_COOKIE_NAME", "s1_token")
 	runner := httptest.NewServer(executor.NewServer(db, nil))
 	defer runner.Close()
@@ -328,7 +333,7 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 	ownerCookie := func(ownerID string) *http.Cookie {
 		t.Helper()
 		claims := jwt.MapClaims{"sub": ownerID, "exp": time.Now().Add(time.Hour).Unix()}
-		value, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(sessionKey))
+		value, err := jwt.NewWithClaims(jwt.SigningMethodEdDSA, claims).SignedString(sessionKey)
 		if err != nil {
 			t.Fatal(err)
 		}

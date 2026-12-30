@@ -55,8 +55,8 @@ func NewServer(pool *pgxpool.Pool, readinessQuery string) *echo.Echo {
 	e.GET("/readyz", func(c echo.Context) error {
 		ctx, cancel := context.WithTimeout(c.Request().Context(), 2*time.Second)
 		defer cancel()
-		if os.Getenv("JWT_SECRET") == "" {
-			return echo.NewHTTPError(http.StatusServiceUnavailable, "Owner session verification is not configured")
+		if _, err := ownerPublicKey(); err != nil {
+			return err
 		}
 		if _, err := pool.Exec(ctx, "SELECT id, removed FROM owners.owners WHERE false"); err != nil {
 			return echo.NewHTTPError(http.StatusServiceUnavailable).SetInternal(err)

@@ -2,6 +2,8 @@ package workflowhttp
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/base64"
 	"net/http"
 	"net/url"
 	"os"
@@ -19,20 +21,28 @@ func OwnerID(ctx context.Context) string {
 	return id
 }
 
+func ownerPublicKey() (ed25519.PublicKey, error) {
+	key, err := base64.StdEncoding.DecodeString(os.Getenv("JWT_PUBLIC_KEY"))
+	if err != nil || len(key) != ed25519.PublicKeySize {
+		return nil, echo.NewHTTPError(http.StatusServiceUnavailable, "Owner session verification is not configured")
+	}
+	return ed25519.PublicKey(key), nil
+}
+
 func sessionOwner(r *http.Request) (string, error) {
 	cookie, err := r.Cookie(Env("AUTH_COOKIE_NAME", "s1_token"))
 	if err != nil || cookie.Value == "" {
 		return "", echo.NewHTTPError(http.StatusUnauthorized)
 	}
-	secret := os.Getenv("JWT_SECRET")
-	if secret == "" {
-		return "", echo.NewHTTPError(http.StatusServiceUnavailable, "Owner session verification is not configured")
+	key, err := ownerPublicKey()
+	if err != nil {
+		return "", err
 	}
 
 	var claims jwt.RegisteredClaims
 	_, err = jwt.ParseWithClaims(cookie.Value, &claims, func(*jwt.Token) (any, error) {
-		return []byte(secret), nil
-	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithExpirationRequired())
+		return key, nil
+	}, jwt.WithValidMethods([]string{jwt.SigningMethodEdDSA.Alg()}), jwt.WithExpirationRequired())
 	if err != nil {
 		return "", echo.NewHTTPError(http.StatusUnauthorized)
 	}

@@ -3,6 +3,9 @@ package integration
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -39,6 +42,7 @@ func TestWorkflowServices(t *testing.T) {
 	}
 	t.Cleanup(db.Close)
 
+	request := newWorkflowClient(t).request
 	ownerID, serviceID, otherOwnerID, otherServiceID := seedOwner(t, ctx, db)
 	catalog, err := validator.LoadCatalog(repoPath("api", "src", "workflow-blocks.schema.yaml"))
 	if err != nil {
@@ -59,9 +63,12 @@ func TestWorkflowServices(t *testing.T) {
 		call("GET", listPath+"?"+query, nil, nil, 400)
 	}
 	t.Run("readiness requires session verification", func(t *testing.T) {
-		t.Setenv("JWT_SECRET", "")
-		request(t, validatorServer.URL, "GET", "/healthz", "", nil, nil, 200)
-		request(t, validatorServer.URL, "GET", "/readyz", "", nil, nil, 503)
+		for _, key := range []string{"", "!", base64.StdEncoding.EncodeToString([]byte("short"))} {
+			t.Setenv("JWT_PUBLIC_KEY", key)
+			request(t, validatorServer.URL, "GET", "/healthz", "", nil, nil, 200)
+			request(t, validatorServer.URL, "GET", "/readyz", "", nil, nil, 503)
+			request(t, validatorServer.URL, "GET", listPath, ownerID, nil, nil, 503)
+		}
 	})
 	request(t, validatorServer.URL, "GET", "/readyz", "", nil, nil, 200)
 
@@ -353,8 +360,6 @@ func startExecutor(t *testing.T, dsn string) *httptest.Server {
 }
 
 func seedOwner(t *testing.T, ctx context.Context, db *pgxpool.Pool) (string, string, string, string) {
-	t.Setenv("JWT_SECRET", uuid.NewString())
-	t.Setenv("AUTH_COOKIE_NAME", "s1_token")
 	t.Helper()
 	create := func() (string, string) {
 		owner, service := uuid.NewString(), uuid.NewString()
@@ -404,7 +409,22 @@ type persistedRun struct {
 	}
 }
 
-func request(t *testing.T, base, method, path, userID string, body, result any, status int) {
+type workflowClient struct {
+	signingKey ed25519.PrivateKey
+}
+
+func newWorkflowClient(t *testing.T) workflowClient {
+	t.Helper()
+	publicKey, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("JWT_PUBLIC_KEY", base64.StdEncoding.EncodeToString(publicKey))
+	t.Setenv("AUTH_COOKIE_NAME", "s1_token")
+	return workflowClient{signingKey: key}
+}
+
+func (c workflowClient) request(t *testing.T, base, method, path, userID string, body, result any, status int) {
 	t.Helper()
 	var payload []byte
 	if body != nil {
@@ -426,7 +446,7 @@ func request(t *testing.T, base, method, path, userID string, body, result any, 
 	}
 	if userID != "" {
 		claims := jwt.MapClaims{"sub": userID, "exp": time.Now().Add(time.Hour).Unix()}
-		value, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(os.Getenv("JWT_SECRET")))
+		value, err := jwt.NewWithClaims(jwt.SigningMethodEdDSA, claims).SignedString(c.signingKey)
 		if err != nil {
 			t.Error(err)
 			return

@@ -19,8 +19,8 @@ ApplicationSet берёт окружения из [iac/envs](../../iac/envs), б
 
 До синхронизации подготовьте в источнике External Secrets ключ `<namespace>/s1-workflow-engine` с непустыми `DATABASE_URL` и `RABBITMQ_URL`. Имя Kubernetes Secret совпадает с именем сервиса. В обеих средах исполнитель обращается к `DIALOGS_URL=http://s1-dialogs`. Валидатор берёт `DATABASE_URL` из своего секрета, каталог включён в образ.
 
-- Примените [миграции PostgreSQL](../../db/postgres/migrations) как минимум до `V0_0_20__workflow_http_limits.sql` включительно. Убедитесь в успешном завершении Flyway Job. DSN исполнителя и валидатора должны указывать на одну базу.
-- До обновления задайте в секретах `s1-workflow-validator`, `s1-workflow-engine` и `s1-sales` тот же `JWT_SECRET`, что у `s1-owners`. Имя cookie задаётся через `AUTH_COOKIE_NAME`, по умолчанию `s1_token`. Всем трём ролям нужны `USAGE` на `owners` и `SELECT (id, removed)` на `owners.owners`. Без ключа или с недоступными полями `/readyz` вернёт 503. Проверяйте совпадение ключей запросом с действующей сессией.
+- Примените [миграции PostgreSQL](../../db/postgres/migrations) как минимум до `V0_0_21__workflow_http_limits.sql` включительно. Убедитесь в успешном завершении Flyway Job. DSN исполнителя и валидатора должны указывать на одну базу.
+- До обновления задайте в секретах `s1-workflow-validator`, `s1-workflow-engine` и `s1-sales` `JWT_PUBLIC_KEY` — публичный ключ Ed25519 для проверки сессий `s1-owners` (32 байта в стандартной кодировке Base64). Используйте тот же публичный ключ, что и у `s1-dialogs`. Имя cookie задаётся через `AUTH_COOKIE_NAME`, по умолчанию `s1_token`. Всем трём ролям нужны `USAGE` на `owners` и `SELECT (id, removed)` на `owners.owners`. Если ключ отсутствует, имеет неверную длину или кодировку либо поля недоступны, `/readyz` вернёт 503. Проверяйте совпадение ключей запросом с действующей сессией.
 - Валидатору нужны `USAGE` на схемы `owners` и `workflow_validator`, `SELECT` на `owners.services`, `SELECT, INSERT, UPDATE, DELETE` на `workflow_validator.workflows` и `workflow_validator.blocks`.
 - Исполнителю нужны `USAGE` на `owners`, `workflow_validator` и `workflow`, `SELECT` на `owners.services` и обе таблицы определений. В `workflow.runs`, `workflow.inbound_messages` и `workflow.http_limits` нужны `SELECT, INSERT, UPDATE`, в `workflow.outbound_messages` — также `DELETE`.
 - При переходе на маршрутизацию по сервисам сначала обновите `s1-dialogs`: движку нужен `serviceId` в ответе `message/take`. Сообщения в очереди по-прежнему содержат ID.
@@ -391,10 +391,10 @@ group by service_id, currency;
 
 **Настройки запуска.** Примените миграции, затем задайте переменные в Vault:
 
-- `uno/<namespace>/s1-sales`: `DATABASE_URL`, `SALES_ENCRYPTION_KEY` (32 случайных байта в Base64 для AES-GCM), `SALES_API_TOKEN`, `ENGINE_PAYMENT_EVENT_TOKEN` (два разных случайных секрета минимум по 32 символа), `SALES_MODE` (`test` или `live`), `JWT_SECRET`, `ENGINE_URL`, `YOOKASSA_API_URL`, `AUTH_COOKIE_NAME`, `SALES_INVOICE_TIMEOUT`, `SALES_WORKER_MAX_ATTEMPTS`.
-- `uno/<namespace>/s1-workflow-engine`: `DATABASE_URL`, `JWT_SECRET`, `AUTH_COOKIE_NAME`, `WORKFLOW_HTTP_REQUESTS_PER_MINUTE`, `RABBITMQ_URL`, `RABBITMQ_INBOUND_QUEUE`, `DIALOGS_URL`, `SALES_URL`, `SALES_API_TOKEN`, `ENGINE_PAYMENT_EVENT_TOKEN`, `SALES_INVOICE_TIMEOUT`, `SALES_INVOICE_MAX_ATTEMPTS`, `SALES_INVOICE_RETRY_DELAY`.
+- `uno/<namespace>/s1-sales`: `DATABASE_URL`, `SALES_ENCRYPTION_KEY` (32 случайных байта в Base64 для AES-GCM), `SALES_API_TOKEN`, `ENGINE_PAYMENT_EVENT_TOKEN` (два разных случайных секрета минимум по 32 символа), `SALES_MODE` (`test` или `live`), `JWT_PUBLIC_KEY`, `ENGINE_URL`, `YOOKASSA_API_URL`, `AUTH_COOKIE_NAME`, `SALES_INVOICE_TIMEOUT`, `SALES_WORKER_MAX_ATTEMPTS`.
+- `uno/<namespace>/s1-workflow-engine`: `DATABASE_URL`, `JWT_PUBLIC_KEY`, `AUTH_COOKIE_NAME`, `WORKFLOW_HTTP_REQUESTS_PER_MINUTE`, `RABBITMQ_URL`, `RABBITMQ_INBOUND_QUEUE`, `DIALOGS_URL`, `SALES_URL`, `SALES_API_TOKEN`, `ENGINE_PAYMENT_EVENT_TOKEN`, `SALES_INVOICE_TIMEOUT`, `SALES_INVOICE_MAX_ATTEMPTS`, `SALES_INVOICE_RETRY_DELAY`.
 
-- Для `uno/<namespace>/s1-workflow-validator` задайте `DATABASE_URL`, `JWT_SECRET` и при необходимости `AUTH_COOKIE_NAME`.
+- Для `uno/<namespace>/s1-workflow-validator` задайте `DATABASE_URL`, `JWT_PUBLIC_KEY` и при необходимости `AUTH_COOKIE_NAME`.
 
 Параметры оплаты и интеграций (в Kubernetes задаются через Vault):
 

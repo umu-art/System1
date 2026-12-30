@@ -25,6 +25,7 @@ func TestNestedComponentPublicationAndResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
+	request := newWorkflowClient(t).request
 	owner, service, _, _ := seedOwner(t, ctx, db)
 	catalog, err := validator.LoadCatalog(repoPath("api", "src", "workflow-blocks.schema.yaml"))
 	if err != nil {
