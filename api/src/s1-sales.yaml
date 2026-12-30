@@ -7,7 +7,7 @@ info:
 
 paths:
 
-  /api/sales/internal/reconcile:
+  /internal/sales/reconcile:
     post:
       tags:
         - sales
@@ -59,7 +59,7 @@ paths:
         '409':
           description: Тестовый магазин не подключён или ключ уже занят.
 
-  /api/sales/internal/test-payments:
+  /internal/sales/test-payments:
     post:
       tags:
         - sales
@@ -89,7 +89,7 @@ paths:
         '409':
           description: Нет тестового подключения или ключ использован для другой операции.
 
-  /api/sales/payments:
+  /internal/sales/payments:
     post:
       tags:
         - sales
@@ -111,7 +111,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SalesPayment'
+        '401':
+          description: Требуется токен движка.
 
+  /api/sales/payments:
     get:
       tags:
         - sales

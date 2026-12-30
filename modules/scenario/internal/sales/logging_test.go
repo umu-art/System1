@@ -28,6 +28,9 @@ func checkPaymentLogs(t *testing.T, data []byte, paymentID, runID, finalStatus s
 		if record["event"] == "webhook.receive" && record["outcome"] == "not_scheduled" && record["level"] == "DEBUG" {
 			unscheduled = true
 		}
+		if record["event"] == "reconcile.batch" && record["source"] == "http" && record["http_status"] == 204.0 && record["outcome"] == "completed" {
+			counts["reconcile.batch/completed"]++
+		}
 		if record["payment_id"] != paymentID {
 			continue
 		}
@@ -91,7 +94,7 @@ func checkPaymentLogs(t *testing.T, data []byte, paymentID, runID, finalStatus s
 	want := map[string]int{
 		"payment.create/failed": 2, "payment.create/reused": 1,
 		"payment.sync/updated": 1, "payment.deliver/delivered": 2,
-		"webhook.receive/scheduled": 1,
+		"webhook.receive/scheduled": 1, "reconcile.batch/completed": 1,
 	}
 	if finalStatus == "succeeded" {
 		want["webhook.receive/scheduled"] = 2

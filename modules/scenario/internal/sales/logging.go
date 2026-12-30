@@ -56,7 +56,7 @@ func requestLog(c echo.Context, event string) *operationLog {
 
 func (s *Server) logRequests(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
-		if !strings.HasPrefix(c.Path(), "/api/sales/") {
+		if !strings.HasPrefix(c.Path(), "/api/sales/") && !strings.HasPrefix(c.Path(), "/internal/sales/") {
 			return next(c)
 		}
 		started := time.Now()

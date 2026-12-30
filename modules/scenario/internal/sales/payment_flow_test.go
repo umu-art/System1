@@ -408,7 +408,7 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 		exec("INSERT INTO channels_gateway.channel_bindings(channel_id,external_chat_id,external_user_id,client_id,dialog_id) VALUES($1,'1','1',$2,$3)", channel, client, dialog)
 		t.Cleanup(func() { exec("DELETE FROM channels_gateway.channel_bindings WHERE channel_id=$1", channel) })
 		invoice := models.CreateSalesPayment{ServiceId: service, RunId: runID, OrderId: "order-1", ClientId: client, DialogId: dialog, Amount: models.SalesAmount{Value: "125.00", Currency: "RUB"}}
-		call("POST", api.URL+"/api/sales/payments", invoice, nil, 200, "Authorization", "Bearer "+os.Getenv("SALES_API_TOKEN"), "Idempotency-Key", uuid.NewString())
+		call("POST", api.URL+"/internal/sales/payments", invoice, nil, 200, "Authorization", "Bearer "+os.Getenv("SALES_API_TOKEN"), "Idempotency-Key", uuid.NewString())
 		invoice.ClientId = uuid.NewString()
 		if got := s.returnURL(ctx, invoice); got != neutral {
 			t.Fatal("unrelated client returned to bot", got)
@@ -443,11 +443,11 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 		runs := runner.URL + "/api/workflow-engine/run"
 		testRun := runs + "/test-payments" + user
 		call("POST", testRun, start, nil, 401)
-		call("POST", api.URL+"/api/sales/internal/test-payments", nil, nil, 401)
+		call("POST", api.URL+"/internal/sales/test-payments", nil, nil, 401)
 		exec("UPDATE sales.connections SET active=false WHERE id=$1", conn.Id)
 		call("POST", testRun, start, nil, 409, "Cookie", cookie)
 		missing := models.CreateSalesPayment{ServiceId: service, RunId: runID, OrderId: "no-test", Amount: models.SalesAmount{Value: "125.00", Currency: "RUB"}}
-		call("POST", api.URL+"/api/sales/internal/test-payments", missing, nil, 409, "Authorization", "Bearer "+os.Getenv("SALES_API_TOKEN"), "Idempotency-Key", uuid.NewString())
+		call("POST", api.URL+"/internal/sales/test-payments", missing, nil, 409, "Authorization", "Bearer "+os.Getenv("SALES_API_TOKEN"), "Idempotency-Key", uuid.NewString())
 		if liveCreates.Load() != 0 || creates.Load() != 0 {
 			t.Fatal("a missing test shop must never fall back to a live invoice")
 		}
@@ -590,20 +590,20 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 	call("POST", api.URL+"/api/sales/payments/"+id+"/refunds", nil, nil, 404, "Cookie", cookie)
 	call("PUT", path, settings, nil, 404, "Cookie", cookie)
 	invoice := models.CreateSalesPayment{ServiceId: service, RunId: runID, OrderId: "detached", Amount: models.SalesAmount{Value: "125.00", Currency: "RUB"}}
-	call("POST", api.URL+"/api/sales/payments", invoice, nil, 409, "Authorization", "Bearer "+os.Getenv("SALES_API_TOKEN"), "Idempotency-Key", uuid.NewString())
+	call("POST", api.URL+"/internal/sales/payments", invoice, nil, 409, "Authorization", "Bearer "+os.Getenv("SALES_API_TOKEN"), "Idempotency-Key", uuid.NewString())
 	setOwner(owner)
 	exec("UPDATE owners.services SET removed=true WHERE id=$1", service)
 	call("GET", path, nil, nil, 404, "Cookie", cookie)
 	call("GET", history, nil, nil, 404, "Cookie", cookie)
-	call("POST", api.URL+"/api/sales/payments", invoice, nil, 404, "Authorization", "Bearer "+os.Getenv("SALES_API_TOKEN"), "Idempotency-Key", uuid.NewString())
+	call("POST", api.URL+"/internal/sales/payments", invoice, nil, 404, "Authorization", "Bearer "+os.Getenv("SALES_API_TOKEN"), "Idempotency-Key", uuid.NewString())
 	exec("UPDATE owners.services SET removed=false WHERE id=$1", service)
-	trigger := api.URL + "/api/sales/internal/reconcile"
+	trigger := api.URL + "/internal/sales/reconcile"
 	call("POST", trigger, nil, nil, 401)
 	call("POST", trigger, nil, nil, 204, "Authorization", "Bearer "+os.Getenv("SALES_API_TOKEN"))
 	if creates.Load() != 3 {
 		t.Fatal("provider received a request for an unavailable or transferred service")
 	}
-	call("POST", api.URL+"/api/sales/payments", map[string]string{}, nil, 401)
+	call("POST", api.URL+"/internal/sales/payments", map[string]string{}, nil, 401)
 	forged := engine.SalesWorkflowEvent{ServiceId: service, PaymentId: id, Id: uuid.NewString(), PaymentStatus: "succeeded"}
 	call("POST", runner.URL+"/api/workflow-engine/run/"+runID+"/events"+user, forged, nil, 403)
 	call("POST", runner.URL+"/api/workflow-engine/payments/"+runID, forged, nil, 401)
