@@ -134,11 +134,14 @@ func workOneHTTPRequest(ctx context.Context, db *pgxpool.Pool) (bool, error) {
 		request.Deadline = &deadline
 	}
 	requestCtx, cancelRequest := context.WithDeadline(workCtx, *request.Deadline)
-	execute := current.executeHTTP
+	requestCtx = withCredentialDB(requestCtx, db)
+	var next, outcome string
+	var stepErr error
 	if request.Files {
-		execute = current.executeHTTPFiles
+		next, outcome, stepErr = current.executeHTTPFiles(requestCtx, current.BlockID, request.EventText, request.AlreadyStarted)
+	} else {
+		next, outcome, stepErr = current.executeHTTP(requestCtx, current.BlockID, request.EventText, request.AlreadyStarted, serviceHTTPBudget(db, current.ServiceID))
 	}
-	next, outcome, stepErr := execute(withCredentialDB(requestCtx, db), current.BlockID, request.EventText, request.AlreadyStarted)
 	cancelRequest()
 	if err := workCtx.Err(); err != nil {
 		return true, err

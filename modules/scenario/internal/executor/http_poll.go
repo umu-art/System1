@@ -68,7 +68,7 @@ func (r *run) beginHTTPPoll(id, eventText string) error {
 	return nil
 }
 
-func (r *run) resumeHTTPPoll(ctx context.Context) error {
+func (r *run) resumeHTTPPoll(ctx context.Context, reserve reserveHTTPAttempt) error {
 	id := r.BlockID
 	p, err := r.pollParameters(id)
 	poll := r.Data.HTTPPoll
@@ -84,13 +84,15 @@ func (r *run) resumeHTTPPoll(ctx context.Context) error {
 	outcome := httpOutcome{port: "timeout", err: errors.New("HTTP polling deadline exceeded")}
 	if time.Now().Before(poll.Deadline) {
 		pollCtx, cancel := context.WithDeadline(ctx, poll.Deadline)
-		fresh, check := r.requestHTTP(pollCtx, p.Request, poll.EventText)
+		fresh, check := r.requestHTTP(pollCtx, p.Request, poll.EventText, reserve)
 		cancel()
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		result = fresh
-		poll.Checks++
+		if attempts, _ := fresh["attempts"].(int); attempts > 0 {
+			poll.Checks++
+		}
 		if time.Now().Before(poll.Deadline) {
 			outcome = r.pollOutcome(p, poll.EventText, result, check)
 		}
@@ -199,7 +201,7 @@ func pollOneHTTPRun(ctx context.Context, db *pgxpool.Pool) (bool, error) {
 	if err := current.loadDialogVariables(workCtx, db); err != nil {
 		return true, err
 	}
-	if err := current.resumeHTTPPoll(withCredentialDB(workCtx, db)); err != nil {
+	if err := current.resumeHTTPPoll(withCredentialDB(workCtx, db), serviceHTTPBudget(db, current.ServiceID)); err != nil {
 		return true, err
 	}
 	if err := workCtx.Err(); err != nil {

@@ -59,6 +59,7 @@ func TestQueuedResponseFiles(t *testing.T) {
 	owner, service, dialog := uuid.NewString(), uuid.NewString(), uuid.NewString()
 	defer exec("DELETE FROM owners.owners WHERE id=$1", owner)
 	defer exec("DELETE FROM owners.services WHERE id=$1", service)
+	defer exec("DELETE FROM workflow.http_limits WHERE service_id=$1", service)
 	defer exec("DELETE FROM workflow.runs WHERE service_id=$1", service)
 	exec("INSERT INTO owners.owners(id,first_name,last_name,email) VALUES ($1,'File','Test',$2)", owner, owner+"@example.invalid")
 	exec("INSERT INTO owners.services(id,owner_id,name) VALUES ($1,$2,'Files')", service, owner)

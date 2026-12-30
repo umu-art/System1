@@ -74,7 +74,7 @@ func TestFileUploadFailureDoesNotRepeatProvider(t *testing.T) {
 	} {
 		r.Recipient.DialogID = tc.dialog
 		t.Setenv("FILES_URL", tc.base)
-		next, port, err := r.executeHTTP(t.Context(), "get", "", false)
+		next, port, err := r.executeHTTP(t.Context(), "get", "", false, allowHTTPAttempt)
 		result := r.Data.Results["get"].(map[string]any)
 		if err != nil || next != "fallback" || port != "error" || result["body"] != nil || calls.Load() != tc.calls {
 			t.Fatalf("unexpected failure: %v %v %v %v", next, port, err, result)
@@ -131,6 +131,7 @@ func TestDialogFileFlow(t *testing.T) {
 	incoming, shared, foreign, download := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
 	defer exec("DELETE FROM owners.owners WHERE id=$1", owner)
 	defer exec("DELETE FROM owners.services WHERE id=$1", service)
+	defer exec("DELETE FROM workflow.http_limits WHERE service_id=$1", service)
 	defer exec("DELETE FROM dialogs.dialogs WHERE service_id=$1", service)
 	defer exec("DELETE FROM files.files WHERE service_id=$1", service)
 	defer exec("DELETE FROM workflow.runs WHERE service_id=$1", service)

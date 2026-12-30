@@ -72,7 +72,7 @@ func TestHTTPBlockSendsConfiguredRequestAndBranches(t *testing.T) {
 			  "on":{"success":"done","error":"failed","timeout":"timed_out"}
 			}`, server.URL+tc.path+"?fixed=1", timeout)
 			r := newRun("test", "", "request", graph{"request": {Type: "http", Metadata: json.RawMessage(meta)}})
-			next, _, err := r.executeHTTP(context.Background(), "request", "Привет & мир", false)
+			next, _, err := r.executeHTTP(context.Background(), "request", "Привет & мир", false, allowHTTPAttempt)
 			if err != nil || next != tc.target {
 				t.Fatalf("next=%q err=%v", next, err)
 			}
@@ -93,6 +93,8 @@ func TestHTTPBlockSendsConfiguredRequestAndBranches(t *testing.T) {
 		})
 	}
 }
+
+func allowHTTPAttempt(context.Context) error { return nil }
 
 func setHTTPTestClient(t *testing.T, client *http.Client) {
 	t.Helper()
@@ -123,7 +125,7 @@ func TestHTTPBlockRejectsExternalFetchHeaderOverride(t *testing.T) {
 	  "on": {"success": "done", "error": "failed"}
 	}`
 	r := newRun("test", "", "request", graph{"request": {Type: "http", Metadata: json.RawMessage(meta)}})
-	next, _, err := r.executeHTTP(context.Background(), "request", "", false)
+	next, _, err := r.executeHTTP(context.Background(), "request", "", false, allowHTTPAttempt)
 	if err != nil || next != "failed" {
 		t.Fatalf("expected error branch, got next=%q err=%v", next, err)
 	}

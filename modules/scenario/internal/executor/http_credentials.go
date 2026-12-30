@@ -47,10 +47,7 @@ func (h *handler) credentialOwner(c echo.Context) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	owner, err := workflowhttp.AuthenticatedOwner(c.Request())
-	if err != nil {
-		return "", "", err
-	}
+	owner := workflowhttp.OwnerID(c.Request().Context())
 	var authorized bool
 	err = h.db.QueryRow(c.Request().Context(), `SELECT EXISTS (
         SELECT 1 FROM owners.services WHERE id=$1 AND owner_id=$2 AND NOT removed)`, service, owner).Scan(&authorized)
@@ -162,13 +159,4 @@ func resolveHTTPCredential(ctx context.Context, service, origin, name string) (s
 		return "", errors.New("HTTP credential cannot be opened")
 	}
 	return string(plain), nil
-}
-
-func graphUsesCredentials(snapshot graph) bool {
-	for _, block := range snapshot {
-		if workflowhttp.HasHTTPSecret(block.Metadata) {
-			return true
-		}
-	}
-	return false
 }
