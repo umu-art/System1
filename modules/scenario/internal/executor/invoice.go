@@ -140,9 +140,9 @@ func (r *run) createInvoice(ctx context.Context, id string, p parameters) (strin
 		return "", err
 	}
 	// Use a distinct endpoint so an older sales service cannot issue a live invoice for a test run.
-	path := "/api/sales/payments"
+	path := "/internal/sales/payments"
 	if r.Data.TestPayments {
-		path = "/api/sales/internal/test-payments"
+		path = "/internal/sales/test-payments"
 	}
 	out, err := requestInvoice(ctx, endpoint+path, token, attempt, body, policy)
 	if err != nil {

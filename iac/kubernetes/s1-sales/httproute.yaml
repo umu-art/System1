@@ -8,22 +8,9 @@ spec:
       namespace: istio-system
   rules:
     - matches:
-        - method: GET
-          path:
+        - path:
             type: PathPrefix
             value: /api/sales
-        - method: PUT
-          path:
-            type: PathPrefix
-            value: /api/sales/services
-        - method: POST
-          path:
-            type: RegularExpression
-            value: ^/api/sales/payments/[0-9a-fA-F-]+/refunds$
-        - method: POST
-          path:
-            type: PathPrefix
-            value: /api/sales/webhooks/yookassa
       backendRefs:
         - name: s1-sales
           port: 80

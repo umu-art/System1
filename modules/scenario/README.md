@@ -348,10 +348,10 @@ HTTPS-адрес возврата можно оставить пустым. То
 | `PUT /api/sales/services/{serviceId}/connection`, `GET` по тому же адресу | Владелец с сессией `s1_token`. Для тестовой кассы в рабочем режиме укажите `test=true` в теле PUT или запросе GET |
 | `PUT /api/sales/services/{serviceId}/test-payment` | Владелец с подключённой тестовой кассой. Заголовок `Idempotency-Key` с UUID |
 | `GET /api/sales/return` | Публичное сообщение без данных платежа |
-| `POST /api/sales/internal/reconcile` | CronJob через ClusterIP с сервисным токеном |
+| `POST /internal/sales/reconcile` | CronJob через ClusterIP с сервисным токеном |
 | `GET /api/sales/payments?serviceId=…&clientId=…`, `GET /api/sales/payments/{paymentId}` | Владелец. Фильтр по клиенту необязателен. Для истории тестовых заказов в live добавьте `test=true` |
 | `POST /api/sales/payments/{paymentId}/refunds` | Владелец. Полный возврат, заголовок `Idempotency-Key` с UUID |
-| `POST /api/sales/payments`, `POST /api/sales/internal/test-payments` | Движок через ClusterIP с сервисным токеном. HTTPRoute исключает оба метода создания |
+| `POST /internal/sales/payments`, `POST /internal/sales/test-payments` | Движок через ClusterIP с сервисным токеном |
 | `POST /api/sales/webhooks/yookassa/{connectionId}` | Внешние уведомления. Поставьте этот адрес в кабинете ЮKassa для `payment.succeeded`, `payment.canceled` и `refund.succeeded` |
 | `POST /api/workflow-engine/payments/{runId}` | `s1-sales` через ClusterIP с отдельным сервисным токеном |
 

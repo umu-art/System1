@@ -11,7 +11,7 @@ func TestTriggerReconcile(t *testing.T) {
 	for _, status := range []int{204, 200, 401, 503, 307} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method != "POST" || r.URL.Path != "/api/sales/internal/reconcile" || r.Header.Get("Authorization") != "Bearer job-token" {
+				if r.Method != "POST" || r.URL.Path != "/internal/sales/reconcile" || r.Header.Get("Authorization") != "Bearer job-token" {
 					t.Error("unexpected reconciliation request")
 				}
 				if status == 307 {

@@ -58,7 +58,7 @@ func run() error {
 
 func trigger(ctx context.Context, endpoint, token string) error {
 	client := http.Client{Timeout: 55 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+"/api/sales/internal/reconcile", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+"/internal/sales/reconcile", nil)
 	if err != nil {
 		return err
 	}
