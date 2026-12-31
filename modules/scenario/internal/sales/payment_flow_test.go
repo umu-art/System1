@@ -44,6 +44,8 @@ func TestSalesRecoveryReview(t *testing.T) {
 		"review_backoff", "review_payment_retry", "review_refund_retry", "review_parallel",
 		"review_external_refund", "review_external_recovery", "review_partial_refund",
 		"review_refund_delivery", "review_history",
+		"review_owner_refund", "review_owner_canceled", "review_owner_paused",
+		"review_owner_delivered", "review_owner_external", "review_owner_unknown",
 	} {
 		t.Run(mode, func(t *testing.T) { testPaymentFlow(t, "succeeded", mode) })
 	}
@@ -726,6 +728,97 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 		work()
 		assertReport("status='succeeded' AND NOT event_delivered")
 		switch mode {
+		case "review_owner_refund", "review_owner_canceled", "review_owner_paused",
+			"review_owner_delivered", "review_owner_external", "review_owner_unknown":
+			// A stopped check is independent of whether the engine already accepted the order.
+			external := mode == "review_owner_external"
+			delivered := external || mode == "review_owner_delivered"
+			if delivered {
+				work()
+				checkOutcome("Оплачено")
+			}
+			due := dueRefund
+			if external {
+				merchantRefund.Store(true)
+				providerOffline.Store(true)
+				call("POST", webhook, receiveRefund, nil, 503)
+				due = duePayment
+			} else if mode == "review_owner_paused" {
+				refundPending.Store(true)
+				startRefund()
+				exec("UPDATE sales.refunds SET created=now()-interval '8 days',next_check=now() WHERE payment_id=$1", id)
+				reconcile()
+				refundPending.Store(false)
+			} else if mode == "review_owner_unknown" {
+				refuseRefund.Store(true)
+				call("POST", api.URL+"/api/sales/payments/"+id+"/refunds", nil, nil, 502, "Cookie", cookie, "Idempotency-Key", uuid.NewString())
+				exec("UPDATE sales.refunds SET attempts=$2,next_check=now() WHERE payment_id=$1", id, s.maxWorkerAttempts)
+				call("GET", history, nil, &payments, 200, "Cookie", cookie)
+				if len(payments) != 1 || payments[0].RetryAvailable {
+					t.Fatal("cannot verify a refund without a provider ID")
+				}
+				call("PUT", retry, nil, nil, 409, "Cookie", cookie)
+				return
+			} else {
+				refundPending.Store(true)
+				startRefund()
+				refundPending.Store(false)
+				cancelRefund.Store(mode == "review_owner_canceled")
+				providerOffline.Store(true)
+			}
+			if mode != "review_owner_paused" {
+				for range s.maxWorkerAttempts {
+					due()
+					if err := s.Reconcile(ctx); err == nil {
+						t.Fatal("expected provider lookup to fail")
+					}
+				}
+				call("PUT", retry, nil, nil, 409, "Cookie", cookie)
+				due()
+			}
+			call("GET", history, nil, &payments, 200, "Cookie", cookie)
+			if len(payments) != 1 || !payments[0].RetryAvailable || payments[0].RefundStatus != "pending" || payments[0].EventDelivered != delivered {
+				t.Fatal("stopped refund check missing from owner history", mode)
+			}
+			call("GET", pending, nil, &payments, 200, "Cookie", cookie)
+			if delivered && len(payments) != 0 || !delivered && (len(payments) != 1 || !payments[0].RetryAvailable) {
+				t.Fatal("refund check changed the delivery queue", mode)
+			}
+			call("PUT", retry, nil, nil, 401)
+			setOwner(otherOwner)
+			call("PUT", retry, nil, nil, 404, "Cookie", cookie)
+			setOwner(owner)
+			call("PUT", retry, nil, nil, 204, "Cookie", cookie)
+			call("PUT", retry, nil, nil, 409, "Cookie", cookie)
+			beforePayments, beforeRefunds := paymentChecks.Load(), refundChecks.Load()
+			providerOffline.Store(false)
+			reconcile()
+			reconcile()
+			paymentGets, refundGets := paymentChecks.Load()-beforePayments, refundChecks.Load()-beforeRefunds
+			var wantPaymentGets, wantRefundGets, wantRefunds int32 = 0, 1, 1
+			if external {
+				wantPaymentGets, wantRefundGets, wantRefunds = 1, 0, 0
+			}
+			if paymentGets != wantPaymentGets || refundGets != wantRefundGets {
+				t.Fatalf("status checks after retry: payments=%d refunds=%d, want %d/%d", paymentGets, refundGets, wantPaymentGets, wantRefundGets)
+			}
+			if creates.Load() != 3 || refunds.Load() != wantRefunds {
+				t.Fatalf("POST count: payments=%d refunds=%d, want 3/%d", creates.Load(), refunds.Load(), wantRefunds)
+			}
+			if delivered {
+				assertReport("event_delivered AND refund_status='succeeded' AND refunded_amount=amount")
+				// A late worker must not contact the engine a second time.
+				late := &operationLog{paymentID: id, attempt: 1}
+				if err := s.processPayment(ctx, late, true); err != nil || late.upstreamOperation != "" {
+					t.Fatal("late worker contacted the engine again", late.upstreamOperation, err)
+				}
+				checkOutcome("Оплачено")
+			} else if cancelRefund.Load() {
+				checkOutcome("Оплачено")
+			} else {
+				checkOutcome("Возврат по заказу подтверждён.")
+			}
+			return
 		case "review_external_refund", "review_external_recovery", "review_partial_refund":
 			// The dashboard refund occurred after the last GET and before delivery.
 			merchantRefund.Store(true)

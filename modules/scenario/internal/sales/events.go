@@ -149,17 +149,27 @@ func (s *Server) RetrySalesPayment(c echo.Context) error {
 	if c.Param("serviceId") != p.ServiceId {
 		return echo.NewHTTPError(404, "Платёж не найден")
 	}
-	op.phase = "schedule_retry"
-	// Only resume a stopped job. Never reset a worker's active lease or retry a provider POST.
-	tag, err := s.db.Exec(c.Request().Context(), `
-		UPDATE sales.payments p SET attempts=0, next_check=now()
-		WHERE p.id=$1 AND `+s.retryCondition(), p.Id)
-	if err != nil {
-		return err
+	// A local refund has its own polling budget. Dashboard refunds use the payment GET.
+	ctx := c.Request().Context()
+	const owned = ` AND EXISTS (SELECT FROM owners.services s WHERE s.id=p.service_id AND s.owner_id=$2 AND NOT s.removed)`
+	if p.retryRefund {
+		op.phase = "schedule_refund_check"
+		err = s.db.QueryRow(ctx, `
+			UPDATE sales.refunds f SET attempts=0, next_check=now()
+			FROM sales.payments p WHERE p.id=$1 AND f.payment_id=p.id AND `+
+			s.retryRefundCondition()+owned+" RETURNING f.id", p.Id, p.connection.OwnerID).Scan(&op.refundID)
+	} else {
+		op.phase = "schedule_retry"
+		err = s.db.QueryRow(ctx, `
+			UPDATE sales.payments p SET attempts=0, next_check=now()
+			WHERE p.id=$1 AND `+s.retryPaymentCondition()+owned+" RETURNING p.id", p.Id, p.connection.OwnerID).Scan(&op.paymentID)
 	}
-	if tag.RowsAffected() == 0 {
+	if errors.Is(err, pgx.ErrNoRows) {
 		op.phase = "retry_unavailable"
 		return echo.NewHTTPError(409, "Нет остановленной операции для повтора")
+	}
+	if err != nil {
+		return err
 	}
 	op.outcome = "scheduled"
 	return c.NoContent(http.StatusNoContent)
@@ -234,7 +244,8 @@ func (s *Server) processPayment(ctx context.Context, op *operationLog, retrySche
 	if p.Status == "pending" || p.Status == "creating" || p.refundCheckAt != nil {
 		return failedReconcile("sync_payment", id, attempt, retryScheduled, s.syncPayment(ctx, &p, op))
 	}
-	if p.RunId == "" || p.RefundStatus == "creating" || p.RefundStatus == "pending" {
+	// Another worker can finish a dashboard refund check after we claim the payment.
+	if p.EventDelivered || p.RunId == "" || p.RefundStatus == "creating" || p.RefundStatus == "pending" {
 		op.outcome = "unchanged"
 		return nil
 	}

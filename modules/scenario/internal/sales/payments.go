@@ -22,34 +22,45 @@ type payment struct {
 	connection          shop
 	providerID, eventID string
 	providerRefunded    bool
+	retryRefund         bool
 	refundCheckAt       *time.Time
 	body                []byte
 	created             time.Time
 }
 
-// The list and the guarded UPDATE must agree even if the worker has claimed the row in between.
-func (s *Server) retryCondition() string {
-	return `p.run_id IS NOT NULL AND p.provider_id IS NOT NULL AND NOT p.delivered AND p.status IN ('pending','succeeded','canceled')
+// The list and the guarded UPDATE must agree even if a worker claims the row in between.
+func (s *Server) retryPaymentCondition() string {
+	return `p.run_id IS NOT NULL AND nullif(p.provider_id,'') IS NOT NULL AND p.status IN ('pending','succeeded','canceled')
+        AND (NOT p.delivered OR p.refund_check_at IS NOT NULL)
         AND (p.next_check IS NULL OR (p.attempts >= ` + strconv.Itoa(s.maxWorkerAttempts) + ` AND p.next_check <= now()))
         AND p.amount>0 AND p.currency='RUB'
         AND NOT EXISTS (SELECT FROM sales.refunds r WHERE r.payment_id=p.id AND r.status IN ('creating','pending'))`
 }
 
+func (s *Server) retryRefundCondition() string {
+	return `p.run_id IS NOT NULL AND nullif(p.provider_id,'') IS NOT NULL AND p.status='succeeded'
+        AND p.amount>0 AND p.currency='RUB'
+        AND f.status='pending' AND nullif(f.provider_id,'') IS NOT NULL
+        AND (f.next_check IS NULL OR (f.attempts >= ` + strconv.Itoa(s.maxWorkerAttempts) + ` AND f.next_check <= now()))`
+}
+
 func (s *Server) selectPayment() string {
 	return `SELECT p.id,p.service_id,coalesce(p.run_id::text,''),coalesce(p.client_id::text,''),p.order_id,p.amount::text,p.currency,
     CASE WHEN p.status='pending' AND (p.expires_at IS NULL OR p.expires_at>now()) THEN p.payment_url ELSE '' END,
-    p.status,p.delivered,(` + s.retryCondition() + `),p.created,coalesce(f.status,''),coalesce(p.provider_refunded_amount=p.amount AND p.amount>0,false),p.refund_check_at,c.id,c.owner_id,c.shop_id,c.secret,c.test,c.return_url,coalesce(p.provider_id,''),p.event_id,p.provider_request
+    p.status,p.delivered,(` + s.retryPaymentCondition() + `),(` + s.retryRefundCondition() + `),
+    p.created,coalesce(f.status,''),coalesce(p.provider_refunded_amount=p.amount AND p.amount>0,false),p.refund_check_at,c.id,c.owner_id,c.shop_id,c.secret,c.test,c.return_url,coalesce(p.provider_id,''),p.event_id,p.provider_request
     FROM sales.payments p JOIN sales.connections c ON c.id=p.connection_id LEFT JOIN sales.refunds f ON f.payment_id=p.id `
 }
 
 func scanPayment(row pgx.Row) (payment, error) {
 	var p payment
 	err := row.Scan(&p.Id, &p.ServiceId, &p.RunId, &p.ClientId, &p.OrderId, &p.Amount.Value, &p.Amount.Currency,
-		&p.PaymentUrl, &p.Status, &p.EventDelivered, &p.RetryAvailable, &p.created, &p.RefundStatus, &p.providerRefunded, &p.refundCheckAt,
+		&p.PaymentUrl, &p.Status, &p.EventDelivered, &p.RetryAvailable, &p.retryRefund, &p.created, &p.RefundStatus, &p.providerRefunded, &p.refundCheckAt,
 		&p.connection.ID, &p.connection.OwnerID, &p.connection.ShopID, &p.connection.Secret,
 		&p.connection.Test, &p.connection.ReturnURL, &p.providerID, &p.eventID, &p.body)
 	p.CreatedAt = p.created.UTC().Format(time.RFC3339Nano)
 	p.Test = p.connection.Test
+	p.RetryAvailable = p.RetryAvailable || p.retryRefund
 	if p.providerRefunded {
 		p.RefundStatus = "succeeded"
 	} else if p.refundCheckAt != nil {
