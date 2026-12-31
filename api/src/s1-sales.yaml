@@ -363,6 +363,12 @@ components:
         orderId:
           type: string
           description: Идентификатор заказа со стороны движка.
+        description:
+          type: string
+          description: Назначение платежа при выставлении счёта, если оно задано.
+        shopId:
+          type: string
+          description: Идентификатор магазина ЮKassa, в котором выставлен счёт. Сохраняется при смене кассы.
         amount:
           $ref: '#/components/schemas/SalesAmount'
         paymentUrl:

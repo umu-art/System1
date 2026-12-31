@@ -58,7 +58,7 @@ func TestPaymentTiming(t *testing.T) {
 }
 
 func TestPaymentRouting(t *testing.T) {
-	for _, mode := range []string{"trial", "telegram"} {
+	for _, mode := range []string{"trial", "telegram", "shop_change"} {
 		t.Run(mode, func(t *testing.T) { testPaymentFlow(t, "succeeded", mode) })
 	}
 }
@@ -146,6 +146,7 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 	var providerKey atomic.Value
 	var creates, refunds, liveCreates atomic.Int32
 	const shop = "123456"
+	const nextShop = "654321"
 	const key = "test-shop-secret"
 	const checkout = "https://example.invalid/checkout"
 	const neutral = "https://system1.pro/api/sales/return"
@@ -159,6 +160,8 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 	case "telegram":
 		client = uuid.NewString()
 		returnURL = "https://t.me/SalesTestBot"
+	case "shop_change":
+		client = uuid.NewString()
 	}
 	providerID := uuid.NewString()
 	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -177,16 +180,17 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 			}
 			return
 		}
-		if !ok || user != shop || pass != key {
+		replacement := mode == "shop_change" && user == nextShop
+		if !ok || pass != key || (user != shop && !replacement) {
 			w.WriteHeader(401)
 			return
 		}
 		switch r.Method + " " + r.URL.Path {
 		case "GET /me":
-			json.NewEncoder(w).Encode(map[string]any{"account_id": shop, "test": true})
+			json.NewEncoder(w).Encode(map[string]any{"account_id": user, "test": true})
 			return
 		case "POST /payments":
-			if count := creates.Add(1); mode == "trial" || mode == "telegram" {
+			if count := creates.Add(1); mode == "trial" || mode == "telegram" || mode == "shop_change" {
 				providerKey.Store(r.Header.Get("Idempotence-Key"))
 			} else if count <= 2 {
 				if count == 1 {
@@ -263,7 +267,10 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 			status = finalStatus
 		}
 		response := map[string]any{"id": providerID, "test": true, "paid": status == "succeeded", "amount": amount, "status": status,
-			"recipient": map[string]string{"account_id": shop}, "created_at": "2026-12-21T10:00:00Z"}
+			"recipient": map[string]string{"account_id": user}, "created_at": "2026-12-21T10:00:00Z"}
+		if replacement {
+			response["id"] = uuid.NewString()
+		}
 		switch status {
 		case "pending":
 			response["confirmation"] = map[string]string{"confirmation_url": checkout}
@@ -397,6 +404,50 @@ func testPaymentFlow(t *testing.T, finalStatus, mode string) {
 		if err != nil || resp.StatusCode != 200 || string(msg) != "Окно можно закрыть" || resp.Header.Get("Location") != "" {
 			t.Fatal("unexpected neutral return page", err)
 		}
+		return
+	}
+	if mode == "shop_change" {
+		create := func(order, description string) string {
+			t.Helper()
+			invoice := models.CreateSalesPayment{ServiceId: service, RunId: uuid.NewString(), ClientId: client, OrderId: order,
+				Amount: models.SalesAmount{Value: amount.Value, Currency: "RUB"}, Description: description,
+				Receipt: map[string]any{"customer": map[string]string{"email": "private@example.invalid"}}}
+			var created models.SalesPayment
+			call("POST", api.URL+"/internal/sales/payments", invoice, &created, 200, "Authorization", "Bearer "+os.Getenv("SALES_API_TOKEN"), "Idempotency-Key", uuid.NewString())
+			return created.Id
+		}
+		check := func(id, shopID, description string) {
+			t.Helper()
+			var history []map[string]any
+			call("GET", api.URL+"/api/sales/payments?serviceId="+service+"&clientId="+client, nil, &history, 200, "Cookie", cookie)
+			var item, detail map[string]any
+			for _, row := range history {
+				if row["id"] == id {
+					item = row
+				}
+			}
+			call("GET", api.URL+"/api/sales/payments/"+id, nil, &detail, 200, "Cookie", cookie)
+			for _, row := range []map[string]any{item, detail} {
+				if row["id"] != id || row["shopId"] != shopID {
+					t.Fatalf("invoice %s missing or returned with wrong shop %v", id, row["shopId"])
+				}
+				if got, present := row["description"]; present != (description != "") || (present && got != description) {
+					t.Fatalf("wrong description for invoice %s", id)
+				}
+				for _, field := range []string{"secret", "receipt", "request", "providerRequest", "provider_request"} {
+					if _, present := row[field]; present {
+						t.Fatalf("private invoice field %s in response", field)
+					}
+				}
+			}
+		}
+		first := create("order-1", "Урок 1")
+		check(first, shop, "Урок 1")
+		settings.ShopId = nextShop
+		call("PUT", path, settings, &conn, 200, "Cookie", cookie)
+		second := create("order-2", "")
+		check(first, shop, "Урок 1")
+		check(second, nextShop, "")
 		return
 	}
 	if mode == "telegram" {
